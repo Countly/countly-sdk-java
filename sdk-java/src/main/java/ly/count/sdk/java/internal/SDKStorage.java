@@ -33,6 +33,10 @@ public class SDKStorage implements StorageProvider {
     protected static final String key_device_id_type = "did_t";
     protected static final String key_remote_config = "rc";
     protected static final String key_migration_version = "dv";
+    protected static final String key_server_config = "sc";
+    protected static final String key_health_check = "HEALTH_CHECK";
+    protected static final String key_health_check_automatic_crashes = "HEALTH_CHECK_AUTOMATIC_CRASHES";
+    protected static final String key_content_trigger_gaps = "CONTENT_TRIGGER_GAPS";
 
     private JsonFileStorage jsonFileStorage;
 
@@ -119,7 +123,8 @@ public class SDKStorage implements StorageProvider {
             stream.close();
             return true;
         } catch (IOException e) {
-            L.w("[SDKStorage] Cannot write data to " + filename + " " + e);
+            L.e("[SDKStorage] Cannot write data to " + filename + " " + e);
+            L.recordLogCode("e501");
         } finally {
             if (stream != null) {
                 try {
@@ -170,6 +175,11 @@ public class SDKStorage implements StorageProvider {
     }
 
     public byte[] storableReadBytes(InternalConfig config, String filename) {
+        //every storable starts without a file, so a missing one is no error
+        if (!new File(createFileFullPath(config, filename)).exists()) {
+            return null;
+        }
+
         ByteArrayOutputStream buffer = null;
         FileInputStream stream = null;
 
@@ -188,6 +198,7 @@ public class SDKStorage implements StorageProvider {
 
             return buffer.toByteArray();
         } catch (FileNotFoundException e) {
+            L.e("[SDKStorage] Error while opening file " + filename + " " + e);
             return null;
         } catch (IOException e) {
             L.e("[SDKStorage] Error while reading file " + filename + " " + e);
@@ -274,6 +285,18 @@ public class SDKStorage implements StorageProvider {
 
         String[] ret = new String[fileNames.size()];
         return fileNames.toArray(ret);
+    }
+
+    /**
+     * Whether the file of a storable exists, as a stored request does until it is sent or dropped.
+     *
+     * @param config configuration of the running SDK
+     * @param prefix the storage prefix of the storable
+     * @param id the storage ID of the storable
+     * @return {@code true} while the file exists
+     */
+    boolean storableExists(InternalConfig config, String prefix, Long id) {
+        return new File(createFileFullPath(config, getName(prefix, id.toString()))).exists();
     }
 
     public List<Long> storableList(InternalConfig config, String prefix, int slice) {
@@ -384,6 +407,73 @@ public class SDKStorage implements StorageProvider {
     @Override
     public void setMigrationVersion(Integer migrationVersion) {
         jsonFileStorage.addAndSave(key_migration_version, migrationVersion);
+    }
+
+    @Override
+    public void setServerConfig(String config) {
+        if (config == null) {
+            jsonFileStorage.deleteAndSave(key_server_config);
+        } else {
+            jsonFileStorage.addAndSave(key_server_config, config);
+        }
+    }
+
+    @Override
+    public String getServerConfig() {
+        return jsonFileStorage.getString(key_server_config);
+    }
+
+    @Override
+    public String getHealthCheckState() {
+        JsonFileStorage storage = jsonFileStorage;
+        return storage == null ? null : storage.getString(key_health_check);
+    }
+
+    @Override
+    public void setHealthCheckState(String state) {
+        JsonFileStorage storage = jsonFileStorage;
+        if (storage != null) {
+            storage.addAndSave(key_health_check, state == null ? "" : state);
+        }
+    }
+
+    @Override
+    public String getContentTriggerGaps() {
+        JsonFileStorage storage = jsonFileStorage;
+        return storage == null ? null : storage.getString(key_content_trigger_gaps);
+    }
+
+    @Override
+    public void setContentTriggerGaps(String gaps) {
+        JsonFileStorage storage = jsonFileStorage;
+        if (storage != null) {
+            storage.addAndSave(key_content_trigger_gaps, gaps == null ? "" : gaps);
+        }
+    }
+
+    @Override
+    public void incrementAutomaticCrashCount() {
+        JsonFileStorage storage = jsonFileStorage;
+        if (storage != null) {
+            synchronized (storage) {
+                storage.addAndSave(key_health_check_automatic_crashes, storage.getInt(key_health_check_automatic_crashes, 0) + 1);
+            }
+        }
+    }
+
+    @Override
+    public int takeAutomaticCrashCount() {
+        JsonFileStorage storage = jsonFileStorage;
+        if (storage == null) {
+            return 0;
+        }
+        synchronized (storage) {
+            int count = storage.getInt(key_health_check_automatic_crashes, 0);
+            if (count != 0) {
+                storage.deleteAndSave(key_health_check_automatic_crashes);
+            }
+            return Math.max(count, 0);
+        }
     }
 
     @Override

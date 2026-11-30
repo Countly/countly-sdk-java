@@ -2,6 +2,7 @@ package ly.count.sdk.java.internal;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 
@@ -185,6 +186,28 @@ public class Storage {
     }
 
     /**
+     * Runs a job on the storage thread and waits for it, so no other storage task reads or changes
+     * the stored files while the job runs.
+     *
+     * @param config to configure
+     * @param job the job to run
+     * @return the result of the job, {@code null} when it failed or the wait was interrupted
+     */
+    static <T> T runAndWait(final InternalConfig config, final Callable<T> job) {
+        try {
+            return tasks.run(new Tasks.Task<T>(Tasks.ID_STRICT) {
+                @Override
+                public T call() throws Exception {
+                    return job.call();
+                }
+            }).get();
+        } catch (InterruptedException | ExecutionException e) {
+            config.getLogger().e("[Storage] runAndWait, the storage job failed, [" + e + "]");
+        }
+        return null;
+    }
+
+    /**
      * Reinitializes storable with data stored previously in device internal memory.
      *
      * @param config to configure
@@ -228,8 +251,11 @@ public class Storage {
             public T call() throws Exception {
                 Boolean done = config.sdk.sdkStorage.storableRead(config, storable);
                 T ret = null;
-                if (done == null || !done) {
-                    config.getLogger().e("[Storage] No data for file " + name(storable));
+                if (done == null) {
+                    //every storable starts without a file, and one that could not be read was logged as an error already
+                    config.getLogger().d("[Storage] No data for file " + name(storable));
+                } else if (!done) {
+                    config.getLogger().e("[Storage] Could not restore the data of file " + name(storable));
                 } else {
                     ret = storable;
                 }

@@ -4,6 +4,10 @@ buildscript {
   repositories {
     google()
     mavenCentral()
+    // CycloneDX publishes its Gradle plugin 3.x only on the Gradle Plugin Portal.
+    gradlePluginPortal {
+      content { includeGroup 'org.cyclonedx' }
+    }
   }
   dependencies {
     // The publish plugin is loaded here, once, and only when a publish task is requested. Loading it
@@ -13,12 +17,31 @@ buildscript {
     if (gradle.startParameter.taskNames.any { it.toLowerCase().contains("publish") }) {
       // This requires minimum java 11 to work
       classpath 'com.vanniktech:gradle-maven-publish-plugin:0.28.0'
+      classpath 'org.cyclonedx:cyclonedx-gradle-plugin:3.5.1'
+    }
+  }
+}
+
+// Publishing modules: the local staging repository release.yml uploads from, and the SBOM of the published runtime classpath.
+subprojects {
+  plugins.withId('com.vanniktech.maven.publish') {
+    publishing {
+      repositories {
+        maven {
+          name = 'releaseStaging'
+          url = rootProject.file('build/release-staging')
+        }
+      }
+    }
+    apply plugin: 'org.cyclonedx.bom'
+    tasks.named('cyclonedxDirectBom').configure {
+      includeConfigs = ['runtimeClasspath']
     }
   }
 }
 
 allprojects {
-  ext.CLY_VERSION = "26.8.0"
+  ext.CLY_VERSION = "26.12.0"
   ext.POWERMOCK_VERSION = "1.7.4"
   ext.JACOCO_VERSION = "0.8.13"
 
@@ -35,6 +58,11 @@ allprojects {
   repositories {
     google()
     mavenCentral()
+    // Core SDK releases published after the move from Maven Central, which sdk-java-ui can depend on.
+    maven {
+      url = 'https://maven.countly.com'
+      content { includeGroupByRegex 'ly\\.count\\..*' }
+    }
   }
 }
 
@@ -129,7 +157,7 @@ ext.countFailedTests = { module ->
   int failed = 0
   resultsDir.listFiles({ file -> file.name.endsWith('.xml') } as FileFilter)?.each { file ->
     try {
-      def suite = new XmlParser(false, false).parse(file)
+      def suite = new groovy.xml.XmlParser(false, false).parse(file)
       failed += (suite.@failures as int) + (suite.@errors as int)
     } catch (Exception ignored) {
       // An unreadable result file is not worth failing the summary over.
@@ -145,7 +173,7 @@ ext.countFailedTests = { module ->
  * build depend on the network, so external entities are switched off.
  */
 ext.readCounters = { File report ->
-  def parser = new XmlParser(false, false)
+  def parser = new groovy.xml.XmlParser(false, false)
   parser.setFeature('http://apache.org/xml/features/disallow-doctype-decl', false)
   parser.setFeature('http://apache.org/xml/features/nonvalidating/load-external-dtd', false)
 

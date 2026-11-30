@@ -1,7 +1,9 @@
 package ly.count.sdk.java;
 
 import java.io.File;
+import java.util.Arrays;
 import java.util.Map;
+import java.util.function.Consumer;
 import ly.count.sdk.java.internal.Device;
 import ly.count.sdk.java.internal.DeviceIdType;
 import ly.count.sdk.java.internal.InternalConfig;
@@ -84,7 +86,6 @@ public class Countly implements Usage {
         }
 
         Log L = new Log(internalConfig.loggingLevel, internalConfig.logListener);
-        internalConfig.setLogger(L);
 
         if (directory == null) {
             L.e("[Countly] File cannot be null");
@@ -101,16 +102,20 @@ public class Countly implements Usage {
         }
 
         if (isInitialized()) {
-            L.e("[Countly] Countly shouldn't be initialized twice. Please either use Countly.isInitialized() to check status or call Countly.stop() before second Countly.init(). Calling 'init' the second time will now do nothing");
+            Log running = cly.L != null ? cly.L : L;
+            running.w("[Countly] Countly shouldn't be initialized twice. Please either use Countly.isInitialized() to check status or call Countly.stop() before second Countly.init(). Calling 'init' the second time will now do nothing");
+            running.recordLogCode("w110");
             return;
         }
+        internalConfig.setLogger(L);
 
         if (internalConfig.enableBackendMode) {
             internalConfig.sdkName = "java-native-backend";
         }
 
         if (internalConfig.requestQueueMaxSize < 1) {
-            L.e("[Countly] init: Request queue max size can not be less than 1.");
+            L.w("[Countly] init: Request queue max size can not be less than 1.");
+            L.recordLogCode("w121");
             internalConfig.requestQueueMaxSize = 1;
         }
 
@@ -211,9 +216,7 @@ public class Countly implements Usage {
      */
     public static Session session() {
         if (!isInitialized()) {
-            if (cly.L != null) {
-                cly.L.e("[Countly] SDK is not initialized yet.");
-            }
+            Log.recordLogCodeWhileNotInitialized("w101");
 
             return null;
         }
@@ -237,9 +240,7 @@ public class Countly implements Usage {
      */
     public ModuleBackendMode.BackendMode backendM() {
         if (!isInitialized()) {
-            if (cly.L != null) {
-                cly.L.e("[Countly] SDK is not initialized yet.");
-            }
+            Log.recordLogCodeWhileNotInitialized("w101");
             return null;
         } else {
             ModuleBackendMode mbm = cly.sdk.module(ModuleBackendMode.class);
@@ -353,19 +354,44 @@ public class Countly implements Usage {
      */
     public static void onConsent(Config.Feature... features) {
         if (!isInitialized()) {
-            if (cly.L != null) {
-                cly.L.e("[Countly] SDK is not initialized yet.");
-            }
+            Log.recordLogCodeWhileNotInitialized("w101");
         } else {
             if (cly.L != null) {
-                cly.L.e("[Countly] onConsent: features = " + features);
+                cly.L.i("[Countly] onConsent: features = " + Arrays.toString(features));
             }
-            int ftrs = 0;
-            for (Config.Feature f : features) {
-                ftrs = ftrs | f.getIndex();
-            }
-            cly.sdk.onConsent(ftrs);
+            cly.sdk.onConsent(consentFeatureIndexes("onConsent", features));
         }
+    }
+
+    /**
+     * The feature bits a consent call names. A call that names no feature, or a {@code null}
+     * feature, is reported as log code w402; such a name is ignored.
+     *
+     * @param call the consent call, for the log
+     * @param features the features the call names
+     * @return the bits of the named features
+     */
+    private static int consentFeatureIndexes(String call, Config.Feature... features) {
+        int ftrs = 0;
+        if (features == null || features.length == 0) {
+            if (cly.L != null) {
+                cly.L.w("[Countly] " + call + ", no feature is given, the call does nothing");
+                cly.L.recordLogCode("w402");
+            }
+            return ftrs;
+        }
+
+        for (Config.Feature f : features) {
+            if (f == null) {
+                if (cly.L != null) {
+                    cly.L.w("[Countly] " + call + ", a 'null' feature is given, it is ignored");
+                    cly.L.recordLogCode("w402");
+                }
+                continue;
+            }
+            ftrs = ftrs | f.getIndex();
+        }
+        return ftrs;
     }
 
     /**
@@ -377,33 +403,108 @@ public class Countly implements Usage {
      */
     public static void onConsentRemoval(Config.Feature... features) {
         if (cly.L != null) {
-            cly.L.e("[Countly] onConsentRemoval: features = " + features);
+            cly.L.i("[Countly] onConsentRemoval: features = " + Arrays.toString(features));
         }
         if (!isInitialized()) {
-            if (cly.L != null) {
-                cly.L.e("[Countly] onConsentRemoval: SDK is not initialized yet.");
-            }
+            Log.recordLogCodeWhileNotInitialized("w101");
         } else {
-            int ftrs = 0;
-            for (Config.Feature f : features) {
-                ftrs = ftrs | f.getIndex();
-            }
-            cly.sdk.onConsentRemoval(cly.sdk.config, ftrs);
+            cly.sdk.onConsentRemoval(cly.sdk.config, consentFeatureIndexes("onConsentRemoval", features));
         }
+    }
+
+    /**
+     * Changes the server URL while the SDK runs. Every later request goes to the new URL, queued
+     * ones included; a request being sent finishes at the old one. The app key, salt and custom
+     * request headers stay. Then the SDK requests its behavior settings from the new server, and
+     * remote config when it downloads automatically. Kept in memory only: the next initialization
+     * uses the URL of the configuration again. An invalid URL is ignored with an error log.
+     *
+     * @param serverUrl an absolute http or https URL with a host, https only while certificate or
+     * public key pins are set; trailing "/" characters are removed
+     */
+    public void changeServerUrl(String serverUrl) {
+        callIfInitialized("changeServerUrl, serverUrl:[" + serverUrl + "]", sdk -> sdk.changeServerUrl(serverUrl));
+    }
+
+    /**
+     * Changes the app key while the SDK runs, so the SDK reports to another app. First, under the
+     * old key, the running views are stopped, the queued events and pending user profile changes
+     * are stored as requests, and a running session is ended, then begun again under the new key.
+     * Queued requests keep their key: see {@link #replaceAllAppKeysInQueueWithCurrentAppKey()} and
+     * {@link #removeDifferentAppKeysFromQueue()}. Then the SDK requests the behavior settings of
+     * the new app, and its remote config when remote config downloads automatically; the remote
+     * config values of the old app are cleared, or marked as cached with value caching. Kept in
+     * memory only: the next initialization uses the key of the configuration again. An invalid key
+     * is ignored with an error log. The key in use is ignored, and so is any call in backend mode.
+     *
+     * @param appKey the new app key, neither empty nor "YOUR_APP_KEY"
+     */
+    public void changeAppKey(String appKey) {
+        callIfInitialized("changeAppKey, appKey:[" + appKey + "]", sdk -> sdk.changeAppKey(appKey));
+    }
+
+    /**
+     * Clears the request queue and the event queue: all pending data is discarded. Started timed
+     * events, running views, pending user profile changes and the health check counters are kept,
+     * and a request that is being sent is not stopped. Ignored in backend mode.
+     */
+    public void flushQueues() {
+        callIfInitialized("flushQueues", SDKCore::flushQueues);
+    }
+
+    /**
+     * Replaces the app key of every queued request with the current app key, so requests queued
+     * under another key are sent to the current app. Ignored in backend mode.
+     */
+    public void replaceAllAppKeysInQueueWithCurrentAppKey() {
+        callIfInitialized("replaceAllAppKeysInQueueWithCurrentAppKey", SDKCore::replaceAllAppKeysInQueueWithCurrentAppKey);
+    }
+
+    /**
+     * Removes every queued request whose app key differs from the current app key, so it is never
+     * sent. Ignored in backend mode.
+     */
+    public void removeDifferentAppKeysFromQueue() {
+        callIfInitialized("removeDifferentAppKeysFromQueue", SDKCore::removeDifferentAppKeysFromQueue);
+    }
+
+    /**
+     * Packs the queued events into a request and starts sending the request queue right away,
+     * without waiting for the next timer tick. During a backoff pause, or while the SDK behavior
+     * settings turn networking off, sending waits as usual.
+     */
+    public void attemptToSendStoredRequests() {
+        callIfInitialized("attemptToSendStoredRequests", SDKCore::attemptToSendStoredRequests);
+    }
+
+    /**
+     * Logs a call at info level and runs it on the SDK, or only records log code w101 before init.
+     *
+     * @param logLine the call and its arguments, as logged
+     * @param call the call on the SDK
+     */
+    private static void callIfInitialized(String logLine, Consumer<SDKCore> call) {
+        if (!isInitialized()) {
+            Log.recordLogCodeWhileNotInitialized("w101");
+            return;
+        }
+        if (cly.L != null) {
+            cly.L.i("[Countly] " + logLine);
+        }
+        call.accept(cly.sdk);
     }
 
     /**
      * <code>Feedback</code> interface to use feedback widgets nps,rating and forms.
      * And do manual reporting of feedbacks.
      *
-     * @return {@link ModuleFeedback.Feedback} instance.
+     * @return {@link ModuleFeedback.Feedback} instance, never {@code null}: before init, or while the feature does not
+     * run, as its consent is not given or it is not enabled, one that ignores calls until it runs
      */
     public ModuleFeedback.Feedback feedback() {
         if (!isInitialized()) {
-            if (L != null) {
-                L.e("[Countly] SDK is not initialized yet.");
-            }
-            return null;
+            Log.recordLogCodeWhileNotInitialized("w101");
+            return SDKCore.dormantFeedback;
         }
         return sdk.feedback();
     }
@@ -413,15 +514,14 @@ public class Countly implements Usage {
      * content block. A {@link ly.count.sdk.java.internal.ContentDisplay} has to be registered
      * before a content zone can be entered; the "ly.count.sdk:java-ui" artifact ships a JavaFX one.
      *
-     * @return {@link ModuleContent.Content} instance.
+     * @return {@link ModuleContent.Content} instance, never {@code null}: before init, or while the feature does not
+     * run, as its consent is not given or it is not enabled, one that ignores calls until it runs
      * @apiNote This is an EXPERIMENTAL feature, and it can have breaking changes
      */
     public ModuleContent.Content content() {
         if (!isInitialized()) {
-            if (L != null) {
-                L.e("[Countly] content, SDK is not initialized yet.");
-            }
-            return null;
+            Log.recordLogCodeWhileNotInitialized("w101");
+            return SDKCore.dormantContent;
         }
         return sdk.content();
     }
@@ -429,14 +529,13 @@ public class Countly implements Usage {
     /**
      * <code>RemoteConfig</code> interface to use remote config feature.
      *
-     * @return {@link ModuleRemoteConfig.RemoteConfig} instance.
+     * @return {@link ModuleRemoteConfig.RemoteConfig} instance, never {@code null}: before init, or while the feature does not
+     * run, as its consent is not given or it is not enabled, one that ignores calls until it runs
      */
     public ModuleRemoteConfig.RemoteConfig remoteConfig() {
         if (!isInitialized()) {
-            if (L != null) {
-                L.e("[Countly] remoteConfig, SDK is not initialized yet.");
-            }
-            return null;
+            Log.recordLogCodeWhileNotInitialized("w101");
+            return SDKCore.dormantRemoteConfig;
         }
         return sdk.remoteConfig();
     }
@@ -444,14 +543,13 @@ public class Countly implements Usage {
     /**
      * <code>DeviceId</code> interface to use device id functionalities.
      *
-     * @return {@link ModuleDeviceIdCore.DeviceId} instance.
+     * @return {@link ModuleDeviceIdCore.DeviceId} instance, never {@code null}: before init, or while the feature does not
+     * run, as its consent is not given or it is not enabled, one that ignores calls until it runs
      */
     public ModuleDeviceIdCore.DeviceId deviceId() {
         if (!isInitialized()) {
-            if (L != null) {
-                L.e("[Countly] SDK is not initialized yet.");
-            }
-            return null;
+            Log.recordLogCodeWhileNotInitialized("w101");
+            return SDKCore.dormantDeviceId;
         }
         return sdk.deviceId();
     }
@@ -472,14 +570,13 @@ public class Countly implements Usage {
     /**
      * Event module calls
      *
-     * @return event module otherwise null if SDK is not initialized
+     * @return {@link ModuleEvents.Events} instance, never {@code null}: before init, or while the feature does not
+     * run, as its consent is not given or it is not enabled, one that ignores calls until it runs
      */
     public ModuleEvents.Events events() {
         if (!isInitialized()) {
-            if (L != null) {
-                L.e("[Countly] SDK is not initialized yet.");
-            }
-            return null;
+            Log.recordLogCodeWhileNotInitialized("w101");
+            return SDKCore.dormantEvents;
         }
         return sdk.events();
     }
@@ -487,14 +584,13 @@ public class Countly implements Usage {
     /**
      * Crash module calls
      *
-     * @return crash module otherwise null if SDK is not initialized
+     * @return {@link ModuleCrashes.Crashes} instance, never {@code null}: before init, or while the feature does not
+     * run, as its consent is not given or it is not enabled, one that ignores calls until it runs
      */
     public ModuleCrashes.Crashes crashes() {
         if (!isInitialized()) {
-            if (L != null) {
-                L.e("[Countly] SDK is not initialized yet.");
-            }
-            return null;
+            Log.recordLogCodeWhileNotInitialized("w101");
+            return SDKCore.dormantCrashes;
         }
         return sdk.crashes();
     }
@@ -502,14 +598,13 @@ public class Countly implements Usage {
     /**
      * <code>Views</code> interface to use views feature.
      *
-     * @return {@link ModuleViews.Views} instance.
+     * @return {@link ModuleViews.Views} instance, never {@code null}: before init, or while the feature does not
+     * run, as its consent is not given or it is not enabled, one that ignores calls until it runs
      */
     public ModuleViews.Views views() {
         if (!isInitialized()) {
-            if (L != null) {
-                L.e("[Countly] SDK is not initialized yet.");
-            }
-            return null;
+            Log.recordLogCodeWhileNotInitialized("w101");
+            return SDKCore.dormantViews;
         }
         return sdk.views();
     }
@@ -530,14 +625,13 @@ public class Countly implements Usage {
     /**
      * <code>UserProfile</code> interface to use user profile feature.
      *
-     * @return {@link ModuleUserProfile.UserProfile} instance.
+     * @return {@link ModuleUserProfile.UserProfile} instance, never {@code null}: before init, or while the feature does not
+     * run, as its consent is not given or it is not enabled, one that ignores calls until it runs
      */
     public ModuleUserProfile.UserProfile userProfile() {
         if (!isInitialized()) {
-            if (L != null) {
-                L.e("[Countly] userProfile, SDK is not initialized yet.");
-            }
-            return null;
+            Log.recordLogCodeWhileNotInitialized("w101");
+            return SDKCore.dormantUserProfile;
         }
         return sdk.userProfile();
     }
@@ -545,15 +639,13 @@ public class Countly implements Usage {
     /**
      * <code>Location</code> interface to use location feature.
      *
-     * @return {@link ModuleLocation.Location} instance.
+     * @return {@link ModuleLocation.Location} instance, never {@code null}: before init, or while the feature does not
+     * run, as its consent is not given or it is not enabled, one that ignores calls until it runs
      */
     public ModuleLocation.Location location() {
         if (!isInitialized()) {
-            // L is null before init, so this has to be guarded like every sibling accessor.
-            if (L != null) {
-                L.e("Countly.sharedInstance().init must be called before accessing location");
-            }
-            return null;
+            Log.recordLogCodeWhileNotInitialized("w101");
+            return SDKCore.dormantLocation;
         }
 
         return sdk.location();
@@ -574,25 +666,25 @@ public class Countly implements Usage {
 
     @Override
     public Usage addParam(String key, Object value) {
-        L.d("[Countly] addParam: key = " + key + " value = " + value);
+        L.d("[Countly] addParam: key = " + key);
         return ((Session) sdk.session(null)).addParam(key, value);
     }
 
     @Override
     public Usage addCrashReport(Throwable t, boolean fatal) {
-        L.d("[Countly] addCrashReport: t = " + t + " fatal = " + fatal);
+        L.d("[Countly] addCrashReport: fatal = " + fatal);
         return ((Session) sdk.session(null)).addCrashReport(t, fatal);
     }
 
     @Override
     public Usage addCrashReport(Throwable t, boolean fatal, String name, Map<String, String> segments, String... logs) {
-        L.d("[Countly] addCrashReport: t = " + t + " fatal = " + fatal + " name = " + name + " segments = " + segments + " logs = " + logs);
+        L.d("[Countly] addCrashReport: fatal = " + fatal);
         return ((Session) sdk.session(null)).addCrashReport(t, fatal, name, segments, logs);
     }
 
     @Override
     public Usage addLocation(double latitude, double longitude) {
-        L.d("[Countly] addLocation: latitude = " + latitude + " longitude = " + longitude);
+        L.d("[Countly] addLocation");
         return ((Session) sdk.session(null)).addLocation(latitude, longitude);
     }
 
@@ -603,7 +695,7 @@ public class Countly implements Usage {
      */
     @Override
     public View view(String name, boolean start) {
-        L.d("[Countly] view: name = " + name + " start = " + start);
+        L.d("[Countly] view: start = " + start);
         return ((Session) sdk.session(null)).view(name, start);
     }
 
@@ -614,7 +706,7 @@ public class Countly implements Usage {
      */
     @Override
     public View view(String name) {
-        L.d("[Countly] view: name = " + name);
+        L.d("[Countly] view");
         return ((Session) sdk.session(null)).view(name);
     }
 }

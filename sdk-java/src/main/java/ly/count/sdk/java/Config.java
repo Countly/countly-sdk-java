@@ -29,12 +29,12 @@ public class Config {
     /**
      * URL of Countly server
      */
-    protected URL serverURL;
+    protected volatile URL serverURL;
 
     /**
      * Application key of Countly server
      */
-    protected String serverAppKey;
+    protected volatile String serverAppKey;
 
     /**
      * Set of Countly SDK features enabled
@@ -69,7 +69,7 @@ public class Config {
     /**
      * Countly SDK version to be sent in HTTP requests
      */
-    protected String sdkVersion = "26.8.0";
+    protected String sdkVersion = "26.12.0";
 
     /**
      * Countly SDK version to be sent in HTTP requests
@@ -227,6 +227,11 @@ public class Config {
     protected int maxBreadcrumbCount = 100;
 
     /**
+     * Maximum length of the keys the SDK records, no limit by default.
+     */
+    protected int maxKeyLength = Integer.MAX_VALUE;
+
+    /**
      * Enable automatic crash reporting for unhandled exceptions.
      */
     protected boolean unhandledCrashReportingEnabled = true;
@@ -252,6 +257,37 @@ public class Config {
     protected String country = null;
     protected boolean locationEnabled = true;
     protected boolean autoSendUserProperties = true;
+
+    /**
+     * Seed value for the SDK behavior settings. Used on first init only,
+     * when no settings have yet been persisted; subsequent inits use the
+     * value pulled from storage.
+     */
+    protected String sdkBehaviorSettings = null;
+
+    /**
+     * If {@code true}, the SDK skips the periodic {@code /o/sdk?method=sc}
+     * fetch. The seed JSON from {@link #setSdkBehaviorSettings(String)} (or
+     * a previously-persisted snapshot) is still applied.
+     */
+    protected boolean sdkBehaviorSettingsRequestsDisabled = false;
+
+    /**
+     * Whether request bodies are sent gzip-compressed, once the server's SDK behavior settings
+     * answer says it reads them.
+     */
+    protected boolean requestCompressionEnabled = false;
+
+    /**
+     * Whether the backoff mechanism may hold the request queue back after the server answered
+     * slowly. The SDK behavior settings can override it.
+     */
+    protected boolean backoffMechanismEnabled = true;
+
+    /**
+     * Whether the SDK sends its health check after init.
+     */
+    protected boolean healthCheckEnabled = true;
 
     // TODO: storage limits & configuration
     //    protected int maxRequestsStored = 0;
@@ -299,6 +335,26 @@ public class Config {
      */
     public Config setMaxBreadcrumbCount(int maxBreadcrumbCount) {
         this.maxBreadcrumbCount = maxBreadcrumbCount;
+        return this;
+    }
+
+    /**
+     * Set the maximum length of the keys the SDK records: event keys, view names, segmentation keys,
+     * custom user property keys, and the keys of custom user property modifiers. Longer keys are
+     * truncated to this length. There is no limit by default. The key length limit of the SDK behavior
+     * settings overrides this value.
+     *
+     * @param maxKeyLength the maximum key length, at least 1
+     * @return {@code this} instance for method chaining
+     */
+    public Config setMaxKeyLength(int maxKeyLength) {
+        if (maxKeyLength < 1) {
+            if (configLog != null) {
+                configLog.e("[Config] maxKeyLength cannot be less than 1");
+            }
+        } else {
+            this.maxKeyLength = maxKeyLength;
+        }
         return this;
     }
 
@@ -1506,6 +1562,79 @@ public class Config {
      */
     public Config disableAutoSendUserProperties() {
         this.autoSendUserProperties = false;
+        return this;
+    }
+
+    /**
+     * Provide an initial SDK behavior settings payload to apply at init time,
+     * before the first {@code /o/sdk?method=sc} fetch returns. The value is
+     * the same JSON shape the Countly server emits: {@code {"v":1,"t":<ts>,
+     * "c":{...}}}. The seed is only used when nothing has been persisted yet,
+     * and it stands in for the server's settings: the first answer from the
+     * server replaces it, so a setting the answer does not carry goes back to
+     * this configuration. A {@code "cr":true} here can be lifted by that answer;
+     * use {@link #setRequiresConsent(boolean)} for a requirement that must hold.
+     *
+     * @param sdkBehaviorSettings serialized config JSON, or {@code null} for none
+     * @return {@code this} instance for method chaining
+     */
+    public Config setSdkBehaviorSettings(String sdkBehaviorSettings) {
+        this.sdkBehaviorSettings = sdkBehaviorSettings;
+        return this;
+    }
+
+    /**
+     * Disable the periodic SDK behavior settings fetch from the server. Any
+     * seed JSON or previously-persisted snapshot is still applied at init.
+     *
+     * @return {@code this} instance for method chaining
+     */
+    public Config disableSdkBehaviorSettingsUpdates() {
+        this.sdkBehaviorSettingsRequestsDisabled = true;
+        return this;
+    }
+
+    /**
+     * Compress request bodies between 1 KB and 1 MB with gzip before sending them. The SDK
+     * compresses only after the server's SDK behavior settings answer said it reads compressed
+     * bodies, so older servers keep getting plain requests. It needs the SDK behavior settings
+     * updates, which backend mode and {@link #disableSdkBehaviorSettingsUpdates()} turn off. A
+     * compressed request that the server, or something in front of it, answers without accepting
+     * it stops compression until the next SDK behavior settings answer says again that the server
+     * reads compressed bodies.
+     *
+     * @return {@code this} instance for method chaining
+     */
+    public Config enableRequestCompression() {
+        this.requestCompressionEnabled = true;
+        return this;
+    }
+
+    /**
+     * Disable the backoff mechanism. While it is on, a request the server takes long to answer
+     * makes the SDK wait before it sends the next queued request, which gives a busy server room
+     * to recover. It never waits while many requests are queued or after an old request. The SDK
+     * behavior settings can still turn it on or off.
+     *
+     * @return {@code this} instance for method chaining
+     */
+    public Config disableBackoffMechanism() {
+        this.backoffMechanismEnabled = false;
+        return this;
+    }
+
+    /**
+     * Disable the SDK health check. Once after init the SDK sends the server a short report about
+     * its own state: how many warnings and errors it logged, the last request the server refused,
+     * how often it had to wait for a slow server, how often its session, event, view and crash
+     * methods were called, and which known problems occurred. It carries no data the app recorded.
+     * The server shows it in the SDK Manager. With this option the report is not sent; the SDK
+     * keeps counting, as before.
+     *
+     * @return {@code this} instance for method chaining
+     */
+    public Config disableHealthCheck() {
+        this.healthCheckEnabled = false;
         return this;
     }
 }

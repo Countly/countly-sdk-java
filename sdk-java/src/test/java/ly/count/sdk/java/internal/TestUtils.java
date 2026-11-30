@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Scanner;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -39,7 +40,7 @@ public class TestUtils {
     static String SERVER_APP_KEY = "COUNTLY_APP_KEY";
     static String DEVICE_ID = "some_random_test_device_id";
     static String SDK_NAME = "java-native";
-    static String SDK_VERSION = "26.8.0";
+    static String SDK_VERSION = "26.12.0";
     static String APPLICATION_VERSION = "1.0";
 
     public static final String[] eKeys = new String[] { "eventKey1", "eventKey2", "eventKey3", "eventKey4", "eventKey5", "eventKey6", "eventKey7" };
@@ -57,12 +58,40 @@ public class TestUtils {
     }
 
     static Config getBaseConfig(String deviceID) {
+        Config config = getConfigSdkBehaviorSettings(deviceID);
+        // Disable server config requests by default in tests so the suite doesn't fire HTTP calls
+        // to a non-existent test host on every init. Tests covering ModuleConfiguration opt back in
+        // explicitly.
+        config.disableSdkBehaviorSettingsUpdates();
+        return config;
+    }
+
+    /**
+     * The base configuration with the SDK behavior settings requests left on, for the tests that
+     * exercise them. Pair it with an immediate request generator, or every init asks the test
+     * server for its settings.
+     *
+     * @return the configuration
+     */
+    static Config getConfigSdkBehaviorSettings() {
+        return getConfigSdkBehaviorSettings(DEVICE_ID);
+    }
+
+    /**
+     * The base configuration with the SDK behavior settings requests left on, for a given device ID.
+     *
+     * @param deviceID the custom device ID
+     * @return the configuration
+     */
+    static Config getConfigSdkBehaviorSettings(String deviceID) {
         File sdkStorageRootDirectory = getTestSDirectory();
         checkSdkStorageRootDirectoryExist(sdkStorageRootDirectory);
         Config config = new Config(SERVER_URL, SERVER_APP_KEY, sdkStorageRootDirectory);
         config.setApplicationVersion(APPLICATION_VERSION);
-
         config.setCustomDeviceId(deviceID);
+        // Off by default in tests, so no init sends a health check to the test host or counts as an
+        // immediate request; ModuleHealthCheckTests builds its own configuration with it on.
+        config.disableHealthCheck();
         return config;
     }
 
@@ -326,6 +355,20 @@ public class TestUtils {
      */
     private static final double SLEEP_OVERRUN_TOLERANCE_SECONDS = 2.0;
 
+    /**
+     * Waits for the next second when the clock is past the first 200 ms of the current one. A view
+     * duration is the difference of two whole-second timestamps, so a view stopped right after it
+     * started reports 1 s when the two calls fall on either side of a second boundary.
+     *
+     * @throws InterruptedException when the wait is interrupted
+     */
+    static void awaitStartOfSecond() throws InterruptedException {
+        long intoSecond = System.currentTimeMillis() % 1000;
+        if (intoSecond > 200) {
+            Thread.sleep(1000 - intoSecond);
+        }
+    }
+
     static void validateEvent(EventImpl gonnaValidate, String key, Map<String, Object> segmentation, int count, Double sum, Double duration, String id, String pvid, String cvid, String peid) {
         Assert.assertEquals(key, gonnaValidate.key);
 
@@ -423,6 +466,19 @@ public class TestUtils {
 
     static void validateEQSize(int expectedSize) {
         Assert.assertEquals(expectedSize, getCurrentEQ().size());
+    }
+
+    /**
+     * The keys of the events in the event queue, in queue order.
+     *
+     * @return the keys
+     */
+    static List<String> keysInEQ() {
+        List<String> keys = new ArrayList<>();
+        for (EventImpl event : getCurrentEQ()) {
+            keys.add(event.key);
+        }
+        return keys;
     }
 
     static String getOS() {
@@ -697,5 +753,41 @@ public class TestUtils {
         config.viewIdGenerator = TestUtils.incrementalViewIdGenerator();
         config.views.setGlobalViewSegmentation(segmentation);
         return config;
+    }
+
+    /**
+     * Waits until the clock is past every timestamp handed out so far. A request file is named after
+     * a {@link TimeUtils#uniqueTimestampMs()} value, which is unique among the last ten values only,
+     * so requests stored back to back could reuse a name and overwrite each other.
+     */
+    static void letTheClockCatchUp() {
+        long latest = TimeUtils.uniqueTimestampMs();
+        while (System.currentTimeMillis() <= latest) {
+            try {
+                Thread.sleep(1);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+    }
+
+    /**
+     * Polls a condition until it holds or the time is up.
+     *
+     * @param timeoutMs how long to wait at most, in milliseconds
+     * @param condition the condition
+     * @return whether it held in time
+     * @throws InterruptedException when interrupted while waiting
+     */
+    static boolean waitFor(long timeoutMs, BooleanSupplier condition) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        while (System.currentTimeMillis() < deadline) {
+            if (condition.getAsBoolean()) {
+                return true;
+            }
+            Thread.sleep(10);
+        }
+        return condition.getAsBoolean();
     }
 }

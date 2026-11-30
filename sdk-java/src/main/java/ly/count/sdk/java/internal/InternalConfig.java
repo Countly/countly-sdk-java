@@ -2,11 +2,13 @@ package ly.count.sdk.java.internal;
 
 import java.io.File;
 import java.lang.reflect.Field;
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import javax.annotation.Nonnull;
 import ly.count.sdk.java.Config;
 
 /**
@@ -32,6 +34,11 @@ public class InternalConfig extends Config {
     protected IdGenerator viewIdGenerator;
     protected IdGenerator eventIdGenerator;
     protected ViewIdProvider viewIdProvider;
+    /**
+     * The SDK behavior settings of the running SDK, registered by {@link ModuleConfiguration} when it
+     * initializes. Read it through {@link #getConfigurationProvider()}.
+     */
+    volatile ConfigurationProvider configProvider;
 
     /**
      * Shouldn't be used!
@@ -144,13 +151,65 @@ public class InternalConfig extends Config {
     }
 
     /**
-     * This feature is not yet implemented
-     * and always return true
+     * The SDK behavior settings in effect. While no {@link ModuleConfiguration} is registered on
+     * this configuration, as for a module built on its own in a test, the settings come from this
+     * configuration alone.
      *
-     * @return true
+     * @return the settings, never {@code null}
+     */
+    @Nonnull
+    ConfigurationProvider getConfigurationProvider() {
+        ConfigurationProvider provider = configProvider;
+        if (provider != null) {
+            return provider;
+        }
+        return ModuleConfiguration.developerDefaults(this);
+    }
+
+    /**
+     * Whether the SDK is currently allowed to perform network requests, the {@code networking}
+     * switch of the SDK behavior settings.
+     *
+     * @return {@code true} if networking is allowed
      */
     public boolean getNetworkingEnabled() {
-        return true;
+        return getConfigurationProvider().getNetworkingEnabled();
+    }
+
+    public String getSdkBehaviorSettings() {
+        return sdkBehaviorSettings;
+    }
+
+    public boolean isSdkBehaviorSettingsRequestsDisabled() {
+        return sdkBehaviorSettingsRequestsDisabled;
+    }
+
+    /**
+     * Whether the developer turned request compression on, see {@link Config#enableRequestCompression()}.
+     *
+     * @return {@code true} after {@link Config#enableRequestCompression()}
+     */
+    boolean isRequestCompressionEnabled() {
+        return requestCompressionEnabled;
+    }
+
+    /**
+     * Whether the SDK sends its health check, see {@link Config#disableHealthCheck()}.
+     *
+     * @return {@code true} unless the health check was disabled
+     */
+    boolean isHealthCheckEnabled() {
+        return healthCheckEnabled;
+    }
+
+    /**
+     * Whether the developer left the backoff mechanism on, the value the {@code bom} setting of the
+     * SDK behavior settings starts from.
+     *
+     * @return {@code false} after {@link Config#disableBackoffMechanism()}
+     */
+    boolean isBackoffMechanismEnabled() {
+        return backoffMechanismEnabled;
     }
 
     /**
@@ -189,6 +248,24 @@ public class InternalConfig extends Config {
         this.configLog = logger;
     }
 
+    /**
+     * Replaces the server URL every later request is sent to, in this configuration only.
+     *
+     * @param serverURL the new server URL
+     */
+    void setServerURL(@Nonnull URL serverURL) {
+        this.serverURL = serverURL;
+    }
+
+    /**
+     * Replaces the app key every later request carries, in this configuration only.
+     *
+     * @param serverAppKey the new app key
+     */
+    void setServerAppKey(@Nonnull String serverAppKey) {
+        this.serverAppKey = serverAppKey;
+    }
+
     File getSdkStorageRootDirectory() {
         return sdkStorageRootDirectory;
     }
@@ -203,6 +280,15 @@ public class InternalConfig extends Config {
 
     int getMaxBreadcrumbCount() {
         return maxBreadcrumbCount;
+    }
+
+    /**
+     * The key length limit the developer set.
+     *
+     * @return the limit, {@link Integer#MAX_VALUE} when none is set
+     */
+    int getMaxKeyLength() {
+        return maxKeyLength;
     }
 
     String[] getLocationParams() {

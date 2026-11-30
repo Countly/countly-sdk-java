@@ -1,3 +1,78 @@
+## 26.12.0
+* !! Major breaking change !! New versions of `ly.count.sdk:java` and `ly.count.sdk:java-ui` are published at `https://maven.countly.com` instead of Maven Central. Add the repository once.
+  Gradle, next to `mavenCentral()` in `dependencyResolutionManagement` of `settings.gradle` (or in `allprojects` of the root `build.gradle` in older projects):
+  ```groovy
+  maven {
+    url = 'https://maven.countly.com'
+    content { includeGroupByRegex 'ly\\.count\\..*' }
+  }
+  ```
+  Maven, in `pom.xml`:
+  ```xml
+  <repositories>
+    <repository>
+      <id>countly</id>
+      <url>https://maven.countly.com</url>
+      <releases><enabled>true</enabled></releases>
+      <snapshots><enabled>false</enabled></snapshots>
+    </repository>
+  </repositories>
+  ```
+  Versions released before this one stay available on Maven Central. The files are signed with the same key as before (`FC8DB0DE234A273BA45E562FB8C83A079A5BBD0C`).
+* ! Minor breaking change ! `ly.count.sdk:java-ui` now has its own version numbers and is released only when it changes; see its own [CHANGELOG](sdk-java-ui/CHANGELOG.md). Use the latest version of each package instead of one shared number.
+* ! Minor breaking change ! SDK behavior settings are now enabled by default. The SDK fetches them from the server at initialization and every few hours, so changes made in SDK Manager > SDK Configuration on your server affect SDK behavior directly. They are not used in backend mode.
+* ! Minor breaking change ! The feature interfaces of "Countly.instance()" ("events()", "views()", "crashes()", "location()", "userProfile()", "remoteConfig()", "feedback()", "content()" and "deviceId()") no longer return null.
+  Before initialization, while the consent of a feature is not given, or when a feature is not enabled, they return an interface that ignores calls until the feature runs and passes an error to the callbacks of the calls it ignores.
+  An interface you keep sends its calls to the feature once it runs. Use "Countly.isTracking" to check whether a feature runs.
+
+* Added the health check feature. The SDK now sends a health check request once after each initialization, except in backend mode.
+* Added support for SDK behavior settings that let the server control the SDK:
+  * Switches for tracking, networking, sessions, views, custom events, crash reporting, automatic crash reporting, location, and console logging
+  * The event queue size, request queue size, session update interval, and settings refresh interval
+  * The consent requirement, applied on the next initialization
+  * SDK internal limits for key length, value size, segmentation value count, stack trace lines per thread, stack trace line length, and breadcrumb count
+  * Listing filters (blacklist/whitelist) for events, segmentation keys, event specific segmentation keys, and user properties, plus a user property cache limit
+  * Entering the content zone at initialization, refreshing it, and its fetch interval, plus Journey Trigger Events and Journey Trigger Views, which ask for content right away while the server sends no content triggers
+  * Dropping requests older than a given age
+* Added content triggers. When the application records something that starts a journey or a campaign with content, the SDK sends the queued requests and asks for that content right away, instead of waiting for the content zone timer:
+  * The triggers are events, the start or the end of a view, a new session, a user property and a recorded exception.
+  * The server lists them in its SDK behavior settings answer, and they apply while the content zone is entered.
+  * Call "disableAutoContentTriggers()" on the content config to turn them off.
+* Added "setSdkBehaviorSettings(String)" init config method for providing SDK behavior settings at initialization.
+* Added "disableSdkBehaviorSettingsUpdates()" init config method for disabling SDK behavior settings requests.
+* Improved request queue handling with a built-in backoff mechanism which is enabled by default. When the server takes 10 seconds or longer to answer while few requests are queued, the SDK pauses sending for 60 seconds.
+* Added "disableBackoffMechanism()" init config method to disable the backoff behavior.
+* Added "enableRequestCompression()" init config method. Request bodies between 1 KB and 1 MB are then sent gzip-compressed, once the server's SDK behavior settings answer says it reads them. It does not apply in backend mode, which does not use the SDK behavior settings.
+* Added support for server requested SDK log gathering. When the server asks for it, the SDK uploads its own internal log lines, even if logging is disabled. While consent is required, a line is uploaded only while the consent of the feature it belongs to is given.
+* Added support for the SDK connection test. When the server asks for it, the SDK checks that it can reach every endpoint it depends on and reports the results.
+* Added "setMaxKeyLength(int)" init config method to limit the length of event keys, view names, segmentation keys and custom user property keys. Longer keys are truncated. There is no limit by default, and the key length limit of the SDK behavior settings overrides it.
+* Added "disableHealthCheck()" init config method to turn off the health check request.
+* Added "changeServerUrl(String)" to "Countly.instance()" to change the server URL after init.
+* Added "changeAppKey(String)" to "Countly.instance()" to change the app key after init.
+* Added "flushQueues()", "replaceAllAppKeysInQueueWithCurrentAppKey()", "removeDifferentAppKeysFromQueue()" and "attemptToSendStoredRequests()" to "Countly.instance()" to manage the request queue.
+* The deprecated "event", "timedEvent", "view" and "addCrashReport" calls of the session interface, and "record" and "endAndRecord" of a legacy event, now log a warning that names the call to use instead.
+* Failed requests are now logged at debug level, and wrong uses of the session, event, view and crash methods at warning level instead of error level.
+
+* Mitigated an issue where saving the SDK storage while remote config values were changing could empty the storage file.
+* Mitigated an issue where a storage file cut short by a stopped process made initialization fail.
+* Mitigated an issue where a request recorded while the SDK was finishing a send could wait until the next request or session update before it was sent.
+
+* Mitigated an issue where requests, sessions or crashes created close together could get the same storage ID, so some of them were lost.
+* Mitigated an issue where removing the consent of one feature also stopped the other features and deleted their queued events, unsent crashes and remote config values, after which the device ID and user profile interfaces could throw.
+* Mitigated an issue where, while consent was required, unhandled crashes were not recorded if the crash reporting consent was given after initialization.
+* Mitigated an issue where removing the location consent did not erase the location on the server.
+* Mitigated an issue where an error in one feature during a timer tick stopped the SDK timer, and with it session updates and event sending.
+* Mitigated an issue where verbose logs showed the values of custom network request headers. Only the number of headers is logged now.
+* Mitigated an issue where a fresh initialization logged an error for storage files that did not exist yet.
+* Mitigated an issue where a crash breadcrumb added while a crash was being recorded on another thread could be lost.
+* Mitigated an issue where backend mode requests carried no device ID type, so the server did not count the users recorded in backend mode as identified.
+* Mitigated an issue where a backend mode direct request sent a key twice when the given map contained a key the SDK also sets. The value in the map now replaces the SDK's value, as documented.
+* Mitigated an issue where a backend mode direct request changed the given map, and failed with an unmodifiable map.
+* Mitigated an issue where "onConsent" and "onConsentRemoval" threw a NullPointerException when one of the given features was null.
+* Mitigated an issue where the session update timer logged an error every minute for a session that was created but not begun.
+
+* Updated JSON library version from "20250517" to "20260814".
+
 ## 26.8.0
 * Added support for the Content feature, accessible through the "Countly.instance().content()" interface:
   * "enterContentZone" / "exitContentZone" for starting and stopping periodic content fetching

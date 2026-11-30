@@ -3,6 +3,7 @@ package ly.count.sdk.java.internal;
 import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.util.concurrent.CompletableFuture;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
@@ -69,7 +70,7 @@ class ImmediateRequestMaker implements ImmediateRequestI {
             try {
                 connection = cp.connection(request);
             } catch (IOException e) {
-                L.e("[ImmediateRequestMaker] IOException while preparing remote config update request :[" + e + "]");
+                L.d("[ImmediateRequestMaker] IOException while preparing remote config update request :[" + e + "]");
                 return null;
             }
             //connecting
@@ -79,7 +80,7 @@ class ImmediateRequestMaker implements ImmediateRequestI {
             String receivedBuffer = cp.response(connection);
 
             if (receivedBuffer == null) {
-                L.e("[ImmediateRequestMaker] Encountered problem while making a immediate server request, received result was null");
+                L.d("[ImmediateRequestMaker] Encountered problem while making a immediate server request, received result was null");
                 return null;
             }
 
@@ -92,11 +93,15 @@ class ImmediateRequestMaker implements ImmediateRequestI {
                 }
                 return new JSONObject(receivedBuffer);
             } else {
-                L.e("[ImmediateRequestMaker] Encountered problem while making a immediate server request, :[" + receivedBuffer + "]");
+                L.d("[ImmediateRequestMaker] Encountered problem while making a immediate server request, :[" + receivedBuffer + "]");
+                cp.blockCompressionIfCompressed(connection);
                 return null;
             }
+        } catch (JSONException | StringIndexOutOfBoundsException e) {
+            L.d("[ImmediateRequestMaker] Received an answer that is empty or not JSON while making a immediate server request, [" + e.getMessage() + "]");
+            cp.blockCompressionIfCompressed(connection);
         } catch (Exception e) {
-            L.e("[ImmediateRequestMaker] Received exception while making a immediate server request " + e.getMessage());
+            L.d("[ImmediateRequestMaker] Received exception while making a immediate server request " + e.getMessage());
         } finally {
             if (connection != null) {
                 connection.disconnect();

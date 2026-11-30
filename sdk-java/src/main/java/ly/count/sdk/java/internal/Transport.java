@@ -30,6 +30,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Future;
+import java.util.function.LongConsumer;
+import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManager;
@@ -52,9 +55,16 @@ import org.json.JSONObject;
 //class Network extends ModuleBase { - may be
 
 public class Transport implements X509TrustManager {
+    /**
+     * The response code handed to the module that owns a request when an attempt to send it ended
+     * before any response arrived.
+     */
+    static final int NO_RESPONSE_CODE = -1;
+
     private Log L = null;
     private static final String PARAMETER_TAMPERING_DIGEST = "SHA-256";
     private static final String CHECKSUM = "checksum256";
+    static final String REQUEST_COMPRESSION_MARKER = "content_encoding=gzip";
     private InternalConfig config;
 
     private SSLContext sslContext;          // ssl context to use if pinning is enabled
@@ -132,33 +142,41 @@ public class Transport implements X509TrustManager {
             endpoint = "/i?";
         }
 
-        String path = config.getServerURL().toString() + endpoint;
+        URL serverUrl = config.getServerURL();
+        String path = serverUrl.toString() + endpoint;
         byte[] maybePictureData = getPictureDataFromRequest(request);
-        boolean usingGET = !config.isHTTPPostForced() && request.isGettable(config.getServerURL()) && maybePictureData == null;
+        boolean usingGET = !config.isHTTPPostForced() && request.isGettable(serverUrl) && maybePictureData == null;
 
         if (usingGET && config.getParameterTamperingProtectionSalt() != null) {
             request.params.add(CHECKSUM, Utils.digestHex(PARAMETER_TAMPERING_DIGEST, request.params + config.getParameterTamperingProtectionSalt(), L));
+        }
+
+        byte[] compressedBody = new byte[0];
+        if (!usingGET && maybePictureData == null) {
+            if (config.getParameterTamperingProtectionSalt() != null) {
+                request.params.add(CHECKSUM, Utils.digestHex(PARAMETER_TAMPERING_DIGEST, request.params + config.getParameterTamperingProtectionSalt(), L));
+            }
+            String markedPath = compressedRequestPath(path);
+            if (markedPath != null && config.getConfigurationProvider().isRequestCompressionAllowed()) {
+                String body = request.params.toString();
+                compressedBody = Utils.gzipRequestBody(body, L);
+                if (compressedBody.length > 0) {
+                    path = markedPath;
+                    L.d("[Transport] connection, the request body is sent gzip-compressed, [" + body.length() + "] -> [" + compressedBody.length + "] bytes");
+                }
+            }
         }
 
         HttpURLConnection connection = openConnection(path, request.params.toString(), usingGET);
         connection.setConnectTimeout(1000 * config.getNetworkConnectionTimeout());
         connection.setReadTimeout(1000 * config.getNetworkReadTimeout());
 
-        if (connection instanceof HttpsURLConnection && sslContext != null) {
-            HttpsURLConnection https = (HttpsURLConnection) connection;
-            https.setSSLSocketFactory(sslContext.getSocketFactory());
-        }
+        usePinningSocketFactory(connection);
 
         if (config.getCustomNetworkRequestHeaders() != null) {
             //if there are custom header values, add them
-            L.v("[Transport] connection, Adding [" + config.getCustomNetworkRequestHeaders() + "] custom header fields");
-            for (Map.Entry<String, String> entry : config.getCustomNetworkRequestHeaders().entrySet()) {
-                String key = entry.getKey();
-                String value = entry.getValue();
-                if (key != null && value != null && !key.isEmpty()) {
-                    connection.addRequestProperty(key, value);
-                }
-            }
+            L.v("[Transport] connection, Adding [" + config.getCustomNetworkRequestHeaders().size() + "] custom header fields");
+            addCustomRequestHeaders(connection);
         }
 
         if (!usingGET) {
@@ -190,17 +208,19 @@ public class Transport implements X509TrustManager {
                     writer.append("--").append(boundary).append("--").append(Utils.CRLF).flush();
                 } else {
                     //picture data is "null". If it was sent, we send "null" to server to clear the image there
-                    //we send a normal request in HTTP POST
-                    if (config.getParameterTamperingProtectionSalt() != null) {
-                        request.params.add(CHECKSUM, Utils.digestHex(PARAMETER_TAMPERING_DIGEST, request.params + config.getParameterTamperingProtectionSalt(), L));
-                    }
+                    //we send a normal request in HTTP POST, its checksum was added above
                     connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
 
                     output = connection.getOutputStream();
-                    writer = new PrintWriter(new OutputStreamWriter(output, StandardCharsets.UTF_8), true);
+                    if (compressedBody.length > 0) {
+                        output.write(compressedBody);
+                        output.flush();
+                    } else {
+                        writer = new PrintWriter(new OutputStreamWriter(output, StandardCharsets.UTF_8), true);
 
-                    writer.write(request.params.toString());
-                    writer.flush();
+                        writer.write(request.params.toString());
+                        writer.flush();
+                    }
                 }
             } finally {
                 if (writer != null) {
@@ -219,6 +239,118 @@ public class Transport implements X509TrustManager {
         }
 
         return connection;
+    }
+
+    /**
+     * The URL a compressed request goes to: the request URL with the compression marker as its only
+     * query. Endpoints end with an empty query, as in {@code /i?}, which the marker fills.
+     *
+     * @param url the URL the request goes to
+     * @return the URL with the marker, or {@code null} when the URL already has a query, where the
+     * marker could not be the only one
+     */
+    static String compressedRequestPath(@Nonnull String url) {
+        int query = url.indexOf('?');
+        if (query == -1) {
+            return url + "?" + REQUEST_COMPRESSION_MARKER;
+        }
+        return query == url.length() - 1 ? url + REQUEST_COMPRESSION_MARKER : null;
+    }
+
+    /**
+     * Tells whether a connection made by {@link #connection(Request)} sends its body gzip-compressed.
+     *
+     * @param connection the connection
+     * @return {@code true} when its URL carries the compression marker as its query
+     */
+    static boolean isCompressedRequest(@Nullable HttpURLConnection connection) {
+        return connection != null && REQUEST_COMPRESSION_MARKER.equals(connection.getURL().getQuery());
+    }
+
+    /**
+     * Stops request compression when the connection sent a compressed body; called after its answer
+     * was not accepted.
+     *
+     * @param connection the connection whose answer was not accepted
+     */
+    void blockCompressionIfCompressed(@Nullable HttpURLConnection connection) {
+        if (isCompressedRequest(connection)) {
+            config.getConfigurationProvider().blockRequestCompression();
+        }
+    }
+
+    /**
+     * Opens the GET of one connection test probe: a bare request, built as
+     * {@link #openBareGetConnection(String, int)} builds it, that verifies the server against the
+     * configured pins and carries the custom request headers, as every queued request does. Nothing
+     * is sent before the response is read.
+     *
+     * @param url the probe URL
+     * @param timeoutMs the connect and the read timeout, in milliseconds
+     * @return the connection, not connected yet
+     * @throws IOException when the connection cannot be opened
+     */
+    HttpURLConnection openProbeConnection(@Nonnull String url, int timeoutMs) throws IOException {
+        HttpURLConnection connection = openBareGetConnection(url, timeoutMs);
+        usePinningSocketFactory(connection);
+        addCustomRequestHeaders(connection);
+        return connection;
+    }
+
+    /**
+     * Opens a GET that carries nothing but its URL, follows no redirect and uses no cache. The
+     * redirect setting is made on this connection only, never through the default of every
+     * connection.
+     *
+     * @param url the URL
+     * @param timeoutMs the connect and the read timeout, in milliseconds
+     * @return the connection, not connected yet
+     * @throws IOException when the connection cannot be opened
+     */
+    static HttpURLConnection openBareGetConnection(@Nonnull String url, int timeoutMs) throws IOException {
+        HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+        connection.setRequestMethod("GET");
+        connection.setInstanceFollowRedirects(false);
+        connection.setUseCaches(false);
+        connection.setConnectTimeout(timeoutMs);
+        connection.setReadTimeout(timeoutMs);
+        connection.setDoInput(true);
+        connection.setDoOutput(false);
+        return connection;
+    }
+
+    /**
+     * Makes an HTTPS connection verify the server against the configured pins, when pins are
+     * configured.
+     *
+     * @param connection the connection, not connected yet
+     */
+    private void usePinningSocketFactory(HttpURLConnection connection) {
+        if (connection instanceof HttpsURLConnection && sslContext != null) {
+            HttpsURLConnection https = (HttpsURLConnection) connection;
+            https.setSSLSocketFactory(sslContext.getSocketFactory());
+        }
+    }
+
+    /**
+     * Adds the custom request headers of the configuration, skipping any with a {@code null} or
+     * empty name or a {@code null} value.
+     *
+     * @param connection the connection, not connected yet
+     */
+    private void addCustomRequestHeaders(HttpURLConnection connection) {
+        Map<String, String> headers = config.getCustomNetworkRequestHeaders();
+        if (headers == null) {
+            return;
+        }
+
+        for (Map.Entry<String, String> entry : headers.entrySet()) {
+            String key = entry.getKey();
+            String value = entry.getValue();
+            if (key != null && value != null && !key.isEmpty()) {
+                connection.addRequestProperty(key, value);
+            }
+        }
     }
 
     void addMultipart(OutputStream output, PrintWriter writer, final String boundary, final String contentType, final String name, final String value, final byte[] file) throws IOException {
@@ -300,27 +432,58 @@ public class Transport implements X509TrustManager {
         }
     }
 
+    /**
+     * Sends a request once and hands its response to the module that owns it. While the request
+     * carries a batch of gathered log lines, the sending thread is marked as doing their transport
+     * work, so nothing logged about the upload is gathered.
+     *
+     * @param request request to send
+     * @return the task sending the request, resolving to whether the server accepted it
+     */
     public Tasks.Task<Boolean> send(final Request request) {
+        return send(request, null);
+    }
+
+    /**
+     * Sends a request as {@link #send(Request)} does, and tells how long the server took to answer
+     * it: from opening the connection, which sends the request, to reading the whole response.
+     *
+     * @param request request to send
+     * @param responseTimeListener given the response time in milliseconds once a response was read,
+     *     never called when none was; {@code null} for none
+     * @return the task sending the request, resolving to whether the server accepted it
+     */
+    Tasks.Task<Boolean> send(final Request request, @Nullable final LongConsumer responseTimeListener) {
         return new Tasks.Task<Boolean>(request.storageId()) {
             @Override
             public Boolean call() {
-                return send();
+                L.setOwnTransportWork(request.params.has(Log.keySdkLogs));
+                try {
+                    return send();
+                } finally {
+                    L.setOwnTransportWork(false);
+                }
             }
 
             public Boolean send() {
                 L.i("[network] [send] Sending request: " + request);
 
                 HttpURLConnection connection = null;
+                Class<? extends ModuleBase> requestOwner = null;
                 try {
-                    Class requestOwner = request.owner();
+                    requestOwner = request.owner();
                     request.params.remove(Request.MODULE);
 
+                    long sendStartNs = System.nanoTime();
                     connection = connection(request);
                     connection.connect();
 
                     int code = connection.getResponseCode();
 
                     String response = response(connection);
+                    if (responseTimeListener != null) {
+                        responseTimeListener.accept((System.nanoTime() - sendStartNs) / 1_000_000L);
+                    }
 
                     try {
                         if (request.params.has(Params.PARAM_OLD_DEVICE_ID) || request.params.has("token_session")) {
@@ -338,9 +501,14 @@ public class Transport implements X509TrustManager {
 
                     SDKCore.instance.onRequestCompleted(request, response, code, requestOwner);
 
-                    return processResponse(code, response, request.storageId());
+                    Boolean accepted = processResponse(code, response, request.storageId());
+                    if (!Boolean.TRUE.equals(accepted)) {
+                        blockCompressionIfCompressed(connection);
+                    }
+                    return accepted;
                 } catch (IOException e) {
-                    L.w("[network] Error while sending request " + request + " " + e);
+                    L.d("[network] Error while sending request " + request + " " + e);
+                    notifyOwnerOfAttemptWithoutResponse(request, requestOwner);
                     return false;
                 } catch (Exception e) {
                     L.e("[network] Unexpected error while sending request " + request + " " + e);
@@ -354,25 +522,88 @@ public class Transport implements X509TrustManager {
         };
     }
 
+    /**
+     * Tells the module that owns a request that an attempt to send it ended before a response
+     * arrived, with a {@code null} response and {@link #NO_RESPONSE_CODE}.
+     *
+     * @param request the request
+     * @param requestOwner the module that owns it, {@code null} for none
+     */
+    private void notifyOwnerOfAttemptWithoutResponse(Request request, Class<? extends ModuleBase> requestOwner) {
+        SDKCore core = SDKCore.instance;
+        if (core == null || requestOwner == null) {
+            return;
+        }
+
+        try {
+            core.onRequestCompleted(request, null, NO_RESPONSE_CODE, requestOwner);
+        } catch (Exception e) {
+            L.e("[network] Failed to tell the owner of request [" + request.storageId() + "] that it got no response, [" + e + "]");
+        }
+    }
+
+    /**
+     * Whether a response means the server accepted the request: a 2xx code and a JSON object body
+     * that has a {@code result}, the rule {@link #processResponse(int, String, Long)} applies.
+     *
+     * @param code the response code
+     * @param response the response body, {@code null} when none arrived
+     * @return {@code true} when the request was accepted
+     */
+    static boolean isSuccessfulResponse(int code, String response) {
+        if (response == null) {
+            return false;
+        }
+
+        try {
+            return isSuccessfulResponse(code, new JSONObject(response));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * Whether a parsed response means the server accepted the request.
+     *
+     * @param code the response code
+     * @param response the parsed response body
+     * @return {@code true} for a 2xx code with a {@code result}
+     */
+    private static boolean isSuccessfulResponse(int code, JSONObject response) {
+        return code >= 200 && code < 300 && response.has("result");
+    }
+
+    /**
+     * Whether the server accepted a queued request. An answer it did not accept is kept for the
+     * health check, which reports the last one; a request without an answer changes nothing there.
+     * A failed request is logged at debug level, as the health check reports it on its own.
+     *
+     * @param code the response code
+     * @param response the response body, {@code null} when none could be read
+     * @param requestId the storage ID of the request, for the log
+     * @return {@code true} when the server accepted the request
+     */
     Boolean processResponse(int code, String response, Long requestId) {
         L.i("[network] [processResponse] Code [" + code + "] response [" + response + "] for request[" + requestId + "]");
 
         if (response == null) {
-            L.w("[network] Null response for request [" + requestId + "]");
+            L.d("[network] Null response for request [" + requestId + "]");
             return false;
         }
 
         try {
             JSONObject jsonObject = new JSONObject(response);
-            if (code >= 200 && code < 300 && jsonObject.has("result")) {
+            if (isSuccessfulResponse(code, jsonObject)) {
                 L.d("[network] Success");
                 return true;
             } else {
-                L.w("[network] Fail: code :" + code + ", result: " + response);
+                L.d("[network] Fail: code :" + code + ", result: " + response);
+                L.logFailedNetworkRequest(code, response);
                 return false;
             }
         } catch (Exception e) {
-            L.w("[network] Failed to parse response as JSON for request [" + requestId + "], response: [" + response + "], error: [" + e.getMessage() + "]");
+            L.d("[network] Failed to parse response as JSON for request [" + requestId + "], response: [" + response + "], error: [" + e.getMessage() + "]");
+            L.logFailedNetworkRequest(code, response);
             return false;
         }
     }
