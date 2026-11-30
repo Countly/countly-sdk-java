@@ -1,4 +1,4 @@
-## XX.XX.XX
+## 26.12.0
 * !! Major breaking change !! New versions of `ly.count.sdk:java` and `ly.count.sdk:java-ui` are published at `https://maven.countly.com` instead of Maven Central. Add the repository once.
   Gradle, next to `mavenCentral()` in `dependencyResolutionManagement` of `settings.gradle` (or in `allprojects` of the root `build.gradle` in older projects):
   ```groovy
@@ -47,17 +47,15 @@
 * Added support for the SDK connection test. When the server asks for it, the SDK checks that it can reach every endpoint it depends on and reports the results.
 * Added "setMaxKeyLength(int)" init config method to limit the length of event keys, view names, segmentation keys and custom user property keys. Longer keys are truncated. There is no limit by default, and the key length limit of the SDK behavior settings overrides it.
 * Added "disableHealthCheck()" init config method to turn off the health check request.
-* Added "changeServerUrl(String)" to "Countly.instance()" to change the server URL after init
-* Added "changeAppKey(String)" to "Countly.instance()" to change the app key after init
-* Added "flushQueues()", "replaceAllAppKeysInQueueWithCurrentAppKey()", "removeDifferentAppKeysFromQueue()" and "attemptToSendStoredRequests()" to "Countly.instance()" to manage the request queue
+* Added "changeServerUrl(String)" to "Countly.instance()" to change the server URL after init.
+* Added "changeAppKey(String)" to "Countly.instance()" to change the app key after init.
+* Added "flushQueues()", "replaceAllAppKeysInQueueWithCurrentAppKey()", "removeDifferentAppKeysFromQueue()" and "attemptToSendStoredRequests()" to "Countly.instance()" to manage the request queue.
 * The deprecated "event", "timedEvent", "view" and "addCrashReport" calls of the session interface, and "record" and "endAndRecord" of a legacy event, now log a warning that names the call to use instead.
 * Failed requests are now logged at debug level, and wrong uses of the session, event, view and crash methods at warning level instead of error level.
 
 * Mitigated an issue where saving the SDK storage while remote config values were changing could empty the storage file.
 * Mitigated an issue where a storage file cut short by a stopped process made initialization fail.
 * Mitigated an issue where a request recorded while the SDK was finishing a send could wait until the next request or session update before it was sent.
-
-* Updated JSON library version from "20250517" to "20260814".
 
 * Mitigated an issue where requests, sessions or crashes created close together could get the same storage ID, so some of them were lost.
 * Mitigated an issue where removing the consent of one feature also stopped the other features and deleted their queued events, unsent crashes and remote config values, after which the device ID and user profile interfaces could throw.
@@ -72,6 +70,8 @@
 * Mitigated an issue where a backend mode direct request changed the given map, and failed with an unmodifiable map.
 * Mitigated an issue where "onConsent" and "onConsentRemoval" threw a NullPointerException when one of the given features was null.
 * Mitigated an issue where the session update timer logged an error every minute for a session that was created but not begun.
+
+* Updated JSON library version from "20250517" to "20260814".
 
 ## 26.8.0
 * Added support for the Content feature, accessible through the "Countly.instance().content()" interface:
