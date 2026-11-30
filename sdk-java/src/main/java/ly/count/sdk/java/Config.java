@@ -69,7 +69,7 @@ public class Config {
     /**
      * Countly SDK version to be sent in HTTP requests
      */
-    protected String sdkVersion = "0.0.2";
+    protected String sdkVersion = "0.0.3";
 
     /**
      * Countly SDK version to be sent in HTTP requests
