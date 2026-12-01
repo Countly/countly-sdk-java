@@ -66,3 +66,26 @@ jobs:
           path: ${{ runner.temp }}/ci-report-unit-tests
           if-no-files-found: ignore
 
+
+  test-modern-jdks:
+    name: SDK tests on Java ${{ matrix.test-java }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        test-java: [11, 17]
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up JDK 11 and 17
+        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          java-version: |
+            11
+            17
+          distribution: 'corretto'
+
+      - name: Run SDK tests
+        run: ./gradlew :sdk-java:test -PtestJavaVersion=${{ matrix.test-java }} -Porg.gradle.java.installations.fromEnv=JAVA_HOME_11_X64,JAVA_HOME_17_X64
