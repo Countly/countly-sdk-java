@@ -52,6 +52,16 @@ class ConsumersTest(unittest.TestCase):
         self.write_record(local, self.ui, "26.8.1", "java-ui-26.8.1.jar>central=\njava-ui-26.8.1.pom>countly=\n")
         self.assertEqual(maven_source_problems(local, self.ui_plan, self.ui), ["Maven resolved ly.count.sdk:java-ui:26.8.1 from another repository than the staged release"])
 
+    def test_maven_3_10_records_the_staged_folder_with_a_hash_of_its_url(self):
+        """Maven 3.10 writes the repository ID followed by a hash of its URL; the public repository must still fail."""
+        local = tempfile.mkdtemp()
+        staged = "countly-58d9892363928677300153295cdc58687f00b301="
+        self.write_record(local, self.java, "26.9.0", f"java-26.9.0.jar>{staged}\njava-26.9.0.pom>{staged}\n")
+        self.assertEqual(maven_source_problems(local, self.core_plan, self.java), [])
+        public = "countly-public-0c2d4b3f1e8a7c6d5b4a3f2e1d0c9b8a7f6e5d4c="
+        self.write_record(local, self.java, "26.9.0", f"java-26.9.0.jar>{public}\njava-26.9.0.pom>{staged}\n")
+        self.assertEqual(maven_source_problems(local, self.core_plan, self.java), ["Maven resolved ly.count.sdk:java:26.9.0 from another repository than the staged release"])
+
     def test_the_core_of_a_ui_release_may_come_from_anywhere(self):
         local = tempfile.mkdtemp()
         self.write_record(local, self.ui, "26.8.1", "java-ui-26.8.1.jar>countly=\njava-ui-26.8.1.pom>countly=\n")
