@@ -1,5 +1,6 @@
 """Commands for the clean projects in .github/release/consumers that build against a staged release."""
 
+import re
 from pathlib import Path
 
 GRADLE_PROJECT = ".github/release/consumers/gradle"
@@ -7,6 +8,9 @@ MAVEN_POM = ".github/release/consumers/maven/pom.xml"
 GRADLE_FLAGS = ["--no-daemon", "--no-configuration-cache", "--stacktrace"]
 PROBE_CLASS = "ly.count.consumer.Probe"
 REPOSITORY_ID = "countly"
+# Maven 3.9 records the repository as "countly=", Maven 3.10 as "countly-<hex hash of its URL>=". A hex-only suffix
+# keeps the "countly-public" repository out.
+STAGED_SOURCE = re.compile(rf"{REPOSITORY_ID}(-[0-9a-f]+)?=")
 
 
 def gradle_command(gradlew, repository, public_repository, plan, artifact):
@@ -51,6 +55,6 @@ def maven_source_problems(local_repository, plan, consumed):
                 problems.append(f"Maven did not download {artifact.coordinates}:{plan.version}")
             continue
         sources = [line.split(">", 1)[1] for line in record.read_text(encoding="utf-8").splitlines() if ">" in line and not line.startswith("#")]
-        if not sources or any(source != f"{REPOSITORY_ID}=" for source in sources):
+        if not sources or any(not STAGED_SOURCE.fullmatch(source) for source in sources):
             problems.append(f"Maven resolved {artifact.coordinates}:{plan.version} from another repository than the staged release")
     return problems
