@@ -136,7 +136,6 @@ public class MigrationHelperTests {
         initStorage(); // to initialize json storage after data version is set to expectedLatestVersion
 
         MigrationHelper migrationHelper = new MigrationHelper(mock(Log.class));
-        migrationHelper.logger = spy(migrationHelper.logger);
         migrationHelper.setupMigrations(storageProvider);
         Assert.assertEquals(expectedLatestSchemaVersion, migrationHelper.currentDataModelVersion);
 
@@ -199,7 +198,6 @@ public class MigrationHelperTests {
         migrationHelper.setupMigrations(storageProvider);
         Assert.assertEquals(0, migrationHelper.currentDataModelVersion); //legacy state
 
-        migrationHelper.logger = Mockito.spy(migrationHelper.logger);
         //run migration helper
         Assert.assertNull(storageProvider.getDeviceID());
         Assert.assertNull(storageProvider.getDeviceIdType());
@@ -297,7 +295,6 @@ public class MigrationHelperTests {
         MigrationHelper migrationHelper = new MigrationHelper(mock(Log.class));
         migrationHelper.setupMigrations(storageProvider);
         Assert.assertEquals(1, migrationHelper.currentDataModelVersion);
-        migrationHelper.logger = Mockito.spy(migrationHelper.logger);
 
         migrationHelper.migration_UserImplFile_02(migrationParams);
         Assert.assertEquals(2, migrationHelper.currentDataModelVersion);
@@ -317,7 +314,6 @@ public class MigrationHelperTests {
         MigrationHelper migrationHelper = new MigrationHelper(mock(Log.class));
         migrationHelper.setupMigrations(storageProvider);
         Assert.assertEquals(1, migrationHelper.currentDataModelVersion);
-        migrationHelper.logger = Mockito.spy(migrationHelper.logger);
 
         Assert.assertFalse(migrationHelper.migration_UserImplFile_02(new ConcurrentHashMap<>()));
         Assert.assertEquals(2, migrationHelper.currentDataModelVersion);
