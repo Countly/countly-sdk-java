@@ -75,7 +75,6 @@ public class RemoteConfigValueStoreTests {
     @Test
     public void cacheClearValues_garbageJson() {
         RemoteConfigValueStore rcvs = new RemoteConfigValueStore(garbageJson(), true, Mockito.mock(Log.class));
-        rcvs.L = Mockito.spy(rcvs.L);
         rcvs.cacheClearValues();
         Mockito.verify(rcvs.L, Mockito.times(1)).w("[RemoteConfigValueStore] cacheClearValues, stored entry was not a JSON object, key:[" + TestUtils.keysValues[0] + "] value:[garbage]");
         Assert.assertEquals(0, rcvs.getAllValues().size());
@@ -145,7 +144,6 @@ public class RemoteConfigValueStoreTests {
     @Test
     public void getValue_nullRcValues() {
         RemoteConfigValueStore rcvs = new RemoteConfigValueStore(null, true, Mockito.mock(Log.class));
-        rcvs.L = Mockito.spy(rcvs.L);
         Assert.assertNull(rcvs.getValue(TestUtils.keysValues[0]).value);
         Mockito.verify(rcvs.L, Mockito.times(1)).e(Mockito.anyString());
     }
@@ -227,7 +225,6 @@ public class RemoteConfigValueStoreTests {
     @Test
     public void getAllValues_garbageCacheKey() {
         RemoteConfigValueStore rcvs = new RemoteConfigValueStore(rcvsJson("garbage"), true, Mockito.mock(Log.class));
-        rcvs.L = Mockito.spy(rcvs.L);
         Assert.assertEquals(0, rcvs.getAllValues().size());
         Mockito.verify(rcvs.L, Mockito.times(2)).e(Mockito.anyString());
         Assert.assertEquals(2, rcvs.values.length());
