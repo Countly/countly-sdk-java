@@ -18,8 +18,9 @@ if (JavaVersion.current().isJava9Compatible()) {
 }
 
 // Gradle itself needs Java 17, so CI passes -PtestJavaVersion=8 to run the tests on the SDK's Java 8 floor.
-def testJavaVersion = findProperty('testJavaVersion')
-if (testJavaVersion) {
+def testJavaVersion = findProperty('testJavaVersion') ?: JavaVersion.current().majorVersion
+def mockitoVersion = testJavaVersion.toString().toInteger() >= 11 ? '5.25.0' : '4.11.0'
+if (findProperty('testJavaVersion')) {
   tasks.named('test') {
     javaLauncher = javaToolchains.launcherFor {
       languageVersion = JavaLanguageVersion.of(testJavaVersion.toString())
@@ -32,7 +33,7 @@ dependencies {
   implementation 'com.google.code.findbugs:jsr305:3.0.2'
 
   testImplementation 'junit:junit:4.13.2'
-  testImplementation 'org.mockito:mockito-core:4.11.0'
+  testImplementation "org.mockito:mockito-core:${mockitoVersion}"
   //testImplementation 'com.squareup.okhttp3:mockwebserver:3.7.0'
 }
 
