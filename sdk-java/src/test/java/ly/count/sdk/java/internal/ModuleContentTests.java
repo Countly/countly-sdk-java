@@ -357,6 +357,33 @@ public class ModuleContentTests {
     }
 
     /**
+     * A content block sends how long it was on screen, or how long a survey took, as "dur" in
+     * seconds. The event keeps that duration; an entry without one, or with a negative one, is
+     * recorded without a duration.
+     */
+    @Test
+    public void recordContentEvents_keepsTheDurationTheContentSent() {
+        initWithContent(TestUtils.getConfigContent());
+
+        Countly.instance().content().recordContentEvents(
+            "[{\"key\":\"[CLY]_content_interacted\",\"dur\":12,\"segmentation\":{\"dismissed\":1}},"
+                + "{\"key\":\"[CLY]_survey\",\"dur\":7.5,\"sg\":{\"answered\":1}},"
+                + "{\"key\":\"[CLY]_content_shown\",\"segmentation\":{\"a\":1}},"
+                + "{\"key\":\"negative_duration\",\"dur\":-3,\"sg\":{\"b\":1}}]");
+
+        List<EventImpl> events = TestUtils.readEventsFromRequest();
+        Assert.assertEquals(4, events.size());
+        Assert.assertEquals("[CLY]_content_interacted", events.get(0).key);
+        Assert.assertEquals(Double.valueOf(12), events.get(0).duration);
+        Assert.assertEquals("[CLY]_survey", events.get(1).key);
+        Assert.assertEquals(Double.valueOf(7.5), events.get(1).duration);
+        Assert.assertEquals("[CLY]_content_shown", events.get(2).key);
+        Assert.assertNull(events.get(2).duration);
+        Assert.assertEquals("negative_duration", events.get(3).key);
+        Assert.assertNull(events.get(3).duration);
+    }
+
+    /**
      * Switching users. A device ID change with merge is the same user, so the zone keeps polling. A
      * change without merge is a different user, so the zone is torn down and only a deliberate
      * enter brings it back.
