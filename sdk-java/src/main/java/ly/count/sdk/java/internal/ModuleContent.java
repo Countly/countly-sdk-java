@@ -730,7 +730,7 @@ public class ModuleContent extends ModuleBase {
                     segmentation = event.optJSONObject("segmentation");
                 }
 
-                events.recordEvent(key, toSegmentation(segmentation));
+                events.recordEvent(key, toSegmentation(segmentation), 1, null, toDuration(event.opt("dur")));
                 recorded = true;
             }
         } catch (Throwable t) {
@@ -741,6 +741,20 @@ public class ModuleContent extends ModuleBase {
             // The server has to see these before it can decide what to show next.
             flushEventQueue();
         }
+    }
+
+    /**
+     * The duration a content event carries, in seconds.
+     *
+     * @param dur the event's "dur" value
+     * @return the value when it is a finite, non-negative number, otherwise null
+     */
+    private static Double toDuration(Object dur) {
+        if (!(dur instanceof Number)) {
+            return null;
+        }
+        double seconds = ((Number) dur).doubleValue();
+        return Double.isFinite(seconds) && seconds >= 0 ? seconds : null;
     }
 
     private Map<String, Object> toSegmentation(JSONObject segmentation) {
