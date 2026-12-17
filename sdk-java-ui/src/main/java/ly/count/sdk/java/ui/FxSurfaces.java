@@ -112,8 +112,8 @@ final class FxSurfaces {
     }
 
     /**
-     * The containers every feedback widget and content template ships in its static HTML, so their
-     * presence is what tells a real widget page apart from whatever the browser substituted for one.
+     * The containers every feedback widget template ships in its static HTML, so their presence is
+     * what tells a real widget page apart from whatever the browser substituted for one.
      */
     static final String WIDGET_MARKERS =
         "#widget-body,.modal-content,[class*=\"survey-widget\"],[id^=\"nps-\"],"
@@ -132,14 +132,49 @@ final class FxSurfaces {
      * @return {@code true} when this looks like a widget page, and when it cannot be determined
      */
     static boolean looksLikeWidgetPage(WebEngine engine) {
+        return pageMatches(engine, "document.body&&document.querySelector('" + WIDGET_MARKERS + "')",
+            "looksLikeWidgetPage");
+    }
+
+    /**
+     * What the server puts into every content page before any of its scripts run: the page's
+     * configuration, and the element the page is drawn into. A hosted survey is a widget page.
+     * <p>
+     * Any one of them is enough. A page that is wrongly taken for an error page is content nobody
+     * ever sees, so a server that renames one of them must not cost the block.
+     */
+    private static final String CONTENT_PAGE_CONDITION =
+        "window.contentMessageConfig||window.contentBuilderConfig||document.querySelector('#root,#app,"
+            + WIDGET_MARKERS + "')";
+
+    /**
+     * Whether the loaded document is a page the content queue hands out, rather than the error
+     * document of a 404 or a gateway, which the engine reports as a SUCCEEDED load too.
+     * <p>
+     * Unlike a widget template, a content page is an empty element until its script has drawn it, so
+     * {@link #looksLikeWidgetPage(WebEngine)} would take a slow one for an error page.
+     *
+     * @param engine the engine whose document to inspect
+     * @return {@code true} when this is a content page, and when it cannot be determined
+     */
+    static boolean looksLikeContentPage(WebEngine engine) {
+        return pageMatches(engine, CONTENT_PAGE_CONDITION, "looksLikeContentPage");
+    }
+
+    /**
+     * @param engine the engine whose document to inspect
+     * @param condition a JavaScript expression about that document
+     * @param caller the calling method, for the log
+     * @return whether the condition holds, {@code true} when it cannot be evaluated
+     */
+    private static boolean pageMatches(WebEngine engine, String condition, String caller) {
         try {
             Object result = engine.executeScript(
-                "(function(){try{return !!(document.body&&document.querySelector('" + WIDGET_MARKERS + "'));}"
-                    + "catch(e){return true;}})()");
+                "(function(){try{return !!(" + condition + ");}catch(e){return true;}})()");
             return !(result instanceof Boolean) || (Boolean) result;
         } catch (Throwable t) {
             // Undecidable, so it is not held against the page.
-            UiLog.w("[FxSurfaces] looksLikeWidgetPage, could not inspect the page, [" + t + "]");
+            UiLog.w("[FxSurfaces] " + caller + ", could not inspect the page, [" + t + "]");
             return true;
         }
     }

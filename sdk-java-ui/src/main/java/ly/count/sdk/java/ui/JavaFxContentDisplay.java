@@ -294,8 +294,33 @@ public class JavaFxContentDisplay implements ContentDisplay {
             Stage stage = FxSurfaces.newOverlayStage(owner, webView, placement.width, placement.height);
             applyGeometry(stage, placement, currentSurface);
 
+            // The window is shown only once the page has painted. Showing it before the load, as an
+            // empty white rectangle that fills in a moment later, is what makes content look like it
+            // arrives late.
+            // Two separate facts, which must not share a flag: whether the page arrived, which
+            // ContentPageLoad decides, and whether the window is on screen. Showing a transparent
+            // window early is an optimisation; giving up still has to depend only on the page never
+            // arriving.
+            long loadStarted = System.currentTimeMillis();
+            ContentPageLoad pageLoad = new ContentPageLoad(() -> FxSurfaces.looksLikeContentPage(engine), closed::get,
+                new ContentPageLoad.Listener() {
+                    @Override
+                    public void onPageArrived() {
+                        reveal(engine, stage, placement, loadStarted, closed);
+                    }
+
+                    @Override
+                    public void onPageFailed(String reason) {
+                        UiLog.w("[JavaFxContentDisplay] show, " + reason);
+                        notifyClosed(closed, onClosed, Collections.emptyMap());
+                        // An error page can reload itself, so it is not left running out of sight.
+                        engine.load("about:blank");
+                        stage.close();
+                    }
+                });
+
             engine.locationProperty().addListener((observable, oldUrl, newUrl) ->
-                onContentUrl(newUrl, engine, stage, currentSurface, contentInterface, closed, onClosed));
+                onContentUrl(newUrl, engine, stage, currentSurface, contentInterface, closed, onClosed, pageLoad));
             engine.setCreatePopupHandler(features -> FxSurfaces.newExternalLinkEngine());
 
             activeStage = stage;
@@ -309,15 +334,6 @@ public class JavaFxContentDisplay implements ContentDisplay {
                 }
                 notifyClosed(closed, onClosed, Collections.emptyMap());
             });
-
-            // The window is shown only once the page has painted. Showing it before the load, as an
-            // empty white rectangle that fills in a moment later, is what makes content look like it
-            // arrives late.
-            // Two separate facts, which must not share a flag: whether the page finished loading,
-            // and whether the window is on screen. Showing a transparent window early is an
-            // optimisation; giving up still has to depend only on the page never arriving.
-            AtomicBoolean pageLoaded = new AtomicBoolean(false);
-            long loadStarted = System.currentTimeMillis();
 
             // The page's postMessage channel, for a survey the content queue hosts. Installed as
             // soon as there is a document, so the page's first message is not lost, and again on
@@ -333,50 +349,14 @@ public class JavaFxContentDisplay implements ContentDisplay {
             engine.getLoadWorker().stateProperty().addListener((observable, oldState, newState) -> {
                 if (newState == Worker.State.SUCCEEDED) {
                     installContentBridge(engine);
-                    // The blank page a dismissed block is navigated away to loads successfully too;
-                    // treating that as the content arriving logged a second paint and re-revealed a
-                    // window that was on its way out.
-                    if (pageLoaded.get() || closed.get()) {
-                        return;
-                    }
-                    pageLoaded.set(true);
-                    if (!stage.isShowing()) {
-                        stage.show();
-                    }
-                    // The picture and the fonts are asked for before the reveal, so the card is
-                    // seen once, complete, rather than appearing and then rearranging itself.
-                    FxSurfaces.repaintBackgroundImagesWhenTheyArrive(engine);
-                    WebFontPrefetch.remember(engine);
-
-                    // Shown as soon as the page is loaded, like the other platforms' SDKs do.
-                    // Holding the card back until the page's fonts settled was measured on the live
-                    // server and never paid off: document.fonts.ready did not resolve on any of the
-                    // nine content variants, so every card paid the full deadline and still showed
-                    // with fonts in flight. What removes the swap is having the faces in the cache
-                    // before the page asks, which is WebFontPrefetch's job.
-                    stage.setOpacity(1);
-                    UiLog.i("[JavaFxContentDisplay] show, content painted at " + placement
-                        + " after [" + (System.currentTimeMillis() - loadStarted) + "] ms");
-                    FxSurfaces.logPageDiagnostics(engine, "JavaFxContentDisplay", () -> !closed.get());
-                    // Straight away, not only on a later resize: the page's viewport is the card, so
-                    // this is the first and only chance it gets to learn the real surface and ask for
-                    // the rectangle it actually wants.
-                    FxSurfaces.notifyPageOfSurface(engine, surface);
-                } else if (newState == Worker.State.FAILED && !pageLoaded.get()) {
-                    UiLog.w("[JavaFxContentDisplay] show, the content page could not be loaded");
-                    notifyClosed(closed, onClosed, Collections.emptyMap());
-                    stage.close();
+                    pageLoad.onLoadSucceeded();
+                } else if (newState == Worker.State.FAILED) {
+                    pageLoad.onLoadFailed();
                 }
             });
 
             PauseTransition loadDeadline = new PauseTransition(loadTimeout);
-            loadDeadline.setOnFinished(event -> {
-                if (!pageLoaded.get()) {
-                    UiLog.w("[JavaFxContentDisplay] show, the content page did not load in time, giving up");
-                    notifyClosed(closed, onClosed, Collections.emptyMap());
-                    stage.close();
-                }
-            });
+            loadDeadline.setOnFinished(event -> pageLoad.onDeadline());
             loadDeadline.play();
 
             // Transparent all the way down, so showing before the page has painted costs nothing
@@ -390,6 +370,40 @@ public class JavaFxContentDisplay implements ContentDisplay {
             UiLog.e("[JavaFxContentDisplay] show, could not show the content, [" + t + "]");
             notifyClosed(closed, onClosed, Collections.emptyMap());
         }
+    }
+
+    /**
+     * Puts a block whose page has arrived on screen.
+     *
+     * @param engine the engine holding the page
+     * @param stage the window showing it, invisible until now
+     * @param placement where the block was placed, for the log
+     * @param loadStarted when the load began, in milliseconds
+     * @param closed whether the block was closed since
+     */
+    private void reveal(WebEngine engine, Stage stage, ContentPlacement placement, long loadStarted, AtomicBoolean closed) {
+        if (!stage.isShowing()) {
+            stage.show();
+        }
+        // The picture and the fonts are asked for before the reveal, so the card is
+        // seen once, complete, rather than appearing and then rearranging itself.
+        FxSurfaces.repaintBackgroundImagesWhenTheyArrive(engine);
+        WebFontPrefetch.remember(engine);
+
+        // Shown as soon as the page is loaded, like the other platforms' SDKs do.
+        // Holding the card back until the page's fonts settled was measured on the live
+        // server and never paid off: document.fonts.ready did not resolve on any of the
+        // nine content variants, so every card paid the full deadline and still showed
+        // with fonts in flight. What removes the swap is having the faces in the cache
+        // before the page asks, which is WebFontPrefetch's job.
+        stage.setOpacity(1);
+        UiLog.i("[JavaFxContentDisplay] show, content painted at " + placement
+            + " after [" + (System.currentTimeMillis() - loadStarted) + "] ms");
+        FxSurfaces.logPageDiagnostics(engine, "JavaFxContentDisplay", () -> !closed.get());
+        // Straight away, not only on a later resize: the page's viewport is the card, so
+        // this is the first and only chance it gets to learn the real surface and ask for
+        // the rectangle it actually wants.
+        FxSurfaces.notifyPageOfSurface(engine, surface);
     }
 
     /**
@@ -438,7 +452,8 @@ public class JavaFxContentDisplay implements ContentDisplay {
     }
 
     private void onContentUrl(String url, WebEngine engine, Stage stage, WidgetSurface currentSurface,
-        ModuleContent.Content contentInterface, AtomicBoolean closed, ContentCloseCallback onClosed) {
+        ModuleContent.Content contentInterface, AtomicBoolean closed, ContentCloseCallback onClosed,
+        ContentPageLoad pageLoad) {
 
         WidgetAction action = WidgetActionParser.parse(url, SDKCore.logger());
         if (!action.isSdkSignal) {
@@ -448,6 +463,8 @@ public class JavaFxContentDisplay implements ContentDisplay {
         // A navigation, not a destination: stop it before it goes anywhere.
         engine.getLoadWorker().cancel();
         handleContentAction(action, engine, stage, contentInterface, closed, onClosed);
+        // Once the engine is done with this navigation: showing the page runs scripts in it.
+        Platform.runLater(pageLoad::onPageSignalled);
     }
 
     /**
