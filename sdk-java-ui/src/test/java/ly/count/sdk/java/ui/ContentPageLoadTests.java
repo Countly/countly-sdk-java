@@ -94,6 +94,32 @@ public class ContentPageLoadTests {
     }
 
     /**
+     * Stopping a signalling navigation ends the load it interrupts, so a page that signals while it
+     * is still loading never reports a finished load. The signal itself says the page is there, and
+     * the deadline must not take it down.
+     */
+    @Test
+    public void aPageThatSignalsWhileStillLoading_hasArrived() {
+        load.onPageSignalled();
+        load.onPageSignalled();
+        load.onDeadline();
+        load.onLoadSucceeded();
+
+        Assert.assertEquals(Collections.singletonList("arrived"), outcomes);
+    }
+
+    /**
+     * The signal can be the one that closes the block, and then there is nothing left to show.
+     */
+    @Test
+    public void aPageWhoseSignalClosedTheBlock_doesNotArrive() {
+        closed.set(true);
+        load.onPageSignalled();
+
+        Assert.assertEquals(Collections.emptyList(), outcomes);
+    }
+
+    /**
      * A refused connection fails the load itself, and a page that never answers runs into the
      * deadline. Both fail the block once, without looking at a document that is not there.
      */

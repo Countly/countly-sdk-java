@@ -294,22 +294,6 @@ public class JavaFxContentDisplay implements ContentDisplay {
             Stage stage = FxSurfaces.newOverlayStage(owner, webView, placement.width, placement.height);
             applyGeometry(stage, placement, currentSurface);
 
-            engine.locationProperty().addListener((observable, oldUrl, newUrl) ->
-                onContentUrl(newUrl, engine, stage, currentSurface, contentInterface, closed, onClosed));
-            engine.setCreatePopupHandler(features -> FxSurfaces.newExternalLinkEngine());
-
-            activeStage = stage;
-            activeContent = content;
-
-            // A window the user closed by other means must still release the content zone.
-            stage.setOnHidden(event -> {
-                if (activeStage == stage) {
-                    activeStage = null;
-                    activeContent = null;
-                }
-                notifyClosed(closed, onClosed, Collections.emptyMap());
-            });
-
             // The window is shown only once the page has painted. Showing it before the load, as an
             // empty white rectangle that fills in a moment later, is what makes content look like it
             // arrives late.
@@ -318,18 +302,6 @@ public class JavaFxContentDisplay implements ContentDisplay {
             // window early is an optimisation; giving up still has to depend only on the page never
             // arriving.
             long loadStarted = System.currentTimeMillis();
-
-            // The page's postMessage channel, for a survey the content queue hosts. Installed as
-            // soon as there is a document, so the page's first message is not lost, and again on
-            // load in case the document was replaced; the script guards against running twice.
-            contentBridge = new ContentJsBridge(action ->
-                handleContentAction(action, engine, stage, contentInterface, closed, onClosed));
-            engine.documentProperty().addListener((observable, oldDocument, document) -> {
-                if (document != null) {
-                    installContentBridge(engine);
-                }
-            });
-
             ContentPageLoad pageLoad = new ContentPageLoad(() -> FxSurfaces.looksLikeContentPage(engine), closed::get,
                 new ContentPageLoad.Listener() {
                     @Override
@@ -346,6 +318,33 @@ public class JavaFxContentDisplay implements ContentDisplay {
                         stage.close();
                     }
                 });
+
+            engine.locationProperty().addListener((observable, oldUrl, newUrl) ->
+                onContentUrl(newUrl, engine, stage, currentSurface, contentInterface, closed, onClosed, pageLoad));
+            engine.setCreatePopupHandler(features -> FxSurfaces.newExternalLinkEngine());
+
+            activeStage = stage;
+            activeContent = content;
+
+            // A window the user closed by other means must still release the content zone.
+            stage.setOnHidden(event -> {
+                if (activeStage == stage) {
+                    activeStage = null;
+                    activeContent = null;
+                }
+                notifyClosed(closed, onClosed, Collections.emptyMap());
+            });
+
+            // The page's postMessage channel, for a survey the content queue hosts. Installed as
+            // soon as there is a document, so the page's first message is not lost, and again on
+            // load in case the document was replaced; the script guards against running twice.
+            contentBridge = new ContentJsBridge(action ->
+                handleContentAction(action, engine, stage, contentInterface, closed, onClosed));
+            engine.documentProperty().addListener((observable, oldDocument, document) -> {
+                if (document != null) {
+                    installContentBridge(engine);
+                }
+            });
 
             engine.getLoadWorker().stateProperty().addListener((observable, oldState, newState) -> {
                 if (newState == Worker.State.SUCCEEDED) {
@@ -453,7 +452,8 @@ public class JavaFxContentDisplay implements ContentDisplay {
     }
 
     private void onContentUrl(String url, WebEngine engine, Stage stage, WidgetSurface currentSurface,
-        ModuleContent.Content contentInterface, AtomicBoolean closed, ContentCloseCallback onClosed) {
+        ModuleContent.Content contentInterface, AtomicBoolean closed, ContentCloseCallback onClosed,
+        ContentPageLoad pageLoad) {
 
         WidgetAction action = WidgetActionParser.parse(url, SDKCore.logger());
         if (!action.isSdkSignal) {
@@ -463,6 +463,8 @@ public class JavaFxContentDisplay implements ContentDisplay {
         // A navigation, not a destination: stop it before it goes anywhere.
         engine.getLoadWorker().cancel();
         handleContentAction(action, engine, stage, contentInterface, closed, onClosed);
+        // Once the engine is done with this navigation: showing the page runs scripts in it.
+        Platform.runLater(pageLoad::onPageSignalled);
     }
 
     /**

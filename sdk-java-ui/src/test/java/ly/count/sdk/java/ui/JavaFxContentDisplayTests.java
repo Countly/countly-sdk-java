@@ -253,6 +253,42 @@ public class JavaFxContentDisplayTests {
     }
 
     /**
+     * A page that asks for its size while one of its images is still on the way is healthy. Stopping
+     * the signalling navigation ends its load, and it has to be shown all the same instead of being
+     * abandoned at the deadline.
+     */
+    @Test
+    public void aPageThatSignalsWhileItIsStillLoading_isShownAndNotAbandoned() {
+        String page = "<html><head><title>c</title></head><body><p id='app'>content</p>"
+            + "<img src='http://127.0.0.1:" + hangingPort + "/late.png'><script>"
+            + "setTimeout(function(){window.location='" + ACTION
+            + "&action=resize_me&resize_me='+encodeURIComponent('{\"p\":{\"x\":5,\"y\":6,\"w\":260,\"h\":200},\"l\":{\"x\":5,\"y\":6,\"w\":260,\"h\":200}}');},100);"
+            + "</script></body></html>";
+        Duration realTimeout = JavaFxContentDisplay.loadTimeout;
+        JavaFxContentDisplay.loadTimeout = Duration.millis(1200);
+        try {
+            JavaFxContentDisplay display = new JavaFxContentDisplay(null);
+            display.present(content(FxTestToolkit.pageUrl(page)), this::recordClose);
+            FxTestToolkit.sleep(2500);
+
+            AtomicInteger visible = new AtomicInteger();
+            FxTestToolkit.onFx(() -> {
+                Stage stage = display.activeStage();
+                if (stage != null && stage.isShowing() && stage.getOpacity() == 1 && stage.getWidth() == 260) {
+                    visible.incrementAndGet();
+                }
+            });
+            Assert.assertEquals("the page is healthy, so nothing is reported closed", 0, closeCount.get());
+            Assert.assertEquals("the page is on screen at the size it asked for", 1, visible.get());
+
+            FxTestToolkit.onFx(() -> display.activeStage().hide());
+            FxTestToolkit.waitUntil("the block to be reported closed", () -> closeCount.get() == 1);
+        } finally {
+            JavaFxContentDisplay.loadTimeout = realTimeout;
+        }
+    }
+
+    /**
      * A missing close callback must not stop the overlay from working.
      */
     @Test
