@@ -3,6 +3,7 @@ package ly.count.sdk.java.ui;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -58,6 +59,13 @@ public class JavaFxContentDisplayTests {
         hangingServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         hangingPort = hangingServer.getAddress().getPort();
         hangingServer.createContext("/", exchange -> FxTestToolkit.sleep(3000));
+        hangingServer.createContext("/not-found", exchange -> {
+            byte[] body = "Content block not found".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "text/html; charset=utf-8");
+            exchange.sendResponseHeaders(404, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
         hangingServer.start();
     }
 
@@ -117,7 +125,7 @@ public class JavaFxContentDisplayTests {
      */
     @Test
     public void present_recordsEventsResizesAndClosesOnce() {
-        String page = "<html><head><title>c</title></head><body><p>content</p><script>"
+        String page = "<html><head><title>c</title></head><body><p id='app'>content</p><script>"
             + "setTimeout(function(){window.location='" + ACTION
             + "&action=event&event='+encodeURIComponent('[{\"key\":\"[CLY]_content_shown\",\"sg\":{\"a\":\"1\"}}]');},60);"
             + "setTimeout(function(){window.location='" + ACTION
@@ -166,12 +174,29 @@ public class JavaFxContentDisplayTests {
     }
 
     /**
+     * A 404 is a successful load of the server's error document. It must never be shown as content,
+     * and the zone has to be released, once.
+     */
+    @Test
+    public void present_withAnErrorPage_releasesTheZoneWithoutShowingIt() {
+        JavaFxContentDisplay display = new JavaFxContentDisplay(null);
+        display.present(content("http://127.0.0.1:" + hangingPort + "/not-found"), this::recordClose);
+
+        FxTestToolkit.waitUntil("the zone to be released", () -> closeCount.get() > 0);
+        FxTestToolkit.sleep(500);
+        Assert.assertEquals("close must be reported exactly once", 1, closeCount.get());
+        Assert.assertTrue(closes.get(0).isEmpty());
+        Assert.assertEquals("the error page is not on screen", 0, contentWindows());
+        Assert.assertNull("the screen is free for the next block", PresentationLock.showing());
+    }
+
+    /**
      * An external link is opened outside the overlay and the content stays up, then the user closing
      * the window still releases the zone.
      */
     @Test
     public void externalLink_leavesTheContentUp_andHidingItStillReleasesTheZone() {
-        String page = "<html><head><title>c</title></head><body><p>content</p><script>"
+        String page = "<html><head><title>c</title></head><body><p id='app'>content</p><script>"
             + "setTimeout(function(){window.location='https://count.ly/pricing?cly_x_int=1';},60);"
             + "</script></body></html>";
 
@@ -192,7 +217,7 @@ public class JavaFxContentDisplayTests {
     public void aPageSignallingAfterTheSdkIsStopped_stillClosesCleanly() {
         Countly.instance().halt();
 
-        String page = "<html><head><title>c</title></head><body><p>content</p><script>"
+        String page = "<html><head><title>c</title></head><body><p id='app'>content</p><script>"
             + "setTimeout(function(){window.location='" + ACTION
             + "&action=event&event='+encodeURIComponent('[{\"key\":\"orphan\",\"sg\":{}}]');},60);"
             + "setTimeout(function(){window.location='" + ACTION + "&close=1';},260);"
@@ -246,7 +271,7 @@ public class JavaFxContentDisplayTests {
     @Test
     public void aSecondBlockWhileOneIsShowing_isRefusedAndTheFirstKeepsTheScreen() {
         // A page that never closes itself, so only the test decides when the first block ends.
-        String openEnded = "<html><head><title>c</title></head><body><p>content</p></body></html>";
+        String openEnded = "<html><head><title>c</title></head><body><p id='app'>content</p></body></html>";
         JavaFxContentDisplay display = new JavaFxContentDisplay(null);
         display.present(content(FxTestToolkit.pageUrl(openEnded)), this::recordClose);
         FxTestToolkit.waitUntil("the first block to hold the screen", () -> PresentationLock.showing() != null);

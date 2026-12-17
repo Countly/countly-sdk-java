@@ -1,3 +1,6 @@
+## XX.XX.XX
+* Mitigated an issue where an error page (for example a 404 or a gateway error) was shown as content, and no further content was fetched until it was closed.
+
 ## 26.12.0
 * !! Major breaking change !! New versions of `ly.count.sdk:java-ui` are published at `https://maven.countly.com` instead of Maven Central. Add the repository once, as shown in the Java SDK's [CHANGELOG](../CHANGELOG.md), and keep `mavenCentral()`: JavaFX, the JSON library and Java SDK versions up to 26.8.0 still come from there.
   Versions released before this one stay available on Maven Central. The files are signed with the same key as before (`FC8DB0DE234A273BA45E562FB8C83A079A5BBD0C`).
