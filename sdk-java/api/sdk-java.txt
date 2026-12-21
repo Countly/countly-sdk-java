@@ -97,6 +97,7 @@ package ly.count.sdk.java {
     method @Deprecated public ly.count.sdk.java.Config! setSendUpdateEachSeconds(int);
     method public ly.count.sdk.java.Config! setUpdateSessionTimerDelay(int);
     method @Deprecated public ly.count.sdk.java.Config! setUsePOST(boolean);
+    field public ly.count.sdk.java.internal.ConfigAi! ai;
     field protected String! applicationVersion;
     field protected boolean autoSendUserProperties;
     field protected boolean backoffMechanismEnabled;
@@ -199,6 +200,7 @@ package ly.count.sdk.java {
     method public ly.count.sdk.java.Usage! addCrashReport(Throwable!, boolean, String!, Map<String!,String!>!, String!...!);
     method public ly.count.sdk.java.Usage! addLocation(double, double);
     method public ly.count.sdk.java.Usage! addParam(String!, Object!);
+    method public ly.count.sdk.java.internal.ModuleAi.Ai! ai();
     method public static ly.count.sdk.java.Usage! api();
     method public void attemptToSendStoredRequests();
     method public ly.count.sdk.java.internal.ModuleBackendMode.BackendMode! backendM();
@@ -383,6 +385,154 @@ package ly.count.sdk.java {
 
 package ly.count.sdk.java.internal {
 
+  public final class AiAdapterCalls {
+    method public static Object? jsonArguments(String?);
+    method public static String? messagesText(List<String![]!>);
+    method public static String? providerFromModel(String?);
+    method public static ly.count.sdk.java.internal.AiPromptInfo? recordInteraction(String, String, ly.count.sdk.java.internal.AiInteraction);
+    method public static void recordToolCalls(String, String, ly.count.sdk.java.internal.AiToolRun);
+  }
+
+  public class AiFeedback {
+    ctor public AiFeedback(String!, ly.count.sdk.java.internal.AiRating!);
+    ctor public AiFeedback(String!, String!);
+    method public ly.count.sdk.java.internal.AiFeedback! setAgentName(String!);
+    method public ly.count.sdk.java.internal.AiFeedback! setCategory(String!);
+    method public ly.count.sdk.java.internal.AiFeedback! setComment(String!);
+    method public ly.count.sdk.java.internal.AiFeedback! setDeviceId(String!);
+    method public ly.count.sdk.java.internal.AiFeedback! setModel(String!);
+    method public ly.count.sdk.java.internal.AiFeedback! setProvider(String!);
+    method public ly.count.sdk.java.internal.AiFeedback! setRunId(String!);
+    method public ly.count.sdk.java.internal.AiFeedback! setScore(Number!);
+    method public ly.count.sdk.java.internal.AiFeedback! setThreadId(String!);
+    method public ly.count.sdk.java.internal.AiFeedback! setTraceId(String!);
+    method public ly.count.sdk.java.internal.AiFeedback! setWorkflowName(String!);
+  }
+
+  public class AiInteraction {
+    ctor public AiInteraction();
+    method public ly.count.sdk.java.internal.AiInteraction! setAgentName(String!);
+    method public ly.count.sdk.java.internal.AiInteraction! setApiBaseUrl(String!);
+    method public ly.count.sdk.java.internal.AiInteraction! setApiHostType(String!);
+    method public ly.count.sdk.java.internal.AiInteraction! setDeviceId(String!);
+    method public ly.count.sdk.java.internal.AiInteraction! setEndedAt(Long!);
+    method public ly.count.sdk.java.internal.AiInteraction! setError(String!);
+    method public ly.count.sdk.java.internal.AiInteraction! setFinishReason(String!);
+    method public ly.count.sdk.java.internal.AiInteraction! setGenerationIndex(Integer!);
+    method public ly.count.sdk.java.internal.AiInteraction! setLatencyMs(Number!);
+    method public ly.count.sdk.java.internal.AiInteraction! setModel(String!);
+    method public ly.count.sdk.java.internal.AiInteraction! setModelRequested(String!);
+    method public ly.count.sdk.java.internal.AiInteraction! setParentRunId(String!);
+    method public ly.count.sdk.java.internal.AiInteraction! setParentSpanId(String!);
+    method public ly.count.sdk.java.internal.AiInteraction! setProvider(String!);
+    method public ly.count.sdk.java.internal.AiInteraction! setProviderMetadata(Map<String!,? extends java.lang.Object!>!);
+    method public ly.count.sdk.java.internal.AiInteraction! setRequestConfig(ly.count.sdk.java.internal.AiRequestConfig!);
+    method public ly.count.sdk.java.internal.AiInteraction! setResponseId(String!);
+    method public ly.count.sdk.java.internal.AiInteraction! setResponseModel(String!);
+    method public ly.count.sdk.java.internal.AiInteraction! setRunId(String!);
+    method public ly.count.sdk.java.internal.AiInteraction! setRunLatencyMs(Number!);
+    method public ly.count.sdk.java.internal.AiInteraction! setSpanId(String!);
+    method public ly.count.sdk.java.internal.AiInteraction! setStatus(ly.count.sdk.java.internal.AiStatus!);
+    method public ly.count.sdk.java.internal.AiInteraction! setStepCount(Number!);
+    method public ly.count.sdk.java.internal.AiInteraction! setTextInput(String!);
+    method public ly.count.sdk.java.internal.AiInteraction! setTextOutput(String!);
+    method public ly.count.sdk.java.internal.AiInteraction! setTextReasoning(String!);
+    method public ly.count.sdk.java.internal.AiInteraction! setThreadId(String!);
+    method public ly.count.sdk.java.internal.AiInteraction! setTimeToFirstTokenMs(Number!);
+    method public ly.count.sdk.java.internal.AiInteraction! setTools(List<ly.count.sdk.java.internal.AiToolCall!>!);
+    method public ly.count.sdk.java.internal.AiInteraction! setTraceId(String!);
+    method public ly.count.sdk.java.internal.AiInteraction! setUsage(ly.count.sdk.java.internal.AiUsage!);
+    method public ly.count.sdk.java.internal.AiInteraction! setWorkflowName(String!);
+  }
+
+  public class AiModelPrice {
+    ctor public AiModelPrice();
+    method public ly.count.sdk.java.internal.AiModelPrice! setCacheReadPerMillion(double);
+    method public ly.count.sdk.java.internal.AiModelPrice! setCacheWritePerMillion(double);
+    method public ly.count.sdk.java.internal.AiModelPrice! setInputPerMillion(double);
+    method public ly.count.sdk.java.internal.AiModelPrice! setOutputPerMillion(double);
+    method public ly.count.sdk.java.internal.AiModelPrice! setReasoningPerMillion(double);
+  }
+
+  public final class AiPromptInfo {
+    method public boolean equals(Object?);
+    method public String! getEventId();
+    method public int getGenerationIndex();
+    method public String! getModel();
+    method public String! getProvider();
+    method public String! getRunId();
+    method public String! getStatus();
+    method public String! getThreadId();
+    method public int hashCode();
+    method public String toString();
+  }
+
+  public enum AiRating {
+    enum_constant public static final ly.count.sdk.java.internal.AiRating THUMBS_DOWN;
+    enum_constant public static final ly.count.sdk.java.internal.AiRating THUMBS_UP;
+  }
+
+  public class AiRequestConfig {
+    ctor public AiRequestConfig();
+    method public ly.count.sdk.java.internal.AiRequestConfig! setFrequencyPenalty(Number!);
+    method public ly.count.sdk.java.internal.AiRequestConfig! setMaxTokens(Number!);
+    method public ly.count.sdk.java.internal.AiRequestConfig! setPresencePenalty(Number!);
+    method public ly.count.sdk.java.internal.AiRequestConfig! setStream(Boolean!);
+    method public ly.count.sdk.java.internal.AiRequestConfig! setTemperature(Number!);
+    method public ly.count.sdk.java.internal.AiRequestConfig! setTopP(Number!);
+  }
+
+  public enum AiStatus {
+    enum_constant public static final ly.count.sdk.java.internal.AiStatus ERROR;
+    enum_constant public static final ly.count.sdk.java.internal.AiStatus INCOMPLETE;
+    enum_constant public static final ly.count.sdk.java.internal.AiStatus SUCCESS;
+  }
+
+  public class AiToolCall {
+    ctor public AiToolCall(String!);
+    method public ly.count.sdk.java.internal.AiToolCall! setArguments(Object!);
+    method public ly.count.sdk.java.internal.AiToolCall! setCallId(String!);
+    method public ly.count.sdk.java.internal.AiToolCall! setError(String!);
+    method public ly.count.sdk.java.internal.AiToolCall! setLatencyMs(Number!);
+    method public ly.count.sdk.java.internal.AiToolCall! setStatus(ly.count.sdk.java.internal.AiToolStatus!);
+    method public ly.count.sdk.java.internal.AiToolCall! setType(ly.count.sdk.java.internal.AiToolType!);
+  }
+
+  public class AiToolRun {
+    ctor public AiToolRun(String!, List<ly.count.sdk.java.internal.AiToolCall!>!);
+    method public ly.count.sdk.java.internal.AiToolRun! setAgentName(String!);
+    method public ly.count.sdk.java.internal.AiToolRun! setDeviceId(String!);
+    method public ly.count.sdk.java.internal.AiToolRun! setEndedAt(Long!);
+    method public ly.count.sdk.java.internal.AiToolRun! setThreadId(String!);
+    method public ly.count.sdk.java.internal.AiToolRun! setTraceId(String!);
+    method public ly.count.sdk.java.internal.AiToolRun! setWorkflowName(String!);
+  }
+
+  public enum AiToolStatus {
+    enum_constant public static final ly.count.sdk.java.internal.AiToolStatus ERROR;
+    enum_constant public static final ly.count.sdk.java.internal.AiToolStatus SUCCESS;
+  }
+
+  public enum AiToolType {
+    enum_constant public static final ly.count.sdk.java.internal.AiToolType CODE_INTERPRETER;
+    enum_constant public static final ly.count.sdk.java.internal.AiToolType FUNCTION_CALL;
+    enum_constant public static final ly.count.sdk.java.internal.AiToolType MCP_TOOL_CALL;
+    enum_constant public static final ly.count.sdk.java.internal.AiToolType RETRIEVAL;
+  }
+
+  public class AiUsage {
+    ctor public AiUsage();
+    method public ly.count.sdk.java.internal.AiUsage! setCacheRead(Number!);
+    method public ly.count.sdk.java.internal.AiUsage! setCacheWrite(Number!);
+    method public ly.count.sdk.java.internal.AiUsage! setInput(Number!);
+    method public ly.count.sdk.java.internal.AiUsage! setInputAudio(Number!);
+    method public ly.count.sdk.java.internal.AiUsage! setInputImage(Number!);
+    method public ly.count.sdk.java.internal.AiUsage! setOutput(Number!);
+    method public ly.count.sdk.java.internal.AiUsage! setOutputAudio(Number!);
+    method public ly.count.sdk.java.internal.AiUsage! setOutputImage(Number!);
+    method public ly.count.sdk.java.internal.AiUsage! setReasoning(Number!);
+  }
+
   public interface Byteable {
     method public boolean restore(byte[]!, ly.count.sdk.java.internal.Log!);
     method public byte[]! store(ly.count.sdk.java.internal.Log!);
@@ -390,6 +540,30 @@ package ly.count.sdk.java.internal {
 
   public interface CallbackOnFinish<T> {
     method public void onFinished(T, String!);
+  }
+
+  public class ConfigAi {
+    ctor public ConfigAi(ly.count.sdk.java.Config!);
+    method public ly.count.sdk.java.Config! setDeviceIdProvider(Supplier<String!>!);
+    method public ly.count.sdk.java.Config! setEnvironment(String!);
+    method public ly.count.sdk.java.Config! setModelPrice(String!, ly.count.sdk.java.internal.AiModelPrice!);
+    method public ly.count.sdk.java.Config! setObservabilityLevel(int);
+    method public ly.count.sdk.java.Config! setParamValueLength(int);
+    method public ly.count.sdk.java.Config! setPromptCallback(Consumer<ly.count.sdk.java.internal.AiPromptInfo!>!);
+    method public ly.count.sdk.java.Config! setRunIdProvider(Supplier<String!>!);
+    method public ly.count.sdk.java.Config! setSource(String!);
+    method public ly.count.sdk.java.Config! setTags(String!...!);
+    method public ly.count.sdk.java.Config! setTextPreviewLength(int);
+    field protected Supplier<String!>! deviceIdProvider;
+    field protected String! environment;
+    field protected final Map<String!,ly.count.sdk.java.internal.AiModelPrice!>! modelPrices;
+    field protected int observabilityLevel;
+    field protected int paramValueLength;
+    field protected Consumer<ly.count.sdk.java.internal.AiPromptInfo!>! promptCallback;
+    field protected Supplier<String!>! runIdProvider;
+    field protected String! source;
+    field protected List<String!>! tags;
+    field protected int textPreviewLength;
   }
 
   public class ConfigContent {
@@ -770,6 +944,17 @@ package ly.count.sdk.java.internal {
     method protected void setupMigrations(ly.count.sdk.java.internal.StorageProvider!);
     field protected int currentDataModelVersion;
     field protected ly.count.sdk.java.internal.Log! logger;
+  }
+
+  public class ModuleAi extends ly.count.sdk.java.internal.ModuleBase {
+    ctor public ModuleAi();
+  }
+
+  public class ModuleAi.Ai {
+    ctor public ModuleAi.Ai();
+    method public void recordFeedback(ly.count.sdk.java.internal.AiFeedback!);
+    method public ly.count.sdk.java.internal.AiPromptInfo! recordInteraction(ly.count.sdk.java.internal.AiInteraction!);
+    method public void recordToolCalls(ly.count.sdk.java.internal.AiToolRun!);
   }
 
   public class ModuleBackendMode extends ly.count.sdk.java.internal.ModuleBase {
@@ -1171,6 +1356,7 @@ package ly.count.sdk.java.internal {
 
   public class SDKCore {
     ctor public SDKCore();
+    method public ly.count.sdk.java.internal.ModuleAi.Ai! ai();
     method public void attemptToSendStoredRequests();
     method protected void buildModules(ly.count.sdk.java.internal.InternalConfig!, int);
     method public void changeAppKey(String?);
@@ -1224,6 +1410,7 @@ package ly.count.sdk.java.internal {
     field protected ly.count.sdk.java.internal.Log! L;
     field public ly.count.sdk.java.internal.InternalConfig! config;
     field protected volatile int consents;
+    field public static final ly.count.sdk.java.internal.ModuleAi.Ai! dormantAi;
     field public static final ly.count.sdk.java.internal.ModuleContent.Content! dormantContent;
     field public static final ly.count.sdk.java.internal.ModuleCrashes.Crashes! dormantCrashes;
     field public static final ly.count.sdk.java.internal.ModuleDeviceIdCore.DeviceId! dormantDeviceId;

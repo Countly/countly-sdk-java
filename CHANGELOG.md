@@ -1,4 +1,10 @@
 ## XX.XX.XX
+* Added AI observability for AI Analytics through "Countly.instance().ai()". It needs the events consent and works in backend mode too, where each call can name its device ID:
+  * "recordInteraction(AiInteraction)" records a model call, its usage, cost and tool calls, and returns its IDs as "AiPromptInfo"
+  * "recordToolCalls(AiToolRun)" records the tool calls of a run that called no model
+  * "recordFeedback(AiFeedback)" records a rating of an answer, of a whole run or of one model call
+* Added the init time configuration "Config.ai": the observability level (0 by default, so no prompt, answer or tool argument leaves the app), the text preview and tool argument lengths, the environment, source and tags of every AI event, model prices, a run ID provider, a prompt callback and, for backend mode, a device ID provider
+
 * Mitigated an issue where events sent by content were recorded without their duration, which left the average visible time of in-app messages and the average completion time of surveys empty.
 
 ## 26.12.0

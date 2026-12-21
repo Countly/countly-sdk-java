@@ -8,6 +8,7 @@ import ly.count.sdk.java.internal.Device;
 import ly.count.sdk.java.internal.DeviceIdType;
 import ly.count.sdk.java.internal.InternalConfig;
 import ly.count.sdk.java.internal.Log;
+import ly.count.sdk.java.internal.ModuleAi;
 import ly.count.sdk.java.internal.ModuleBackendMode;
 import ly.count.sdk.java.internal.ModuleContent;
 import ly.count.sdk.java.internal.ModuleCrashes;
@@ -524,6 +525,20 @@ public class Countly implements Usage {
             return SDKCore.dormantContent;
         }
         return sdk.content();
+    }
+
+    /**
+     * <code>Ai</code> interface to record model calls, tool calls and ratings of answers for AI Analytics. The events
+     * need the events consent. Options are on {@link Config#ai}.
+     *
+     * @return {@link ModuleAi.Ai} instance, never {@code null}: before init, one that ignores calls
+     */
+    public ModuleAi.Ai ai() {
+        if (!isInitialized()) {
+            Log.recordLogCodeWhileNotInitialized("w101");
+            return SDKCore.dormantAi;
+        }
+        return sdk.ai();
     }
 
     /**

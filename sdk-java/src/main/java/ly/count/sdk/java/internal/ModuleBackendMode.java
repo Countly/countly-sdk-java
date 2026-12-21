@@ -86,6 +86,26 @@ public class ModuleBackendMode extends ModuleBase {
         }
     }
 
+    /**
+     * Adds an event of the AI module to the queue of its device ID, with its segmentation as given, nested JSON
+     * objects included.
+     *
+     * @param deviceID the device ID the event goes under
+     * @param key the event key
+     * @param segmentation the segmentation
+     * @param timestamp the time of the event in milliseconds
+     */
+    synchronized void recordAiEvent(String deviceID, String key, Map<String, Object> segmentation, long timestamp) {
+        L.d("[BackendMode] recordAiEvent: deviceID = " + deviceID + ", key = " + key);
+        JSONObject event = buildEventJSONObject(key, 1, null, null, segmentation, timestamp);
+        eventQueues.computeIfAbsent(deviceID, id -> new JSONArray()).put(event);
+        ++eventQSize;
+
+        if (eventQSize >= internalConfig.getConfigurationProvider().getEventQueueSizeThreshold()) {
+            addEventsToRequestQ();
+        }
+    }
+
     private void sessionBeginInternal(String deviceID, Map<String, String> metrics, Map<String, String> location, Long timestamp) {
         L.d(String.format("sessionBeginInternal: deviceID = %s, timestamp = %d", deviceID, timestamp));
 

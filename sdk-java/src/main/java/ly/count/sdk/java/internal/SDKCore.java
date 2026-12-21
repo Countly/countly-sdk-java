@@ -86,6 +86,7 @@ public class SDKCore {
     public static final ModuleRemoteConfig.RemoteConfig dormantRemoteConfig = new ModuleRemoteConfig().new RemoteConfig();
     public static final ModuleUserProfile.UserProfile dormantUserProfile = new ModuleUserProfile().new UserProfile();
     public static final ModuleLocation.Location dormantLocation = new ModuleLocation().new Location();
+    public static final ModuleAi.Ai dormantAi = new ModuleAi().new Ai();
 
     /**
      * The remote config download callbacks, those of the configuration and those registered through
@@ -99,6 +100,11 @@ public class SDKCore {
      * when the consent is given, or given again, draws with it.
      */
     volatile ContentDisplay contentDisplay = null;
+
+    /**
+     * The key of the AI module among the modules: it belongs to no feature, and it starts before the health check.
+     */
+    static final int AI_MODULE_KEY = Integer.MAX_VALUE - 1;
 
     // sorted by feature index, and safe to iterate while a consent change adds or removes a module
     protected final Map<Integer, ModuleBase> modules;
@@ -384,6 +390,9 @@ public class SDKCore {
             }
         }
         modules.put(CoreFeature.BackendMode.getIndex(), new ModuleBackendMode());
+
+        // AI observability records through the events module or backend mode, so it has no consent of its own
+        modules.put(AI_MODULE_KEY, new ModuleAi());
 
         //last, so the health check sent at the end of init counts what the other modules logged while starting
         if (healthCheckCounter != null) {
@@ -1300,6 +1309,16 @@ public class SDKCore {
      */
     public ModuleLocation.Location location() {
         return runningInterface(CoreFeature.Location, ModuleLocation.class, module -> module.locationInterface, dormantLocation);
+    }
+
+    /**
+     * The AI observability interface: the running module's, or one that ignores calls until the SDK runs. Its events
+     * need the events consent, which each call checks.
+     *
+     * @return the interface, never {@code null}
+     */
+    public ModuleAi.Ai ai() {
+        return runningInterface(null, ModuleAi.class, module -> module.aiInterface, dormantAi);
     }
 
     /**

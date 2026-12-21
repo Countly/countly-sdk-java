@@ -67,7 +67,7 @@ public class Log {
 
     static {
         Map<String, Integer> consent = new HashMap<>();
-        mapLogLineConsent(consent, CoreFeature.Events, "ModuleEvents", "Events", "EventImpl", "EventQueue", "TimedEvents");
+        mapLogLineConsent(consent, CoreFeature.Events, "ModuleEvents", "Events", "EventImpl", "EventQueue", "TimedEvents", "ModuleAi", "Ai");
         mapLogLineConsent(consent, CoreFeature.Sessions, "ModuleSessions", "SessionImpl");
         mapLogLineConsent(consent, CoreFeature.Views, "ModuleViews", "Views", "ViewImpl", "View");
         mapLogLineConsent(consent, CoreFeature.CrashReporting, "ModuleCrash", "Crashes", "CrashImpl");

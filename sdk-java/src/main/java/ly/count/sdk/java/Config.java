@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import ly.count.sdk.java.internal.ConfigAi;
 import ly.count.sdk.java.internal.ConfigContent;
 import ly.count.sdk.java.internal.ConfigViews;
 import ly.count.sdk.java.internal.CoreFeature;
@@ -250,6 +251,12 @@ public class Config {
      * @apiNote This is an EXPERIMENTAL feature, and it can have breaking changes
      */
     public ConfigContent content = new ConfigContent(this);
+
+    /**
+     * Init time options of AI observability: the observability level, the text caps, labels, model prices and the
+     * providers and callback of the AI events.
+     */
+    public ConfigAi ai = new ConfigAi(this);
 
     protected String location = null;
     protected String ip = null;

@@ -1,0 +1,68 @@
+package ly.count.sdk.java.internal;
+
+/**
+ * Prices of a model in US dollars per 1,000,000 tokens. A rate left unset keeps the SDK's rate for a model in its
+ * price table, and is 0 for any other model.
+ */
+public class AiModelPrice {
+    Double inputPerMillion;
+    Double outputPerMillion;
+    Double cacheReadPerMillion;
+    Double cacheWritePerMillion;
+    Double reasoningPerMillion;
+
+    /**
+     * Sets the price of input tokens.
+     *
+     * @param inputPerMillion US dollars per 1,000,000 tokens
+     * @return this object, for chaining
+     */
+    public AiModelPrice setInputPerMillion(double inputPerMillion) {
+        this.inputPerMillion = inputPerMillion;
+        return this;
+    }
+
+    /**
+     * Sets the price of output tokens.
+     *
+     * @param outputPerMillion US dollars per 1,000,000 tokens
+     * @return this object, for chaining
+     */
+    public AiModelPrice setOutputPerMillion(double outputPerMillion) {
+        this.outputPerMillion = outputPerMillion;
+        return this;
+    }
+
+    /**
+     * Sets the price of input tokens read from the prompt cache.
+     *
+     * @param cacheReadPerMillion US dollars per 1,000,000 tokens
+     * @return this object, for chaining
+     */
+    public AiModelPrice setCacheReadPerMillion(double cacheReadPerMillion) {
+        this.cacheReadPerMillion = cacheReadPerMillion;
+        return this;
+    }
+
+    /**
+     * Sets the price of input tokens written to the prompt cache.
+     *
+     * @param cacheWritePerMillion US dollars per 1,000,000 tokens
+     * @return this object, for chaining
+     */
+    public AiModelPrice setCacheWritePerMillion(double cacheWritePerMillion) {
+        this.cacheWritePerMillion = cacheWritePerMillion;
+        return this;
+    }
+
+    /**
+     * Sets the price of reasoning tokens, for a model that bills them apart from the other output.
+     *
+     * @param reasoningPerMillion US dollars per 1,000,000 tokens
+     * @return this object, for chaining
+     */
+    public AiModelPrice setReasoningPerMillion(double reasoningPerMillion) {
+        this.reasoningPerMillion = reasoningPerMillion;
+        return this;
+    }
+}

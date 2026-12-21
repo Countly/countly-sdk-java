@@ -1,0 +1,356 @@
+package ly.count.sdk.java.internal;
+
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import org.junit.Assert;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.junit.runners.JUnit4;
+
+/**
+ * The value rules of AI observability, with the same cases as the other Countly SDKs.
+ */
+@RunWith(JUnit4.class)
+public class AiValuesTests {
+
+    /**
+     * Finish reasons map to the shared table ignoring case and hyphens; an unknown one is "other" and kept raw.
+     */
+    @Test
+    public void finishReasons_mapToTheTable_ignoringCaseAndHyphens() {
+        String[][] cases = {
+            { "stop", "stop", null }, { "end_turn", "stop", null }, { "stop_sequence", "stop", null }, { "COMPLETE", "stop", null },
+            { "STOP", "stop", null }, { "length", "length", null }, { "MAX_TOKENS", "length", null }, { "tool_calls", "tool_calls", null },
+            { "tool-calls", "tool_calls", null }, { "tool_use", "tool_calls", null }, { "function_call", "tool_calls", null },
+            { "TOOL_CALL", "tool_calls", null }, { "content-filter", "content_filter", null }, { "SAFETY", "content_filter", null },
+            { "RECITATION", "content_filter", null }, { "BLOCKLIST", "content_filter", null }, { "PROHIBITED_CONTENT", "content_filter", null },
+            { "SPII", "content_filter", null }, { "ERROR", "error", null }, { "MALFORMED_FUNCTION_CALL", "error", null },
+            { "FINISH_REASON_UNSPECIFIED", "other", "FINISH_REASON_UNSPECIFIED" }, { "pause_turn", "other", "pause_turn" },
+            { null, "not_reported", null }, { "", "not_reported", null },
+        };
+        for (String[] c : cases) {
+            Assert.assertArrayEquals(c[0], new String[] { c[1], c[2] }, AiValues.normalizeFinishReason(c[0]));
+        }
+    }
+
+    /**
+     * Provider IDs are cut to their lower case root.
+     */
+    @Test
+    public void providerIds_areReducedToTheirLowerCaseRoot() {
+        Assert.assertEquals("openai", AiValues.normalizeProvider("openai.responses"));
+        Assert.assertEquals("openai", AiValues.normalizeProvider("OpenAI/chat"));
+        Assert.assertEquals("anthropic", AiValues.normalizeProvider(" anthropic "));
+        Assert.assertEquals("google", AiValues.normalizeProvider("google.generative-ai"));
+        Assert.assertNull(AiValues.normalizeProvider(""));
+        Assert.assertNull(AiValues.normalizeProvider(null));
+    }
+
+    /**
+     * The vendor is read from the start of the model name, after a path or vendor prefix.
+     */
+    @Test
+    public void theVendor_isReadFromTheModelName() {
+        String[][] cases = {
+            { "gpt-4o-mini", "openai" }, { "o3-mini", "openai" }, { "openai/gpt-4.1", "openai" }, { "text-embedding-3-small", "openai" },
+            { "claude-sonnet-4-5", "anthropic" }, { "us.anthropic.claude-3-5-sonnet-20240620-v1:0", "anthropic" },
+            { "models/gemini-2.5-flash", "google" }, { "command-r-plus", "cohere" }, { "mistral-large-latest", "mistral" },
+            { "Meta-Llama-3.1-8B-Instruct", "meta" }, { "deepseek-chat", "deepseek" }, { "grok-3", "xai" }, { "qwen2.5-72b", "alibaba" },
+            { "my-fine-tune", null }, { null, null },
+        };
+        for (String[] c : cases) {
+            Assert.assertEquals(c[0], c[1], AiValues.providerFromModel(c[0]));
+        }
+    }
+
+    /**
+     * The endpoint class and host come from the base URL, without credentials, port, path or query.
+     */
+    @Test
+    public void theEndpointClassAndHost_areReadFromTheBaseUrl() {
+        String[][] cases = {
+            { "https://api.openai.com/v1", "vendor_direct", "api.openai.com" },
+            { "https://api.anthropic.com", "vendor_direct", "api.anthropic.com" },
+            { "https://us-central1-aiplatform.googleapis.com/v1", "vendor_direct", "us-central1-aiplatform.googleapis.com" },
+            { "https://bedrock-runtime.us-east-1.amazonaws.com", "vendor_direct", "bedrock-runtime.us-east-1.amazonaws.com" },
+            { "https://runtime.sagemaker.eu-west-1.amazonaws.com", "vendor_direct", "runtime.sagemaker.eu-west-1.amazonaws.com" },
+            { "https://proxy.eu-west-1.amazonaws.com", "gateway", "proxy.eu-west-1.amazonaws.com" },
+            { "https://my-res.openai.azure.com/openai", "azure_openai", "my-res.openai.azure.com" },
+            { "https://x.cognitiveservices.azure.com", "azure_openai", "x.cognitiveservices.azure.com" },
+            { "https://user:secret@ai-gateway.example.com:8443/v1?key=abc", "gateway", "ai-gateway.example.com" },
+            { "http://localhost:11434/v1", "local_infra", "localhost" },
+            { "localhost:11434/v1", "local_infra", "localhost" },
+            { "api.openai.com/v1", "vendor_direct", "api.openai.com" },
+            { "http://ollama.local", "local_infra", "ollama.local" },
+            { "http://models.internal/v1", "local_infra", "models.internal" },
+            { "http://10.1.2.3:8000", "local_infra", "10.1.2.3" },
+            { "http://172.20.0.5", "local_infra", "172.20.0.5" },
+            { "http://172.32.0.5", "gateway", "172.32.0.5" },
+            { "http://192.168.0.7:8000", "local_infra", "192.168.0.7" },
+            { "http://169.254.1.1", "local_infra", "169.254.1.1" },
+            { "http://127.0.0.1:1234", "local_infra", "127.0.0.1" },
+            { "http://[::1]:8000", "local_infra", "::1" },
+            { "http://[fd12:3456::1]/v1", "local_infra", "fd12:3456::1" },
+            { "http://[fe80::1]/v1", "local_infra", "fe80::1" },
+            { "HTTPS://API.OPENAI.COM/v1", "vendor_direct", "api.openai.com" },
+            { "http://[broken", "unknown", null },
+            { null, "unknown", null },
+            { "", "unknown", null },
+        };
+        for (String[] c : cases) {
+            Assert.assertArrayEquals(c[0], new String[] { c[1], c[2] }, AiValues.classifyApiHost(c[0]));
+        }
+    }
+
+    /**
+     * Text is cut with a marker inside the cap, and an emoji counts as one character.
+     */
+    @Test
+    public void text_isCutWithAMarkerInsideTheCap() {
+        assertCut("hello", false, AiValues.cutText("hello", 5));
+        assertCut("hell\u2026", true, AiValues.cutText("hello!", 5));
+        assertCut("\u2026", true, AiValues.cutText("hello", 1));
+        assertCut("ab\uD83D\uDE00\u2026", true, AiValues.cutText("ab\uD83D\uDE00cd", 4));
+        assertCut("", false, AiValues.cutText("", 3));
+        Assert.assertEquals(5, AiValues.cutText("ab\uD83D\uDE00cd", 4).length);
+    }
+
+    /**
+     * A preview keeps text as it is and a JSON object or array without its surrounding spaces.
+     */
+    @Test
+    public void previews_keepJsonWholeWhileItFits() {
+        assertCut("  plain text  ", false, AiValues.preview("  plain text  ", 200));
+        assertCut("{\"a\": [1, 2]}", false, AiValues.preview(" {\"a\": [1, 2]} ", 20));
+        assertCut("{\"a\": \"\u2026", true, AiValues.preview("{\"a\": \"long value\"}", 8));
+        Assert.assertNull(AiValues.preview(null, 200));
+        Assert.assertNull(AiValues.preview("", 200));
+    }
+
+    /**
+     * The text of chat messages keeps the user and assistant messages only.
+     */
+    @Test
+    public void messagesText_keepsUserAndAssistantTextOnly() {
+        List<String[]> messages = Arrays.asList(
+            new String[] { "system", "secret system prompt" }, new String[] { "user", "Where is" }, new String[] { "user", "my order?" },
+            new String[] { "tool", "tool output" }, new String[] { "assistant", "It is on the way." });
+        Assert.assertEquals("Where is\nmy order?\nIt is on the way.", AiValues.messagesText(messages));
+        Assert.assertNull(AiValues.messagesText(Collections.singletonList(new String[] { "system", "only system" })));
+    }
+
+    /**
+     * Tool argument values are sent as JSON text, keys in their order, other alphabets as they are.
+     */
+    @Test
+    public void toolArgumentValues_areSentAsJsonText() {
+        Map<String, Object> nested = new LinkedHashMap<>();
+        nested.put("b", Arrays.asList(1, "x"));
+        nested.put("a", true);
+        Assert.assertEquals("C-1042", AiValues.paramText("C-1042"));
+        Assert.assertEquals("42", AiValues.paramText(42));
+        Assert.assertEquals("true", AiValues.paramText(true));
+        Assert.assertEquals("null", AiValues.paramText(null));
+        Assert.assertEquals("{\"b\":[1,\"x\"],\"a\":true}", AiValues.paramText(nested));
+        Assert.assertEquals("\u00e7ok", AiValues.paramText("\u00e7ok"));
+        Assert.assertEquals("[\"\u00e7ok\\n\\\"q\\\"\\u0001\"]", AiValues.paramText(Collections.singletonList("\u00e7ok\n\"q\"\u0001")));
+        Assert.assertNull(AiValues.paramText(new Object()));
+        Assert.assertNull(AiValues.paramText(Double.NaN));
+        Assert.assertNull(AiValues.paramText(Collections.singletonMap("x", Double.POSITIVE_INFINITY)));
+    }
+
+    /**
+     * Fractions are written as the other SDKs write them: plain between 1e-4 and 1e16, else with an exponent.
+     */
+    @Test
+    public void fractions_areWrittenLikeTheOtherSdks() {
+        Assert.assertEquals("1.5", AiJson.fraction(1.5));
+        Assert.assertEquals("100.0", AiJson.fraction(100.0));
+        Assert.assertEquals("0.0001", AiJson.fraction(0.0001));
+        Assert.assertEquals("1e-05", AiJson.fraction(0.00001));
+        Assert.assertEquals("12345678.0", AiJson.fraction(12345678.0));
+        Assert.assertEquals("1e+16", AiJson.fraction(1e16));
+        Assert.assertEquals("1.5e+16", AiJson.fraction(1.5e16));
+        Assert.assertEquals("-0.5", AiJson.fraction(-0.5));
+        Assert.assertEquals("0.0", AiJson.fraction(0.0));
+        Assert.assertEquals("0.1", AiJson.write(0.1f));
+    }
+
+    /**
+     * JSON text is read with its key order, whole numbers as longs, and refused when it is not JSON.
+     */
+    @Test
+    public void json_isReadWithItsKeyOrder() {
+        Object parsed = AiJson.parse(" {\"z\": 1, \"a\": [1.0, \"t\\u00e7\", null, false], \"m\": {\"k\": -0}} ");
+        Assert.assertEquals("{\"z\":1,\"a\":[1.0,\"t\u00e7\",null,false],\"m\":{\"k\":0}}", AiJson.write(parsed));
+        Assert.assertEquals(Arrays.asList("z", "a", "m"), Arrays.asList(((Map<?, ?>) parsed).keySet().toArray()));
+        Assert.assertEquals(1L, ((Map<?, ?>) parsed).get("z"));
+        for (String broken : new String[] { "{", "{\"a\":}", "[1,]", "01", "\"x", "{} x", "tru" }) {
+            try {
+                AiJson.parse(broken);
+                Assert.fail(broken + " is not JSON");
+            } catch (IllegalArgumentException expected) {
+                Assert.assertNotNull(expected.getMessage());
+            }
+        }
+        Assert.assertTrue(AiJson.isContainer("[1]"));
+        Assert.assertFalse(AiJson.isContainer("[1"));
+        Assert.assertFalse(AiJson.isContainer("1"));
+    }
+
+    /**
+     * Names with commas keep the list readable, as the server splits at commas.
+     */
+    @Test
+    public void namesWithCommas_keepTheListReadable() {
+        Assert.assertEquals("search\uff0corders,refund", AiValues.joinNames(Arrays.asList("search,orders", "refund")));
+        Assert.assertEquals(new LinkedHashSet<>(Arrays.asList("b", "a")), AiValues.uniqueNames(Arrays.asList("b", "a", "b")));
+    }
+
+    /**
+     * Token parts never add up to more than their total; each part is cut to what the earlier ones left.
+     */
+    @Test
+    public void usageParts_neverAddUpToMoreThanTheirTotal() {
+        AiValues.UsageSplit split = AiValues.splitUsage(new AiUsage().setInput(100).setOutput(10).setCacheRead(80).setCacheWrite(30).setReasoning(4).setOutputAudio(9));
+        Map<String, Object> expected = new LinkedHashMap<>();
+        expected.put("usage_input", 100);
+        expected.put("usage_input_fresh", 0L);
+        expected.put("usage_cache_read", 80);
+        expected.put("usage_cache_write", 20L);
+        expected.put("usage_output", 10);
+        expected.put("usage_reasoning", 4);
+        expected.put("usage_output_audio", 6L);
+        expected.put("usage_output_text", 0L);
+        expected.put("usage_total", 110L);
+        Assert.assertEquals(expected, split.fields());
+        Assert.assertTrue(split.clamped);
+
+        AiValues.UsageSplit whole = AiValues.splitUsage(new AiUsage().setInput(10).setOutput(5).setCacheRead(0));
+        Map<String, Object> wholeExpected = new LinkedHashMap<>();
+        wholeExpected.put("usage_input", 10);
+        wholeExpected.put("usage_input_fresh", 10L);
+        wholeExpected.put("usage_cache_read", 0);
+        wholeExpected.put("usage_output", 5);
+        wholeExpected.put("usage_total", 15L);
+        Assert.assertEquals(wholeExpected, whole.fields());
+        Assert.assertFalse(whole.clamped);
+        Assert.assertFalse(AiValues.splitUsage(new AiUsage().setInput(Double.POSITIVE_INFINITY).setOutput(-1)).reported);
+    }
+
+    /**
+     * Model keys lose their vendor and region prefixes and version suffixes.
+     */
+    @Test
+    public void modelKeys_loseVendorAndRegionPrefixesAndVersionSuffixes() {
+        Assert.assertEquals("gpt-4o-mini-2024-07-18", AiValues.normalizeModelKey("gpt-4o-mini-2024-07-18"));
+        Assert.assertEquals("gpt-4o", AiValues.normalizeModelKey("openai/gpt-4o"));
+        Assert.assertEquals("claude-3-5-sonnet-20240620", AiValues.normalizeModelKey("us.anthropic.claude-3-5-sonnet-20240620-v1:0"));
+        Assert.assertEquals("gemini-2.5-flash", AiValues.normalizeModelKey("models/gemini-2.5-flash"));
+        Assert.assertEquals("gpt-4o", AiValues.normalizeModelKey("Azure/GPT-4o"));
+        Assert.assertEquals("llama3", AiValues.normalizeModelKey("llama3:8"));
+    }
+
+    /**
+     * The price table holds the 47 models of the other SDKs, and the longest matching key wins.
+     */
+    @Test
+    public void theLongestMatchingPriceWins_andDeveloperPricesMerge() {
+        Assert.assertEquals(47, AiCost.PRICES.size());
+        Assert.assertEquals(0.15, AiCost.findPrice("gpt-4o-mini-2024-07-18", Collections.emptyMap()).input, 0);
+        Assert.assertEquals(2.5, AiCost.findPrice("gpt-4o-2024-11-20", Collections.emptyMap()).input, 0);
+        Assert.assertNull(AiCost.findPrice("unknown-model", Collections.emptyMap()));
+        Map<String, AiModelPrice> contract = new HashMap<>();
+        contract.put("gpt-4o", new AiModelPrice().setInputPerMillion(2.0));
+        AiCost.Price merged = AiCost.findPrice("gpt-4o-2024-11-20", contract);
+        Assert.assertEquals(2.0, merged.input, 0);
+        Assert.assertEquals(10.0, merged.output, 0);
+        Assert.assertEquals(1.25, merged.cacheRead, 0);
+        Map<String, AiModelPrice> custom = Collections.singletonMap("my-model", new AiModelPrice().setOutputPerMillion(4.0));
+        AiCost.Price own = AiCost.findPrice("my-model-v2", custom);
+        Assert.assertEquals(0, own.input, 0);
+        Assert.assertEquals(4.0, own.output, 0);
+    }
+
+    /**
+     * Every token is billed in exactly one cost part.
+     */
+    @Test
+    public void costParts_billEachTokenOnce() {
+        assertCosts(cost("gpt-4o-mini-2024-07-18", new AiUsage().setInput(1200).setOutput(310).setCacheRead(1024)),
+            "cost_input", 0.0000264, "cost_output", 0.000186, "cost_cache_read", 0.0000768, "cost_cache_saved", 0.0000768, "cost_total", 0.0002892);
+    }
+
+    /**
+     * Cache writes are a part of the input, not an extra.
+     */
+    @Test
+    public void cacheWrites_areAPartOfTheInput() {
+        assertCosts(cost("claude-sonnet-4-5", new AiUsage().setInput(10_000).setOutput(1_000).setCacheWrite(8_000)),
+            "cost_input", 0.006, "cost_output", 0.015, "cost_cache_write", 0.03, "cost_total", 0.051);
+    }
+
+    /**
+     * Reasoning has its own rate only where the model has one.
+     */
+    @Test
+    public void reasoning_hasItsOwnRateOnlyWhereTheModelHasOne() {
+        assertCosts(cost("gemini-2.5-flash", new AiUsage().setInput(1000).setOutput(1000).setReasoning(600)),
+            "cost_input", 0.0003, "cost_output", 0.001, "cost_reason", 0.0015, "cost_total", 0.0028);
+        Assert.assertFalse(cost("o3-mini", new AiUsage().setInput(1000).setOutput(1000).setReasoning(600)).fields().containsKey("cost_reason"));
+    }
+
+    /**
+     * The cost marker says why a cost is missing.
+     */
+    @Test
+    public void theCostMarker_saysWhyACostIsMissing() {
+        Assert.assertEquals("no_usage", cost("gpt-4o", new AiUsage()).priced);
+        Assert.assertEquals("unpriced_model", cost(null, new AiUsage().setInput(5).setOutput(5)).priced);
+        Assert.assertEquals("unpriced_model", cost("my-model", new AiUsage().setInput(5).setOutput(5)).priced);
+        Assert.assertEquals("priced_modality_approx", cost("gpt-4o", new AiUsage().setInput(50).setOutput(5).setInputAudio(20)).priced);
+        Assert.assertTrue(cost("gpt-4o", new AiUsage()).fields().isEmpty());
+    }
+
+    /**
+     * Prices a call with the SDK's table only.
+     *
+     * @param model the model
+     * @param usage the token counts
+     * @return the cost
+     */
+    private static AiCost.Result cost(String model, AiUsage usage) {
+        return AiCost.calculate(model, AiValues.splitUsage(usage), Collections.emptyMap());
+    }
+
+    /**
+     * Asserts the exact set of cost fields and their values.
+     *
+     * @param result the cost
+     * @param expected names and values, in pairs
+     */
+    private static void assertCosts(AiCost.Result result, Object... expected) {
+        Map<String, Object> fields = result.fields();
+        Assert.assertEquals(expected.length / 2, fields.size());
+        for (int i = 0; i < expected.length; i += 2) {
+            Assert.assertEquals((String) expected[i], (Double) expected[i + 1], (Double) fields.get(expected[i]), 1e-12);
+        }
+    }
+
+    /**
+     * Asserts a cut text and whether it was cut.
+     *
+     * @param text the expected text
+     * @param truncated whether it should be cut
+     * @param cut the result
+     */
+    private static void assertCut(String text, boolean truncated, AiValues.Cut cut) {
+        Assert.assertEquals(text, cut.text);
+        Assert.assertEquals(truncated, cut.truncated);
+    }
+}

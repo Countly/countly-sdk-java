@@ -1,0 +1,114 @@
+package ly.count.sdk.java.internal;
+
+import java.util.List;
+import java.util.Map;
+import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
+
+/**
+ * The entry of the Countly AI adapter artifacts (OpenAI, Anthropic, LangChain4j) into the SDK. Apps record through
+ * {@code Countly.instance().ai()} instead. Calls made while the SDK does not run are not recorded.
+ */
+public final class AiAdapterCalls {
+
+    private AiAdapterCalls() {
+    }
+
+    /**
+     * Records one model call that an adapter observed.
+     *
+     * @param adapter the name of the adapter, sent as sdk_adapter
+     * @param adapterVersion the version of the adapter artifact, sent as sdk_version
+     * @param interaction the model call
+     * @return the IDs of the recorded generation, {@code null} when nothing was recorded
+     */
+    @Nullable
+    public static AiPromptInfo recordInteraction(@Nonnull String adapter, @Nonnull String adapterVersion, @Nonnull AiInteraction interaction) {
+        ModuleAi module = runningModule();
+        if (module == null) {
+            return null;
+        }
+        try {
+            return module.recordInteraction(interaction, adapter, adapter, adapterVersion);
+        } catch (RuntimeException e) {
+            module.L.e("[ModuleAi] " + adapter + ", an unexpected error was caught: " + e);
+            return null;
+        }
+    }
+
+    /**
+     * Records the tool calls of a run that an adapter observed without a model call.
+     *
+     * @param adapter the name of the adapter, sent as sdk_adapter
+     * @param adapterVersion the version of the adapter artifact, sent as sdk_version
+     * @param run the run and its tool calls
+     */
+    public static void recordToolCalls(@Nonnull String adapter, @Nonnull String adapterVersion, @Nonnull AiToolRun run) {
+        ModuleAi module = runningModule();
+        if (module == null) {
+            return;
+        }
+        try {
+            module.recordToolCalls(run, adapter, adapter, adapterVersion);
+        } catch (RuntimeException e) {
+            module.L.e("[ModuleAi] " + adapter + ", an unexpected error was caught: " + e);
+        }
+    }
+
+    /**
+     * The text of chat messages for a prompt preview: the text of the user and assistant messages, one per line.
+     *
+     * @param messages each message as its role ("user", "assistant", "system" or "tool") and its text
+     * @return the text, {@code null} when there is none
+     */
+    @Nullable
+    public static String messagesText(@Nonnull List<String[]> messages) {
+        return AiValues.messagesText(messages);
+    }
+
+    /**
+     * The vendor that the start of a model name names, the way the SDK reads it when no provider is given.
+     *
+     * @param model the model name
+     * @return the vendor, {@code null} when the name names none
+     */
+    @Nullable
+    public static String providerFromModel(@Nullable String model) {
+        return AiValues.providerFromModel(model);
+    }
+
+    /**
+     * Tool arguments that a provider sent as JSON text: a JSON object as a map that keeps the order of its keys, any
+     * other text as it is.
+     *
+     * @param text the arguments
+     * @return a map for a JSON object, else the text
+     */
+    @Nullable
+    public static Object jsonArguments(@Nullable String text) {
+        if (text == null) {
+            return null;
+        }
+        try {
+            Object parsed = AiJson.parse(text);
+            return parsed instanceof Map ? parsed : text;
+        } catch (IllegalArgumentException e) {
+            return text;
+        }
+    }
+
+    /**
+     * The AI module of the running SDK.
+     *
+     * @return the module, {@code null} while the SDK does not run
+     */
+    @Nullable
+    private static ModuleAi runningModule() {
+        SDKCore core = SDKCore.instance;
+        ModuleAi module = core == null ? null : core.module(ModuleAi.class);
+        if (module == null) {
+            Log.recordLogCodeWhileNotInitialized("w101");
+        }
+        return module;
+    }
+}

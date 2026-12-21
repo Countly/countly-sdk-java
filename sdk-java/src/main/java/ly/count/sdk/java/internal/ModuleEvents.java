@@ -227,6 +227,38 @@ public class ModuleEvents extends ModuleBase {
     }
 
     /**
+     * Records an event of the AI module with its own segmentation and time. The server's tracking switch applies; the
+     * custom event settings, the event filters and the segmentation limits do not, and the chain of previous custom
+     * event IDs is not moved.
+     *
+     * @param key the event key
+     * @param segmentation the segmentation, used as given
+     * @param timestamp the time of the event in milliseconds
+     * @return {@code true} when the event was queued
+     */
+    boolean recordAiEvent(@Nonnull String key, @Nonnull Map<String, Object> segmentation, long timestamp) {
+        if (!internalConfig.getConfigurationProvider().getTrackingEnabled()) {
+            L.w("[ModuleEvents] recordAiEvent, tracking is disabled by the SDK behavior settings, event [" + key + "] will not be recorded");
+            L.recordLogCode("w505", HealthCheckCounter.AREA_EVENTS);
+            return false;
+        }
+
+        ModuleUserProfile.saveIfSentAutomatically(internalConfig);
+
+        String eventId = idGenerator.generateId();
+        EventImpl event = new EventImpl(key, 1, null, null, segmentation, L, eventId, null, internalConfig.viewIdProvider.getCurrentViewId(), null);
+        TimeUtils.Instant instant = TimeUtils.getCurrentInstant(timestamp);
+        event.timestamp = instant.timestamp;
+        event.hour = instant.hour;
+        event.dow = instant.dow;
+
+        L.d("[ModuleEvents] recordAiEvent, Recording event with key: [" + key + "] and segmentation with:[" + segmentation.size() + "] keys");
+        addEventToQueue(event);
+        notifyContentTrigger(key, eventId, segmentation);
+        return true;
+    }
+
+    /**
      * Tells the content module about a recorded event, which can be a content trigger: a view event
      * by its name, and any other event by its key, both as the app passed them, before the limits
      * cut them.
