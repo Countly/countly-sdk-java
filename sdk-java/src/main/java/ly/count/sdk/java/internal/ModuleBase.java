@@ -64,7 +64,7 @@ public abstract class ModuleBase {
      */
     @SuppressWarnings("unchecked")
     @Nullable
-    <M extends ModuleBase> M runningInstance(@Nonnull String call) {
+    protected <M extends ModuleBase> M runningInstance(@Nonnull String call) {
         SDKCore core = SDKCore.instance;
         ModuleBase running = core == null ? null : core.module(getClass());
         if (running == null && core != null && core.L != null) {

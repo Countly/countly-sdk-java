@@ -1,4 +1,4 @@
-package ly.count.sdk.java.internal;
+package ly.count.sdk.java.internal.ai;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -15,6 +15,8 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
+import ly.count.sdk.java.internal.AiTestAccess;
+import ly.count.sdk.java.internal.SDKCore;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.After;
@@ -38,7 +40,7 @@ public class ModuleAiTests {
     private static final Set<String> AI_KEYS = new HashSet<>(Arrays.asList(INTERACTION, TOOL_USED, PARAM, FEEDBACK));
     private static final Set<String> ENVELOPE = new HashSet<>(Arrays.asList(
         "event_id", "run_id", "schema_version", "sdk_version", "sdk_core_version", "sdk_adapter", "environment", "source", "thread_id", "tags"));
-    private static final String VERSION = TestUtils.SDK_VERSION;
+    private static final String VERSION = AiTestAccess.SDK_VERSION;
 
     private final List<String> logLines = new ArrayList<>();
 
@@ -47,9 +49,9 @@ public class ModuleAiTests {
      */
     @Before
     public void setUp() {
-        TestUtils.createCleanTestState();
-        Countly.instance().init(TestUtils.getBaseConfig());
-        TestUtils.createCleanTestState();
+        AiTestAccess.cleanState();
+        Countly.instance().init(AiTestAccess.baseConfig());
+        AiTestAccess.cleanState();
         logLines.clear();
     }
 
@@ -72,7 +74,7 @@ public class ModuleAiTests {
 
         AiPromptInfo info = ai().recordInteraction(interaction());
 
-        List<EventImpl> events = aiEvents();
+        List<AiTestAccess.Event> events = aiEvents();
         Assert.assertEquals(Collections.singletonList(INTERACTION), keys(events));
         Map<String, Object> segmentation = events.get(0).segmentation;
         Assert.assertEquals(new AiPromptInfo((String) segmentation.get("run_id"), (String) segmentation.get("event_id"), 0, "openai", "gpt-4o-mini-2024-07-18", "success",
@@ -107,7 +109,7 @@ public class ModuleAiTests {
 
         AiPromptInfo info = ai().recordInteraction(interaction().setTools(tools));
 
-        List<EventImpl> events = aiEvents();
+        List<AiTestAccess.Event> events = aiEvents();
         Assert.assertEquals(Arrays.asList(INTERACTION, TOOL_USED, TOOL_USED, TOOL_USED), keys(events));
         Map<String, Object> parent = byKey(events, INTERACTION).get(0);
         Assert.assertEquals("search_orders,refund", parent.get("tools_requested"));
@@ -144,7 +146,7 @@ public class ModuleAiTests {
         AiPromptInfo info = ai().recordInteraction(interaction().setTools(tools).setTextInput("Where is my order?").setTextOutput("It ships today.")
             .setTextReasoning("Look it up"));
 
-        List<EventImpl> events = aiEvents();
+        List<AiTestAccess.Event> events = aiEvents();
         Assert.assertEquals(Arrays.asList(INTERACTION, TOOL_USED, TOOL_USED, PARAM, PARAM, PARAM), keys(events));
         Map<String, Object> parent = byKey(events, INTERACTION).get(0);
         Map<String, Object> texts = new LinkedHashMap<>();
@@ -177,7 +179,7 @@ public class ModuleAiTests {
 
             ai().recordInteraction(interaction().setTextInput("secret prompt").setTextOutput("secret answer"));
 
-            List<EventImpl> events = aiEvents();
+            List<AiTestAccess.Event> events = aiEvents();
             Assert.assertFalse(keys(events).contains(PARAM));
             for (String key : byKey(events, INTERACTION).get(0).keySet()) {
                 Assert.assertFalse(key, key.startsWith("text_"));
@@ -203,7 +205,7 @@ public class ModuleAiTests {
             .setTextInput("hi").setTextOutput("hello"));
         ai().recordFeedback(new AiFeedback(info.getRunId(), AiRating.THUMBS_UP));
 
-        List<EventImpl> events = aiEvents();
+        List<AiTestAccess.Event> events = aiEvents();
         Assert.assertEquals(new TreeSet<>(Arrays.asList("agent_name", "api_host", "api_host_type", "config_max_tokens", "config_stream", "config_temperature",
             "cost_cache_read", "cost_cache_saved", "cost_input", "cost_output", "cost_priced", "cost_total", "environment", "event_id", "finish_reason",
             "generation_index", "latency_total", "latency_ttft", "model", "parent_event_key", "prompt_id", "provider", "run_id", "run_latency_total",
@@ -326,13 +328,13 @@ public class ModuleAiTests {
     @Test
     public void aiEvents_areNotDroppedByTheCustomEventSwitchOrTheEventFilter() {
         Config config = config();
-        config.setSdkBehaviorSettings(new ServerConfigBuilder().customEventTracking(false).eventFilterList(ServerConfigBuilder.names(INTERACTION), false).build());
+        config.setSdkBehaviorSettings(AiTestAccess.customEventsOffAndFiltered(INTERACTION));
         init(config);
 
         Countly.instance().events().recordEvent("custom");
         ai().recordInteraction(interaction());
 
-        Assert.assertEquals(Collections.singletonList(INTERACTION), TestUtils.keysInEQ());
+        Assert.assertEquals(Collections.singletonList(INTERACTION), AiTestAccess.storedKeys());
     }
 
     /**
@@ -341,12 +343,12 @@ public class ModuleAiTests {
     @Test
     public void aRawEventWithAnAiKey_staysACustomEvent() {
         Config config = config();
-        config.setSdkBehaviorSettings(new ServerConfigBuilder().customEventTracking(false).build());
+        config.setSdkBehaviorSettings(AiTestAccess.customEventsOff());
         init(config);
 
         Countly.instance().events().recordEvent(INTERACTION, map("model", "gpt-4o"));
 
-        Assert.assertEquals(Collections.emptyList(), TestUtils.keysInEQ());
+        Assert.assertEquals(Collections.emptyList(), AiTestAccess.storedKeys());
     }
 
     /**
@@ -360,8 +362,8 @@ public class ModuleAiTests {
         ai().recordInteraction(interaction());
         Countly.instance().events().recordEvent("second");
 
-        List<EventImpl> events = TestUtils.getCurrentEQ();
-        Assert.assertEquals(Arrays.asList("first", INTERACTION, "second"), TestUtils.keysInEQ());
+        List<AiTestAccess.Event> events = AiTestAccess.storedEvents();
+        Assert.assertEquals(Arrays.asList("first", INTERACTION, "second"), AiTestAccess.storedKeys());
         Assert.assertNull(events.get(1).peid);
         Assert.assertEquals(events.get(0).id, events.get(2).peid);
     }
@@ -374,7 +376,7 @@ public class ModuleAiTests {
     public void limits_cutGivenText_butKeepOwnValuesPreviewsAndEveryField() {
         Config config = config();
         config.ai.setObservabilityLevel(2);
-        config.setSdkBehaviorSettings(new ServerConfigBuilder().valueSizeLimit(10).segmentationValuesLimit(2).keyLengthLimit(5).build());
+        config.setSdkBehaviorSettings(AiTestAccess.limits(10, 2, 5));
         init(config);
         StringBuilder longInput = new StringBuilder();
         for (int i = 0; i < 250; i++) {
@@ -384,7 +386,7 @@ public class ModuleAiTests {
         ai().recordInteraction(interaction().setTextInput(longInput.toString()).setError("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")
             .setTools(Collections.singletonList(new AiToolCall("search_orders_by_customer").setArguments(map("query", "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy")))));
 
-        List<EventImpl> events = aiEvents();
+        List<AiTestAccess.Event> events = aiEvents();
         Map<String, Object> parent = byKey(events, INTERACTION).get(0);
         Assert.assertEquals("gpt-4o-min", parent.get("model"));
         Assert.assertEquals("xxxxxxxxxx", parent.get("error"));
@@ -416,15 +418,15 @@ public class ModuleAiTests {
         ai().recordInteraction(interaction().setEndedAt(ended));
         ai().recordInteraction(interaction());
 
-        List<EventImpl> events = aiEvents();
-        TimeUtils.Instant moment = TimeUtils.getCurrentInstant(ended);
-        for (EventImpl event : events.subList(0, 3)) {
+        List<AiTestAccess.Event> events = aiEvents();
+        int[] moment = AiTestAccess.hourAndDow(ended);
+        for (AiTestAccess.Event event : events.subList(0, 3)) {
             Assert.assertEquals(ended, event.timestamp);
-            Assert.assertEquals(moment.hour, event.hour);
-            Assert.assertEquals(moment.dow, event.dow);
+            Assert.assertEquals(moment[0], event.hour);
+            Assert.assertEquals(moment[1], event.dow);
         }
         Set<Long> second = new HashSet<>();
-        for (EventImpl event : events.subList(3, 6)) {
+        for (AiTestAccess.Event event : events.subList(3, 6)) {
             second.add(event.timestamp);
         }
         Assert.assertEquals(1, second.size());
@@ -520,7 +522,7 @@ public class ModuleAiTests {
         ai().recordToolCalls(new AiToolRun("run-9", Collections.singletonList(new AiToolCall("fetch").setStatus(AiToolStatus.ERROR).setError("timeout").setLatencyMs(30)))
             .setAgentName("router").setWorkflowName("wf").setTraceId("tr"));
 
-        List<EventImpl> events = aiEvents();
+        List<AiTestAccess.Event> events = aiEvents();
         Assert.assertEquals(Collections.singletonList(TOOL_USED), keys(events));
         Map<String, Object> row = events.get(0).segmentation;
         Assert.assertEquals("run-9", row.get("run_id"));
@@ -585,13 +587,11 @@ public class ModuleAiTests {
         initBackend(backendConfig());
 
         ai().recordFeedback(new AiFeedback("run-1", AiRating.THUMBS_UP).setDeviceId("user-7"));
-        SDKCore.instance.module(ModuleBackendMode.class).addEventsToRequestQ();
+        Map<String, String> request = AiTestAccess.sendBackendEventsAndReadRequest();
 
-        Request request = SDKCore.instance.requestQueueMemory.peek();
-        Assert.assertNotNull(request);
-        Assert.assertEquals("user-7", request.params.get("device_id"));
-        Assert.assertEquals("0", request.params.get("t"));
-        JSONArray events = new JSONArray(request.params.get("events"));
+        Assert.assertEquals("user-7", request.get("device_id"));
+        Assert.assertEquals("0", request.get("t"));
+        JSONArray events = new JSONArray(request.get("events"));
         Assert.assertEquals(1, events.length());
         JSONObject event = events.getJSONObject(0);
         Assert.assertEquals(FEEDBACK, event.getString("key"));
@@ -609,9 +609,7 @@ public class ModuleAiTests {
         Config config = backendConfig();
         config.setLogListener((message, level) -> logLines.add(message));
         initBackend(config);
-        ConfigurationProvider settings = SDKCore.instance.config.getConfigurationProvider();
-        SDKCore.instance.config.configProvider = (ConfigurationProvider) java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
-            new Class<?>[] { ConfigurationProvider.class }, (proxy, method, args) -> "getTrackingEnabled".equals(method.getName()) ? Boolean.FALSE : method.invoke(settings, args));
+        AiTestAccess.turnTrackingOff();
 
         Assert.assertNull(ai().recordInteraction(interaction().setDeviceId("user-1")));
 
@@ -625,7 +623,7 @@ public class ModuleAiTests {
     @Test
     public void clientMode_recordsNothing_whileTheServerTurnsTrackingOff() {
         Config config = config();
-        config.setSdkBehaviorSettings(new ServerConfigBuilder().tracking(false).build());
+        config.setSdkBehaviorSettings(AiTestAccess.trackingOff());
         init(config);
 
         Assert.assertNull(ai().recordInteraction(interaction()));
@@ -643,10 +641,10 @@ public class ModuleAiTests {
         init(config());
 
         ai().recordInteraction(interaction().setDeviceId("someone-else").setProviderMetadata(Collections.singletonMap("tier", "default")));
-        SDKCore.instance.module(ModuleEvents.class).checkEventQueueToSend(true);
+        AiTestAccess.sendEvents();
 
-        Map<String, String> request = TestUtils.getCurrentRQ()[0];
-        Assert.assertEquals(TestUtils.DEVICE_ID, request.get("device_id"));
+        Map<String, String> request = AiTestAccess.storedRequests()[0];
+        Assert.assertEquals(AiTestAccess.DEVICE_ID, request.get("device_id"));
         JSONObject event = new JSONArray(request.get("events")).getJSONObject(0);
         Assert.assertEquals(INTERACTION, event.getString("key"));
         Assert.assertEquals("default", event.getJSONObject("segmentation").getJSONObject("provider_metadata").getString("tier"));
@@ -684,7 +682,7 @@ public class ModuleAiTests {
             .setRequestConfig(new AiRequestConfig().setTemperature(Double.POSITIVE_INFINITY)));
         ai().recordFeedback(new AiFeedback("run-1", AiRating.THUMBS_UP).setScore(Double.NaN));
 
-        List<EventImpl> events = aiEvents();
+        List<AiTestAccess.Event> events = aiEvents();
         Map<String, Object> segmentation = byKey(events, INTERACTION).get(0);
         assertFields(fields("prompt_id", segmentation.get("event_id"), "parent_event_key", INTERACTION, "generation_index", 0, "model", "unknown",
             "provider", "unknown", "api_host_type", "unknown", "status", "unknown", "finish_reason", "not_reported", "usage_state", "not_reported",
@@ -710,7 +708,7 @@ public class ModuleAiTests {
 
         ai().recordInteraction(new AiInteraction().setModel("gpt-4o").setTools(Collections.singletonList(new AiToolCall("t").setType(null).setArguments(arguments))));
 
-        List<EventImpl> events = aiEvents();
+        List<AiTestAccess.Event> events = aiEvents();
         Assert.assertEquals("function_call", byKey(events, TOOL_USED).get(0).get("type"));
         List<Map<String, Object>> params = byKey(events, PARAM);
         Assert.assertEquals(1, params.size());
@@ -735,7 +733,7 @@ public class ModuleAiTests {
 
         ai().recordInteraction(interaction().setTextInput("prompt").setTools(Collections.singletonList(new AiToolCall("t").setArguments(map("a", 1)))));
 
-        List<EventImpl> events = aiEvents();
+        List<AiTestAccess.Event> events = aiEvents();
         Assert.assertEquals(Collections.singletonList(INTERACTION), keys(events));
         Map<String, Object> envelope = events.get(0).segmentation;
         Assert.assertEquals("production", envelope.get("environment"));
@@ -765,7 +763,7 @@ public class ModuleAiTests {
 
         ai().recordInteraction(interaction().setTextOutput(text.toString()).setTools(Collections.singletonList(new AiToolCall("t").setArguments(text.toString()))));
 
-        List<EventImpl> events = aiEvents();
+        List<AiTestAccess.Event> events = aiEvents();
         Assert.assertEquals(8192, ((String) byKey(events, INTERACTION).get(0).get("text_output_preview")).length());
         Map<String, Object> param = byKey(events, PARAM).get(0);
         Assert.assertEquals(8192, ((String) param.get("param_value")).length());
@@ -814,7 +812,7 @@ public class ModuleAiTests {
         AiPromptInfo info = AiAdapterCalls.recordInteraction("openai", "9.9.9", interaction());
         AiAdapterCalls.recordToolCalls("langchain4j", "8.8.8", new AiToolRun("run-1", Collections.singletonList(new AiToolCall("t"))));
 
-        List<EventImpl> events = aiEvents();
+        List<AiTestAccess.Event> events = aiEvents();
         Assert.assertNotNull(info);
         Assert.assertEquals(Arrays.asList(INTERACTION, TOOL_USED, TOOL_USED), keys(events));
         for (int i = 0; i < 2; i++) {
@@ -835,7 +833,7 @@ public class ModuleAiTests {
      * @return the configuration
      */
     private static Config config() {
-        return TestUtils.getConfigEvents(1000);
+        return AiTestAccess.eventsConfig(1000);
     }
 
     /**
@@ -844,7 +842,7 @@ public class ModuleAiTests {
      * @return the configuration
      */
     private static Config backendConfig() {
-        return new Config(TestUtils.SERVER_URL, TestUtils.SERVER_APP_KEY, TestUtils.getTestSDirectory()).enableBackendMode().disableHealthCheck()
+        return new Config(AiTestAccess.SERVER_URL, AiTestAccess.SERVER_APP_KEY, AiTestAccess.storage()).enableBackendMode().disableHealthCheck()
             .disableSdkBehaviorSettingsUpdates().enableFeatures(Config.Feature.Events).setEventQueueSizeToSend(1000);
     }
 
@@ -864,7 +862,7 @@ public class ModuleAiTests {
      */
     private static void initBackend(Config config) {
         init(config);
-        SDKCore.instance.requestQueueMemory.clear();
+        AiTestAccess.clearBackendRequests();
     }
 
     /**
@@ -883,7 +881,7 @@ public class ModuleAiTests {
      * @return the count
      */
     private static int logCode(String code) {
-        return SDKCore.instance.healthCheckCounter.snapshot().getJSONObject("lc").optInt(code, 0);
+        return AiTestAccess.logCode(code);
     }
 
     /**
@@ -907,9 +905,9 @@ public class ModuleAiTests {
      *
      * @return the events
      */
-    private static List<EventImpl> aiEvents() {
-        List<EventImpl> events = new ArrayList<>();
-        for (EventImpl event : TestUtils.getCurrentEQ()) {
+    private static List<AiTestAccess.Event> aiEvents() {
+        List<AiTestAccess.Event> events = new ArrayList<>();
+        for (AiTestAccess.Event event : AiTestAccess.storedEvents()) {
             if (AI_KEYS.contains(event.key)) {
                 events.add(event);
             }
@@ -923,15 +921,7 @@ public class ModuleAiTests {
      * @return the keys by device ID
      */
     private static Map<String, List<String>> backendEvents() {
-        Map<String, List<String>> found = new LinkedHashMap<>();
-        for (Map.Entry<String, JSONArray> queue : SDKCore.instance.module(ModuleBackendMode.class).eventQueues.entrySet()) {
-            List<String> keys = new ArrayList<>();
-            for (int i = 0; i < queue.getValue().length(); i++) {
-                keys.add(queue.getValue().getJSONObject(i).getString("key"));
-            }
-            found.put(queue.getKey(), keys);
-        }
-        return found;
+        return AiTestAccess.backendEventKeys();
     }
 
     /**
@@ -940,9 +930,9 @@ public class ModuleAiTests {
      * @param events the events
      * @return the keys
      */
-    private static List<String> keys(List<EventImpl> events) {
+    private static List<String> keys(List<AiTestAccess.Event> events) {
         List<String> keys = new ArrayList<>();
-        for (EventImpl event : events) {
+        for (AiTestAccess.Event event : events) {
             keys.add(event.key);
         }
         return keys;
@@ -955,9 +945,9 @@ public class ModuleAiTests {
      * @param key the key
      * @return the segmentation of each
      */
-    private static List<Map<String, Object>> byKey(List<EventImpl> events, String key) {
+    private static List<Map<String, Object>> byKey(List<AiTestAccess.Event> events, String key) {
         List<Map<String, Object>> found = new ArrayList<>();
-        for (EventImpl event : events) {
+        for (AiTestAccess.Event event : events) {
             if (key.equals(event.key)) {
                 found.add(event.segmentation);
             }

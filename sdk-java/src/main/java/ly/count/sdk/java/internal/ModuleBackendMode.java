@@ -95,7 +95,7 @@ public class ModuleBackendMode extends ModuleBase {
      * @param segmentation the segmentation
      * @param timestamp the time of the event in milliseconds
      */
-    synchronized void recordAiEvent(String deviceID, String key, Map<String, Object> segmentation, long timestamp) {
+    public synchronized void recordAiEvent(String deviceID, String key, Map<String, Object> segmentation, long timestamp) {
         L.d("[BackendMode] recordAiEvent: deviceID = " + deviceID + ", key = " + key);
         JSONObject event = buildEventJSONObject(key, 1, null, null, segmentation, timestamp);
         eventQueues.computeIfAbsent(deviceID, id -> new JSONArray()).put(event);

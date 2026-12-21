@@ -1,4 +1,4 @@
-package ly.count.sdk.java.internal;
+package ly.count.sdk.java.internal.ai;
 
 import java.math.BigInteger;
 import java.util.Arrays;
@@ -316,6 +316,26 @@ final class AiValues {
             }
         }
         return false;
+    }
+
+    /**
+     * Cuts a text to the value size limit, without splitting a character written as two UTF-16 units, the way the
+     * SDK cuts other values.
+     *
+     * @param value the text
+     * @param limit the limit, at least 1
+     * @return the text, cut when it is longer than the limit
+     */
+    @Nonnull
+    static String truncate(@Nonnull String value, int limit) {
+        if (value.length() <= limit) {
+            return value;
+        }
+        int end = limit;
+        if (Character.isHighSurrogate(value.charAt(end - 1)) && Character.isLowSurrogate(value.charAt(end))) {
+            end = end == 1 ? 2 : end - 1;
+        }
+        return value.substring(0, end);
     }
 
     /**

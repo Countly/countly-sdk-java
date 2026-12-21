@@ -8,7 +8,6 @@ import ly.count.sdk.java.internal.Device;
 import ly.count.sdk.java.internal.DeviceIdType;
 import ly.count.sdk.java.internal.InternalConfig;
 import ly.count.sdk.java.internal.Log;
-import ly.count.sdk.java.internal.ModuleAi;
 import ly.count.sdk.java.internal.ModuleBackendMode;
 import ly.count.sdk.java.internal.ModuleContent;
 import ly.count.sdk.java.internal.ModuleCrashes;
@@ -20,6 +19,7 @@ import ly.count.sdk.java.internal.ModuleRemoteConfig;
 import ly.count.sdk.java.internal.ModuleUserProfile;
 import ly.count.sdk.java.internal.ModuleViews;
 import ly.count.sdk.java.internal.SDKCore;
+import ly.count.sdk.java.internal.ai.ModuleAi;
 
 /**
  * Main Countly SDK API class.

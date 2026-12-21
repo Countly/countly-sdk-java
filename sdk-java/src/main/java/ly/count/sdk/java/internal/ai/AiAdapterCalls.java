@@ -1,9 +1,12 @@
-package ly.count.sdk.java.internal;
+package ly.count.sdk.java.internal.ai;
 
 import java.util.List;
 import java.util.Map;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
+import ly.count.sdk.java.Countly;
+import ly.count.sdk.java.internal.Log;
+import ly.count.sdk.java.internal.SDKCore;
 
 /**
  * The entry of the Countly AI adapter artifacts (OpenAI, Anthropic, LangChain4j) into the SDK. Apps record through
@@ -31,7 +34,7 @@ public final class AiAdapterCalls {
         try {
             return module.recordInteraction(interaction, adapter, adapter, adapterVersion);
         } catch (RuntimeException e) {
-            module.L.e("[ModuleAi] " + adapter + ", an unexpected error was caught: " + e);
+            logError(adapter, e);
             return null;
         }
     }
@@ -51,7 +54,7 @@ public final class AiAdapterCalls {
         try {
             module.recordToolCalls(run, adapter, adapter, adapterVersion);
         } catch (RuntimeException e) {
-            module.L.e("[ModuleAi] " + adapter + ", an unexpected error was caught: " + e);
+            logError(adapter, e);
         }
     }
 
@@ -104,11 +107,19 @@ public final class AiAdapterCalls {
      */
     @Nullable
     private static ModuleAi runningModule() {
-        SDKCore core = SDKCore.instance;
-        ModuleAi module = core == null ? null : core.module(ModuleAi.class);
-        if (module == null) {
-            Log.recordLogCodeWhileNotInitialized("w101");
+        return Countly.instance().ai().runningModule();
+    }
+
+    /**
+     * Logs an error that recording met, never throwing.
+     *
+     * @param adapter the adapter
+     * @param error the error
+     */
+    private static void logError(@Nonnull String adapter, @Nonnull RuntimeException error) {
+        Log log = SDKCore.logger();
+        if (log != null) {
+            log.e("[ModuleAi] " + adapter + ", an unexpected error was caught: " + error);
         }
-        return module;
     }
 }
