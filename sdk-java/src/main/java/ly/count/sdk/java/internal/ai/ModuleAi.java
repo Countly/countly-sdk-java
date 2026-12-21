@@ -105,7 +105,7 @@ public class ModuleAi extends ModuleBase {
             warn(method, "the interaction is missing, the call is ignored", "w700");
             return null;
         }
-        String runId = text(interaction.runId, "run_id", method, true);
+        String runId = text(interaction.runId, method, true);
         if (runId == null) {
             runId = providedRunId(method);
         }
@@ -140,7 +140,7 @@ public class ModuleAi extends ModuleBase {
             warn(method, "the run is missing, the call is ignored", "w700");
             return;
         }
-        String runId = text(run.runId, "run_id", method, true);
+        String runId = text(run.runId, method, true);
         List<AiToolCall> tools = tools(run.tools, method);
         if (runId == null || tools.isEmpty()) {
             warn(method, "a run_id and at least one tool are required, the call is ignored", "w700");
@@ -168,13 +168,13 @@ public class ModuleAi extends ModuleBase {
             warn(method, "the feedback is missing, the call is ignored", "w700");
             return;
         }
-        String promptId = text(feedback.promptId, "prompt_id", method, true);
-        String rating = text(feedback.rating, "rating", method, true);
+        String promptId = text(feedback.promptId, method, true);
+        String rating = text(feedback.rating, method, true);
         if (promptId == null || rating == null) {
             warn(method, "a prompt_id and a rating are required, the call is ignored", "w700");
             return;
         }
-        String runId = text(feedback.runId, "run_id", method, true);
+        String runId = text(feedback.runId, method, true);
         if (runId == null) {
             runId = promptId;
         }
@@ -187,7 +187,7 @@ public class ModuleAi extends ModuleBase {
         if (feedback.score != null && score == null) {
             warn(method, "the score must be a finite number, it is ignored", "w750");
         }
-        String category = text(feedback.category, "category", method, true);
+        String category = text(feedback.category, method, true);
         if (BINARY_RATINGS.contains(rating)) {
             fields.put("rating_kind", "binary");
         } else if (score != null) {
@@ -197,9 +197,9 @@ public class ModuleAi extends ModuleBase {
         }
         put(fields, "score", score);
         put(fields, "category", category);
-        put(fields, "comment", text(feedback.comment, "comment", method, true));
-        put(fields, "model", text(feedback.model, "model", method, true));
-        put(fields, "provider", AiValues.normalizeProvider(text(feedback.provider, "provider", method, true)));
+        put(fields, "comment", text(feedback.comment, method, true));
+        put(fields, "model", text(feedback.model, method, true));
+        put(fields, "provider", AiValues.normalizeProvider(text(feedback.provider, method, true)));
         fields.putAll(context(feedback.agentName, feedback.workflowName, feedback.traceId, method));
         emit(FEEDBACK, fields, call);
     }
@@ -219,9 +219,9 @@ public class ModuleAi extends ModuleBase {
         fields.put("prompt_id", fields.get("event_id"));
         fields.put("parent_event_key", INTERACTION);
         fields.put("generation_index", index(it.generationIndex, method));
-        put(fields, "parent_prompt_id", text(it.parentRunId, "parent_run_id", method, true));
-        String model = text(it.model, "model", method, false);
-        String givenProvider = text(it.provider, "provider", method, false);
+        put(fields, "parent_prompt_id", text(it.parentRunId, method, true));
+        String model = text(it.model, method, false);
+        String givenProvider = text(it.provider, method, false);
         String provider = AiValues.normalizeProvider(givenProvider);
         if (provider == null) {
             provider = AiValues.providerFromModel(model);
@@ -270,11 +270,11 @@ public class ModuleAi extends ModuleBase {
         if (stepCount != null && stepCount.doubleValue() != 0) {
             fields.put("step_count", stepCount);
         }
-        put(fields, "span_id", text(it.spanId, "span_id", method, true));
-        put(fields, "parent_span_id", text(it.parentSpanId, "parent_span_id", method, true));
-        put(fields, "response_id", text(it.responseId, "response_id", method, true));
-        put(fields, "response_model", text(it.responseModel, "response_model", method, true));
-        String requested = text(it.modelRequested, "model_requested", method, false);
+        put(fields, "span_id", text(it.spanId, method, true));
+        put(fields, "parent_span_id", text(it.parentSpanId, method, true));
+        put(fields, "response_id", text(it.responseId, method, true));
+        put(fields, "response_model", text(it.responseModel, method, true));
+        String requested = text(it.modelRequested, method, false);
         if (requested != null && !requested.equals(model)) {
             fields.put("model_requested", cut(requested, method));
         }
@@ -283,7 +283,7 @@ public class ModuleAi extends ModuleBase {
         }
         put(fields, "latency_ttft", number(it.timeToFirstTokenMs, "time_to_first_token_ms", method));
         fields.putAll(requestFields(it.requestConfig, method));
-        put(fields, "error", text(it.error, "error", method, true));
+        put(fields, "error", text(it.error, method, true));
         if (!tools.isEmpty()) {
             List<String> names = new ArrayList<>();
             for (AiToolCall tool : tools) {
@@ -337,7 +337,7 @@ public class ModuleAi extends ModuleBase {
             fields.put("type", tool.type != null ? tool.type.wireValue : AiToolType.FUNCTION_CALL.wireValue);
             fields.put("status", tool.status != null ? tool.status.wireValue : AiValues.UNKNOWN);
             put(fields, "latency", number(tool.latencyMs, "latency_ms", method));
-            put(fields, "error", text(tool.error, "error", method, true));
+            put(fields, "error", text(tool.error, method, true));
             emit(TOOL_USED, fields, call);
         }
         if (level < 2) {
@@ -402,7 +402,7 @@ public class ModuleAi extends ModuleBase {
         fields.put("prompt_id", parentId);
         fields.put("parent_event_key", parentKey);
         fields.put("tool_name", cut(tool.name, call.method));
-        put(fields, "call_id", text(tool.callId, "call_id", call.method, true));
+        put(fields, "call_id", text(tool.callId, call.method, true));
         fields.putAll(context);
         return fields;
     }
@@ -484,7 +484,7 @@ public class ModuleAi extends ModuleBase {
     @Nonnull
     private Call call(@Nonnull String method, @Nonnull String adapter, @Nullable String adapterVersion, @Nullable String deviceId, @Nullable Long endedAt, @Nonnull String runId,
         @Nullable String threadId) {
-        return new Call(method, adapter, adapterVersion, device(deviceId, method), timestamp(endedAt, method), runId, text(threadId, "thread_id", method, true));
+        return new Call(method, adapter, adapterVersion, device(deviceId, method), timestamp(endedAt, method), runId, text(threadId, method, true));
     }
 
     /**
@@ -560,7 +560,7 @@ public class ModuleAi extends ModuleBase {
             return null;
         }
         try {
-            return text(runIdProvider.get(), "the run ID provider's answer", method, true);
+            return text(runIdProvider.get(), method, true);
         } catch (RuntimeException e) {
             L.w(TAG + method + ", the run ID provider threw " + e + ", a new run ID is used");
             return null;
@@ -596,9 +596,9 @@ public class ModuleAi extends ModuleBase {
     @Nonnull
     private Map<String, Object> context(@Nullable String agent, @Nullable String workflow, @Nullable String trace, @Nonnull String method) {
         Map<String, Object> context = new LinkedHashMap<>();
-        put(context, "agent_name", text(agent, "agent_name", method, true));
-        put(context, "workflow_name", text(workflow, "workflow_name", method, true));
-        put(context, "trace_id", text(trace, "trace_id", method, true));
+        put(context, "agent_name", text(agent, method, true));
+        put(context, "workflow_name", text(workflow, method, true));
+        put(context, "trace_id", text(trace, method, true));
         return context;
     }
 
@@ -768,13 +768,12 @@ public class ModuleAi extends ModuleBase {
      * A text value: {@code null} when blank, else cut to the value size limit when asked.
      *
      * @param value the text given
-     * @param name the name of the value, for the log
      * @param method the public method or the adapter, for the log
      * @param cut whether to cut it
      * @return the text
      */
     @Nullable
-    private String text(@Nullable String value, @Nonnull String name, @Nonnull String method, boolean cut) {
+    private String text(@Nullable String value, @Nonnull String method, boolean cut) {
         if (value == null || value.trim().isEmpty()) {
             return null;
         }

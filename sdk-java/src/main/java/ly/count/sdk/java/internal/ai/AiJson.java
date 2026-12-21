@@ -174,6 +174,7 @@ final class AiJson {
                     } else {
                         out.append(c);
                     }
+                    break;
             }
         }
         out.append('"');
@@ -215,12 +216,7 @@ final class AiJson {
     static Object parse(@Nonnull String text) {
         Reader reader = new Reader(text);
         reader.skipSpace();
-        Object value = reader.value();
-        reader.skipSpace();
-        if (reader.pos != text.length()) {
-            throw new IllegalArgumentException("Unexpected text after the JSON value at " + reader.pos);
-        }
-        return value;
+        return reader.atEnd(reader.value());
     }
 
     /**
@@ -230,7 +226,7 @@ final class AiJson {
      * @return {@code true} for an object or an array
      */
     static boolean isContainer(@Nonnull String text) {
-        if (text.isEmpty() || (text.charAt(0) != '{' && text.charAt(0) != '[')) {
+        if (text.isEmpty() || text.charAt(0) != '{' && text.charAt(0) != '[') {
             return false;
         }
         try {
@@ -255,6 +251,21 @@ final class AiJson {
          */
         Reader(String text) {
             this.text = text;
+        }
+
+        /**
+         * Checks that only spaces follow a value.
+         *
+         * @param value the value read
+         * @return the value
+         * @throws IllegalArgumentException when other text follows
+         */
+        Object atEnd(Object value) {
+            skipSpace();
+            if (pos != text.length()) {
+                throw new IllegalArgumentException("Unexpected text after the JSON value at " + pos);
+            }
+            return value;
         }
 
         /**
@@ -301,7 +312,7 @@ final class AiJson {
                     if (c == '-' && text.startsWith("-Infinity", pos)) {
                         return word("-Infinity", Double.NEGATIVE_INFINITY);
                     }
-                    return number();
+                    return number(pos);
             }
         }
 
@@ -318,7 +329,8 @@ final class AiJson {
                 pos++;
                 return map;
             }
-            while (true) {
+            boolean more = true;
+            while (more) {
                 skipSpace();
                 if (!peek('"')) {
                     throw error("a key");
@@ -330,13 +342,10 @@ final class AiJson {
                 map.remove(key);
                 map.put(key, value());
                 skipSpace();
-                if (peek(',')) {
-                    pos++;
-                    continue;
-                }
-                expect('}');
-                return map;
+                more = nextItem();
             }
+            expect('}');
+            return map;
         }
 
         /**
@@ -352,17 +361,15 @@ final class AiJson {
                 pos++;
                 return items;
             }
-            while (true) {
+            boolean more = true;
+            while (more) {
                 skipSpace();
                 items.add(value());
                 skipSpace();
-                if (peek(',')) {
-                    pos++;
-                    continue;
-                }
-                expect(']');
-                return items;
+                more = nextItem();
             }
+            expect(']');
+            return items;
         }
 
         /**
@@ -417,7 +424,7 @@ final class AiJson {
                         try {
                             out.append((char) Integer.parseInt(text.substring(pos, pos + 4), 16));
                         } catch (NumberFormatException e) {
-                            throw error("four hex digits");
+                            throw (IllegalArgumentException) error("four hex digits").initCause(e);
                         }
                         pos += 4;
                         break;
@@ -431,10 +438,10 @@ final class AiJson {
         /**
          * Reads a number.
          *
+         * @param start where the number starts
          * @return a long or big integer for a whole number, else a double
          */
-        Number number() {
-            int start = pos;
+        Number number(int start) {
             if (peek('-')) {
                 pos++;
             }
@@ -492,6 +499,19 @@ final class AiJson {
             }
             pos += word.length();
             return value;
+        }
+
+        /**
+         * Moves past the comma between two items of an object or an array.
+         *
+         * @return {@code true} when another item follows
+         */
+        boolean nextItem() {
+            if (peek(',')) {
+                pos++;
+                return true;
+            }
+            return false;
         }
 
         /**

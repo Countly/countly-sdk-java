@@ -55,7 +55,7 @@ final class AiCost {
         price("claude-sonnet-4-5", 3.0, 15.0, 0.3, 3.75, null);
         price("claude-haiku-4-5", 1.0, 5.0, 0.1, 1.25, null);
         price("gemini-2.0-flash", 0.1, 0.4, 0.025, null, null);
-        price("gemini-2.0-flash-lite", 0.075, 0.3, 0.01875, null, null);
+        price("gemini-2.0-flash-lite", 0.075, 0.3, 0.018_75, null, null);
         price("gemini-2.5-pro", 1.25, 10.0, 0.125, null, null);
         price("gemini-2.5-flash", 0.3, 2.5, 0.03, null, 2.5);
         price("gemini-2.5-flash-lite", 0.1, 0.4, 0.01, null, 0.4);
