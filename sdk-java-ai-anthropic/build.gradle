@@ -35,6 +35,17 @@ dependencies {
   testImplementation "com.anthropic:anthropic-java:${anthropicVersion}"
   testImplementation 'com.squareup.okhttp3:mockwebserver:4.12.0'
   testImplementation 'junit:junit:4.13.2'
+
+  constraints {
+    // anthropic-java brings opentelemetry-api 1.62.0, which has GHSA-ccrj-gw8r-854m. Only this build and its tests use
+    // the raised version: nothing is published, so an app keeps the version its own build resolves.
+    compileOnly('io.opentelemetry:opentelemetry-api:1.69.1') {
+      because 'GHSA-ccrj-gw8r-854m is fixed in 1.67.0'
+    }
+    testImplementation('io.opentelemetry:opentelemetry-api:1.69.1') {
+      because 'GHSA-ccrj-gw8r-854m is fixed in 1.67.0'
+    }
+  }
 }
 
 // The version of this artifact, readable at run time to label the events it records.
