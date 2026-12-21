@@ -1,4 +1,4 @@
-package ly.count.sdk.java.internal;
+package ly.count.sdk.java.internal.ai;
 
 /**
  * The settings a model call was made with. A setting left unset is not sent.

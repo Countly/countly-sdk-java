@@ -1,4 +1,4 @@
-package ly.count.sdk.java.internal;
+package ly.count.sdk.java.internal.ai;
 
 /**
  * A thumbs up or thumbs down rating of an answer. Any other rating is given as a label to {@link AiFeedback}.

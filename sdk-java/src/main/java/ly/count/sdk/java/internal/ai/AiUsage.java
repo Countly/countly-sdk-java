@@ -1,4 +1,4 @@
-package ly.count.sdk.java.internal;
+package ly.count.sdk.java.internal.ai;
 
 /**
  * Token counts of one model call, as the provider reported them. A count left unset was not reported and is not sent.

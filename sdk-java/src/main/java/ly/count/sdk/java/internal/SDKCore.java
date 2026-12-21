@@ -18,6 +18,7 @@ import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
+import ly.count.sdk.java.internal.ai.ModuleAi;
 
 public class SDKCore {
 
@@ -1318,7 +1319,7 @@ public class SDKCore {
      * @return the interface, never {@code null}
      */
     public ModuleAi.Ai ai() {
-        return runningInterface(null, ModuleAi.class, module -> module.aiInterface, dormantAi);
+        return runningInterface(null, ModuleAi.class, module -> module.new Ai(), dormantAi);
     }
 
     /**

@@ -1,4 +1,4 @@
-package ly.count.sdk.java.internal;
+package ly.count.sdk.java.internal.ai;
 
 /**
  * Prices of a model in US dollars per 1,000,000 tokens. A rate left unset keeps the SDK's rate for a model in its

@@ -236,7 +236,7 @@ public class ModuleEvents extends ModuleBase {
      * @param timestamp the time of the event in milliseconds
      * @return {@code true} when the event was queued
      */
-    boolean recordAiEvent(@Nonnull String key, @Nonnull Map<String, Object> segmentation, long timestamp) {
+    public boolean recordAiEvent(@Nonnull String key, @Nonnull Map<String, Object> segmentation, long timestamp) {
         if (!internalConfig.getConfigurationProvider().getTrackingEnabled()) {
             L.w("[ModuleEvents] recordAiEvent, tracking is disabled by the SDK behavior settings, event [" + key + "] will not be recorded");
             L.recordLogCode("w505", HealthCheckCounter.AREA_EVENTS);

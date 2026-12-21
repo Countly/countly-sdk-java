@@ -1,4 +1,4 @@
-package ly.count.sdk.java.internal;
+package ly.count.sdk.java.internal.ai;
 
 /**
  * One tool call: one the model asked for, or one a run made.

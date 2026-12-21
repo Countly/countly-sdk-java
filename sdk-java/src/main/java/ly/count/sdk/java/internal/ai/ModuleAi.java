@@ -1,4 +1,4 @@
-package ly.count.sdk.java.internal;
+package ly.count.sdk.java.internal.ai;
 
 import java.util.AbstractMap;
 import java.util.ArrayList;
@@ -15,6 +15,13 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
+import ly.count.sdk.java.internal.CoreFeature;
+import ly.count.sdk.java.internal.InternalConfig;
+import ly.count.sdk.java.internal.ModuleBackendMode;
+import ly.count.sdk.java.internal.ModuleBase;
+import ly.count.sdk.java.internal.ModuleEvents;
+import ly.count.sdk.java.internal.SDKCore;
+import ly.count.sdk.java.internal.TimeUtils;
 import org.json.JSONObject;
 
 /**
@@ -29,20 +36,18 @@ public class ModuleAi extends ModuleBase {
     static final String TOOL_USED = "[CLY]_llm_tool_used";
     static final String TOOL_PARAMETER = "[CLY]_llm_tool_usage_parameter";
     static final String FEEDBACK = "[CLY]_llm_interaction_feedback";
-    /**
-     * The keys of the AI events; only their stored form holds a nested object, the provider metadata.
-     */
-    static final Set<String> EVENT_KEYS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(INTERACTION, TOOL_USED, TOOL_PARAMETER, FEEDBACK)));
     static final int SCHEMA_VERSION = 2;
     static final String MANUAL = "manual";
     static final String RUN = "run";
     private static final String TAG = "[ModuleAi] ";
+    private static final String AREA_EVENTS = "events";
     private static final Set<String> HOST_TYPES = new HashSet<>(Arrays.asList("vendor_direct", "azure_openai", "gateway", "local_infra", AiValues.UNKNOWN));
     private static final Set<String> BINARY_RATINGS = new HashSet<>(Arrays.asList(AiRating.THUMBS_UP.wireValue, AiRating.THUMBS_DOWN.wireValue));
     static final String PROCESS_DEVICE_ID = UUID.randomUUID().toString();
 
     private final AtomicBoolean warnedProcessId = new AtomicBoolean(false);
     Ai aiInterface = null;
+    private volatile InternalConfig sdkConfig = null;
     // set once at init and read by whichever app thread records, so they are volatile for that thread to see them
     private volatile int level = 0;
     private volatile int previewLength = ConfigAi.DEFAULT_PREVIEW_LENGTH;
@@ -64,6 +69,7 @@ public class ModuleAi extends ModuleBase {
     @Override
     public void init(InternalConfig config) {
         super.init(config);
+        sdkConfig = config;
         ConfigAi options = config.ai;
         if (options != null) {
             level = options.observabilityLevel;
@@ -410,7 +416,7 @@ public class ModuleAi extends ModuleBase {
     @Nonnull
     private Map<String, Object> envelope(@Nonnull Call call) {
         Map<String, Object> fields = new LinkedHashMap<>();
-        String coreVersion = internalConfig.getSdkVersion();
+        String coreVersion = sdkConfig.getSdkVersion();
         fields.put("event_id", newId());
         fields.put("run_id", call.runId);
         fields.put("schema_version", SCHEMA_VERSION);
@@ -439,12 +445,12 @@ public class ModuleAi extends ModuleBase {
      * @return {@code true} when the event was recorded
      */
     private boolean emit(@Nonnull String key, @Nonnull Map<String, Object> fields, @Nonnull Call call) {
-        SDKCore core = SDKCore.instance;
+        SDKCore core = sdkConfig.sdk;
         if (core == null) {
             return false;
         }
-        if (internalConfig.isBackendModeEnabled()) {
-            if (!internalConfig.getConfigurationProvider().getTrackingEnabled()) {
+        if (sdkConfig.isBackendModeEnabled()) {
+            if (!sdkConfig.getConfigurationProvider().getTrackingEnabled()) {
                 warn(call.method, "tracking is turned off by the server, the event is not recorded", "w505");
                 return false;
             }
@@ -455,7 +461,7 @@ public class ModuleAi extends ModuleBase {
             backendMode.recordAiEvent(call.deviceId, key, fields, call.timestamp);
             return true;
         }
-        ModuleEvents events = core.runningModule(CoreFeature.Events, ModuleEvents.class);
+        ModuleEvents events = core.hasConsentForFeature(CoreFeature.Events) ? core.module(ModuleEvents.class) : null;
         if (events == null) {
             L.v(TAG + call.method + ", the consent for events is not given, [" + key + "] is not recorded");
             return false;
@@ -491,7 +497,7 @@ public class ModuleAi extends ModuleBase {
      */
     @Nullable
     private String device(@Nullable String given, @Nonnull String method) {
-        if (!internalConfig.isBackendModeEnabled()) {
+        if (!sdkConfig.isBackendModeEnabled()) {
             if (given != null) {
                 warn(method, "device_id is read only in backend mode, the SDK's device ID is used", "w700");
             }
@@ -514,7 +520,7 @@ public class ModuleAi extends ModuleBase {
                 return answer;
             }
         }
-        String configured = internalConfig.getCustomDeviceId();
+        String configured = sdkConfig.getCustomDeviceId();
         if (configured != null && !configured.trim().isEmpty()) {
             return configured;
         }
@@ -784,7 +790,14 @@ public class ModuleAi extends ModuleBase {
      */
     @Nonnull
     private String cut(@Nonnull String value, @Nonnull String method) {
-        return UtilsInternalLimits.truncateValue(value, internalConfig.getConfigurationProvider().getMaxValueSize(), L, TAG + method);
+        int limit = sdkConfig.getConfigurationProvider().getMaxValueSize();
+        String cut = AiValues.truncate(value, limit);
+        if (cut.length() < value.length()) {
+            L.w(TAG + method + ", a value of [" + value.length() + "] characters is longer than the value size limit of [" + limit
+                + "] of the SDK behavior settings, it is truncated to [" + cut + "]");
+            L.recordLogCode("w202");
+        }
+        return cut;
     }
 
     /**
@@ -796,7 +809,7 @@ public class ModuleAi extends ModuleBase {
      */
     private void warn(@Nonnull String method, @Nonnull String reason, @Nonnull String code) {
         L.w(TAG + method + ", " + reason);
-        L.recordLogCode(code, HealthCheckCounter.AREA_EVENTS);
+        L.recordLogCode(code, AREA_EVENTS);
     }
 
     /**
@@ -871,6 +884,15 @@ public class ModuleAi extends ModuleBase {
         private Ai target(String call) {
             ModuleAi running = runningInstance(call);
             return running == null ? null : running.aiInterface;
+        }
+
+        /**
+         * The module the SDK runs, for the adapters' calls.
+         *
+         * @return the running module, {@code null} while the SDK does not run
+         */
+        ModuleAi runningModule() {
+            return runningInstance("[Ai] adapter");
         }
 
         /**

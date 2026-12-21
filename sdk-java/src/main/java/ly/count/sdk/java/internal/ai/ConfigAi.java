@@ -1,4 +1,4 @@
-package ly.count.sdk.java.internal;
+package ly.count.sdk.java.internal.ai;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import ly.count.sdk.java.Config;
+import ly.count.sdk.java.internal.Utils;
 
 /**
  * Init time options of AI observability, reachable through {@link Config#ai}. A value that is not valid keeps the

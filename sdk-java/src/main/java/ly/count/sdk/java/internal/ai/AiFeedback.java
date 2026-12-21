@@ -1,4 +1,4 @@
-package ly.count.sdk.java.internal;
+package ly.count.sdk.java.internal.ai;
 
 /**
  * A rating of an answer. The prompt ID is the run ID to rate the whole run, or the event ID of one generation together

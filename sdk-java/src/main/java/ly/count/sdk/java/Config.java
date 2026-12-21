@@ -10,7 +10,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import ly.count.sdk.java.internal.ConfigAi;
 import ly.count.sdk.java.internal.ConfigContent;
 import ly.count.sdk.java.internal.ConfigViews;
 import ly.count.sdk.java.internal.CoreFeature;
@@ -19,6 +18,7 @@ import ly.count.sdk.java.internal.LogCallback;
 import ly.count.sdk.java.internal.ModuleBase;
 import ly.count.sdk.java.internal.RCDownloadCallback;
 import ly.count.sdk.java.internal.Utils;
+import ly.count.sdk.java.internal.ai.ConfigAi;
 
 /**
  * Countly configuration object.
