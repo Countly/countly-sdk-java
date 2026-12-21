@@ -172,8 +172,8 @@ public class AiValuesTests {
         Assert.assertEquals("1.5", AiJson.fraction(1.5));
         Assert.assertEquals("100.0", AiJson.fraction(100.0));
         Assert.assertEquals("0.0001", AiJson.fraction(0.0001));
-        Assert.assertEquals("1e-05", AiJson.fraction(0.00001));
-        Assert.assertEquals("12345678.0", AiJson.fraction(12345678.0));
+        Assert.assertEquals("1e-05", AiJson.fraction(0.000_01));
+        Assert.assertEquals("12345678.0", AiJson.fraction(12_345_678.0));
         Assert.assertEquals("1e+16", AiJson.fraction(1e16));
         Assert.assertEquals("1.5e+16", AiJson.fraction(1.5e16));
         Assert.assertEquals("-0.5", AiJson.fraction(-0.5));
@@ -283,7 +283,7 @@ public class AiValuesTests {
     @Test
     public void costParts_billEachTokenOnce() {
         assertCosts(cost("gpt-4o-mini-2024-07-18", new AiUsage().setInput(1200).setOutput(310).setCacheRead(1024)),
-            "cost_input", 0.0000264, "cost_output", 0.000186, "cost_cache_read", 0.0000768, "cost_cache_saved", 0.0000768, "cost_total", 0.0002892);
+            "cost_input", 0.000_026_4, "cost_output", 0.000_186, "cost_cache_read", 0.000_076_8, "cost_cache_saved", 0.000_076_8, "cost_total", 0.000_289_2);
     }
 
     /**

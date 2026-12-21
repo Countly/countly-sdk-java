@@ -281,7 +281,7 @@ final class AiValues {
         if (v4.matches()) {
             int a = Integer.parseInt(v4.group(1));
             int b = Integer.parseInt(v4.group(2));
-            return a == 127 || a == 10 || (a == 192 && b == 168) || (a == 172 && b >= 16 && b <= 31) || (a == 169 && b == 254);
+            return a == 127 || a == 10 || a == 192 && b == 168 || a == 172 && b >= 16 && b <= 31 || a == 169 && b == 254;
         }
         return IPV6_UNIQUE_LOCAL.matcher(host).find() || IPV6_LINK_LOCAL.matcher(host).find();
     }

@@ -373,7 +373,7 @@ class EventImpl implements Event, JSONable {
                     final String key = nameItr.next();
                     if (!segm.isNull(key)) {
                         Object segmKeyValue = segm.get(key);
-                        if (Utils.isValidDataType(segmKeyValue) || (segmKeyValue instanceof JSONObject && event.key.startsWith(AI_EVENT_KEY_PREFIX))) {
+                        if (Utils.isValidDataType(segmKeyValue) || segmKeyValue instanceof JSONObject && event.key.startsWith(AI_EVENT_KEY_PREFIX)) {
                             segmentation.put(key, segmKeyValue);
                         } else {
                             L.w("[EventImpl] fromJSON: Invalid data type for segmentation key: " + key + " value: " + segmKeyValue);

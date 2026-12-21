@@ -187,7 +187,7 @@ public final class AiTestAccess {
      */
     public static void turnTrackingOff() {
         ConfigurationProvider settings = SDKCore.instance.config.getConfigurationProvider();
-        SDKCore.instance.config.configProvider = (ConfigurationProvider) Proxy.newProxyInstance(AiTestAccess.class.getClassLoader(),
+        SDKCore.instance.config.configProvider = (ConfigurationProvider) Proxy.newProxyInstance(Thread.currentThread().getContextClassLoader(),
             new Class<?>[] { ConfigurationProvider.class }, (proxy, method, args) -> "getTrackingEnabled".equals(method.getName()) ? Boolean.FALSE : method.invoke(settings, args));
     }
 
