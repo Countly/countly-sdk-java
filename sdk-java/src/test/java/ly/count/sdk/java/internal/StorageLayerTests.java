@@ -1,6 +1,9 @@
 package ly.count.sdk.java.internal;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -203,6 +206,24 @@ public class StorageLayerTests {
         // Clearing it leaves an empty read rather than a null.
         storage.storeEventQueue("");
         Assert.assertEquals("", storage.readEventQueue());
+    }
+
+    /**
+     * The event queue file holds UTF-8 whatever the platform's default charset is, so text outside
+     * that charset reads back as it was recorded instead of as question marks.
+     *
+     * @throws IOException if the file cannot be read
+     */
+    @Test
+    public void eventQueueFile_isUtf8() throws IOException {
+        SDKStorage storage = config.sdk.sdkStorage;
+        String text = "team\uff0csupport:::\u00e7\u4e2d";
+
+        storage.storeEventQueue(text);
+
+        File file = new File(config.getSdkStorageRootDirectory(), SDKStorage.FILE_NAME_PREFIX + SDKStorage.FILE_NAME_SEPARATOR + SDKStorage.EVENT_QUEUE_FILE_NAME);
+        Assert.assertArrayEquals(text.getBytes(StandardCharsets.UTF_8), Files.readAllBytes(file.toPath()));
+        Assert.assertEquals(text, storage.readEventQueue());
     }
 
     /**
