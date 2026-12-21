@@ -6,9 +6,10 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
-import java.io.FileWriter;
 import java.io.IOException;
 import java.nio.channels.FileLock;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -343,7 +344,7 @@ public class SDKStorage implements StorageProvider {
         //if file can't be created or written, log the error
         File file = createFileFullPathWithPrefix(config, EVENT_QUEUE_FILE_NAME);
 
-        try (BufferedWriter writer = new BufferedWriter(new FileWriter(file))) {
+        try (BufferedWriter writer = Files.newBufferedWriter(file.toPath(), StandardCharsets.UTF_8)) {
             // Write the eventQueue to the file
             writer.write(eventQueue);
             L.d("[SDKStorage] Wrote EQ to json file");
