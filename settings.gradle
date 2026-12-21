@@ -13,4 +13,6 @@ include ':sdk-java', ':app-java', ':sdk-java-ai-openai', ':sdk-java-ai-anthropic
 if (JavaVersion.current().isJava11Compatible()) {
     include ':sdk-java-ui'
     include ':app-javafx'
+    // LangChain4j needs Java 17; the module builds with a Java 17 toolchain.
+    include ':sdk-java-ai-langchain4j'
 }

@@ -1,0 +1,55 @@
+apply plugin: 'java-library'
+
+// The maven publish plugin is put on the classpath by the root build.gradle, so that every module
+// shares one copy of it.
+
+// LangChain4j is built for Java 17, so this adapter is too; the core SDK stays on Java 8. A toolchain
+// rather than sourceCompatibility, so the module builds whichever JDK runs Gradle.
+java {
+  toolchain {
+    languageVersion = JavaLanguageVersion.of(17)
+  }
+}
+
+def langchain4jVersion = '1.25.0'
+
+dependencies {
+  api project(':sdk-java')
+
+  // The app brings its own LangChain4j: the adapter never changes the version the app resolves.
+  compileOnly "dev.langchain4j:langchain4j-core:${langchain4jVersion}"
+
+  testImplementation "dev.langchain4j:langchain4j:${langchain4jVersion}"
+  testImplementation "dev.langchain4j:langchain4j-open-ai:${langchain4jVersion}"
+  testImplementation 'com.squareup.okhttp3:mockwebserver:4.12.0'
+  testImplementation 'junit:junit:4.13.2'
+  testImplementation 'org.json:json:20260814'
+}
+
+// The version of this artifact, readable at run time to label the events it records.
+processResources {
+  inputs.property('version', VERSION_NAME)
+  filesMatching('**/version.properties') {
+    expand(version: VERSION_NAME)
+  }
+}
+
+apply plugin: 'jacoco'
+
+jacoco {
+  toolVersion = JACOCO_VERSION
+}
+
+jacocoTestReport {
+  dependsOn test
+
+  reports {
+    html.required = true
+    xml.required = true
+    csv.required = false
+  }
+}
+
+if (gradle.startParameter.taskNames.any { it.toLowerCase().contains("publish") }) {
+  apply plugin: "com.vanniktech.maven.publish"
+}
