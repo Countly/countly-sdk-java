@@ -13,4 +13,6 @@ ChatModel model = OpenAiChatModel.builder().apiKey(key).modelName("gpt-4o-mini")
 Assistant assistant = AiServices.builder(Assistant.class).chatModel(model).registerListeners(countly.aiServiceListeners()).build();
 ```
 
-The model calls of one AI service invocation share its run ID and are recorded when the invocation ends, with the run's duration and the outcomes of their tools. A model called on its own is recorded when it answers. In backend mode, pass the user's device ID as the invocation parameter `countly_device_id` (and the conversation as `countly_thread_id`), or give it to the constructor.
+The model calls of one AI service invocation share its run ID and are recorded when the invocation ends, with the run's duration and the outcomes of their tools.
+A model called on its own is recorded when it answers.
+In backend mode, pass the user's device ID as the invocation parameter `countly_device_id` (and the conversation as `countly_thread_id`), or give it to the constructor.
