@@ -97,7 +97,7 @@ public class CountlyOpenAITests {
             "text_input_preview", "Where is order C-1042?", "text_input_preview_state", "complete");
         Assert.assertFalse(row.containsKey("latency_ttft"));
         Assert.assertFalse(row.containsKey("config_stream"));
-        Assert.assertEquals(0.0002892, ((Number) row.get("cost_total")).doubleValue(), 1e-12);
+        Assert.assertEquals(0.000_289_2, ((Number) row.get("cost_total")).doubleValue(), 1e-12);
         Assert.assertEquals("C-1042", AiTestSdk.events(PARAM).get(0).get("param_value"));
         Assert.assertEquals("call_7Qx2", AiTestSdk.events(TOOL_USED).get(0).get("call_id"));
     }

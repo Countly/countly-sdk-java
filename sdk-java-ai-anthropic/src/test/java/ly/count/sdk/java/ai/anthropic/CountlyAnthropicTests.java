@@ -74,7 +74,7 @@ public class CountlyAnthropicTests {
         Assert.assertEquals("msg_1", result.id());
         Assert.assertEquals(Arrays.asList(INTERACTION, TOOL_USED, PARAM), AiTestSdk.keys());
         Map<String, Object> row = AiTestSdk.events(INTERACTION).get(0);
-        assertFields(row, "usage_input", 10000L, "usage_input_fresh", 2000L, "usage_cache_read", 6000L, "usage_cache_write", 2000L,
+        assertFields(row, "usage_input", 10_000L, "usage_input_fresh", 2000L, "usage_cache_read", 6000L, "usage_cache_write", 2000L,
             "cost_input", 0.006, "cost_cache_read", 0.0018, "cost_cache_write", 0.0075, "cost_output", 0.0015, "cost_total", 0.0168, "cost_cache_saved", 0.0162,
             "provider", "anthropic", "model", "claude-sonnet-4-5-20250929", "model_requested", "claude-sonnet-4-5", "finish_reason", "tool_calls",
             "config_max_tokens", 1024L, "api_host_type", "local_infra", "sdk_adapter", "anthropic", "sdk_version", CountlyAnthropic.VERSION,
@@ -119,7 +119,7 @@ public class CountlyAnthropicTests {
             Assert.assertEquals("msg_1", raw.parse().id());
         }
 
-        assertFields(AiTestSdk.events(INTERACTION).get(0), "status", "success", "usage_state", "reported", "usage_input", 10000L, "usage_output", 100L);
+        assertFields(AiTestSdk.events(INTERACTION).get(0), "status", "success", "usage_state", "reported", "usage_input", 10_000L, "usage_output", 100L);
     }
 
     /**

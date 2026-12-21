@@ -39,7 +39,7 @@ final class ChatCall extends ObservedCall {
      *
      * @param node the usage object
      */
-    private void usage(JsonNode node) {
+    private void readUsage(JsonNode node) {
         if (node == null) {
             return;
         }
@@ -68,7 +68,7 @@ final class ChatCall extends ObservedCall {
                 tools.put(index++, new String[] { Json.text(call, "function", "name"), Json.text(call, "id"), Json.text(call, "function", "arguments") });
             }
         }
-        usage(Json.at(completion, "usage"));
+        readUsage(Json.at(completion, "usage"));
     }
 
     /**
@@ -104,7 +104,7 @@ final class ChatCall extends ObservedCall {
             String reason = Json.text(choice, "finish_reason");
             finishReason = reason != null ? reason : finishReason;
         }
-        usage(Json.at(chunk, "usage"));
+        readUsage(Json.at(chunk, "usage"));
     }
 
     /**

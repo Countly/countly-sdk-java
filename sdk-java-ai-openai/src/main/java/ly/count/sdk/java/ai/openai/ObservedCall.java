@@ -18,7 +18,7 @@ abstract class ObservedCall {
     final String baseUrl;
     final boolean stream;
     private final long started = System.nanoTime();
-    private volatile long firstOutput = 0;
+    private volatile long firstOutputAt = 0;
     private final AtomicBoolean done = new AtomicBoolean(false);
 
     /**
@@ -61,8 +61,8 @@ abstract class ObservedCall {
      * Marks the moment the first output of a stream arrived, once.
      */
     final void firstOutput() {
-        if (firstOutput == 0) {
-            firstOutput = System.nanoTime();
+        if (firstOutputAt == 0) {
+            firstOutputAt = System.nanoTime();
         }
     }
 
@@ -81,7 +81,7 @@ abstract class ObservedCall {
      * @return the duration, {@code null} when no output arrived
      */
     final Double ttftMs() {
-        return firstOutput == 0 ? null : (firstOutput - started) / 1_000_000.0;
+        return firstOutputAt == 0 ? null : (firstOutputAt - started) / 1_000_000.0;
     }
 
     /**
@@ -169,8 +169,12 @@ abstract class ObservedCall {
             }
         }
         JsonNode streamFlag = Json.at(request, "stream");
+        Boolean streamed = stream ? Boolean.TRUE : null;
+        if (streamFlag != null && streamFlag.isBoolean()) {
+            streamed = streamFlag.asBoolean();
+        }
         return new AiRequestConfig().setTemperature(Json.number(request, "temperature")).setTopP(Json.number(request, "top_p")).setMaxTokens(maxTokens)
             .setFrequencyPenalty(Json.number(request, "frequency_penalty")).setPresencePenalty(Json.number(request, "presence_penalty"))
-            .setStream(streamFlag != null && streamFlag.isBoolean() ? (Boolean) streamFlag.asBoolean() : (stream ? Boolean.TRUE : null));
+            .setStream(streamed);
     }
 }
