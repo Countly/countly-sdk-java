@@ -1,0 +1,66 @@
+apply plugin: 'java-library'
+
+// The maven publish plugin is put on the classpath by the root build.gradle, so that every module
+// shares one copy of it.
+
+java {
+  sourceCompatibility = JavaVersion.VERSION_1_8
+  targetCompatibility = JavaVersion.VERSION_1_8
+}
+
+// javac 8 has no --release flag; on a newer JDK it also stops the use of Java 9+ APIs, which the target alone allows.
+if (JavaVersion.current().isJava9Compatible()) {
+  tasks.withType(JavaCompile).configureEach {
+    options.release = 8
+  }
+}
+
+// Gradle itself needs Java 17, so CI passes -PtestJavaVersion=8 to run the tests on the adapter's Java 8 floor.
+if (findProperty('testJavaVersion')) {
+  tasks.named('test') {
+    javaLauncher = javaToolchains.launcherFor {
+      languageVersion = JavaLanguageVersion.of(findProperty('testJavaVersion').toString())
+    }
+  }
+}
+
+def anthropicVersion = '3.25.0'
+
+dependencies {
+  api project(':sdk-java')
+
+  // The app brings its own Anthropic library: the adapter never changes the version the app resolves.
+  compileOnly "com.anthropic:anthropic-java:${anthropicVersion}"
+
+  testImplementation "com.anthropic:anthropic-java:${anthropicVersion}"
+  testImplementation 'com.squareup.okhttp3:mockwebserver:4.12.0'
+  testImplementation 'junit:junit:4.13.2'
+}
+
+// The version of this artifact, readable at run time to label the events it records.
+processResources {
+  inputs.property('version', VERSION_NAME)
+  filesMatching('**/version.properties') {
+    expand(version: VERSION_NAME)
+  }
+}
+
+apply plugin: 'jacoco'
+
+jacoco {
+  toolVersion = JACOCO_VERSION
+}
+
+jacocoTestReport {
+  dependsOn test
+
+  reports {
+    html.required = true
+    xml.required = true
+    csv.required = false
+  }
+}
+
+if (gradle.startParameter.taskNames.any { it.toLowerCase().contains("publish") }) {
+  apply plugin: "com.vanniktech.maven.publish"
+}

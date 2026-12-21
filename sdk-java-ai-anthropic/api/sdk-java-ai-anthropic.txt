@@ -1,0 +1,9 @@
+// Signature format: 4.0
+package ly.count.sdk.java.ai.anthropic {
+
+  public final class CountlyAnthropic {
+    method public static com.anthropic.client.AnthropicClient! observe(com.anthropic.client.AnthropicClient!);
+  }
+
+}
+

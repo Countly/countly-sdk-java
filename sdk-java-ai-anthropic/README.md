@@ -1,0 +1,18 @@
+# Countly Java SDK: Anthropic adapter
+
+Records the message calls of the [Anthropic Java library](https://github.com/anthropics/anthropic-sdk-java) as Countly AI events, for AI Analytics.
+
+```groovy
+implementation 'ly.count.sdk:java-ai-anthropic:<version>'
+implementation 'com.anthropic:anthropic-java:<your version, 3.25.0 or newer>'
+```
+
+```java
+Config config = new Config(serverUrl, appKey, storageFolder).enableFeatures(Config.Feature.Events);
+config.ai.setObservabilityLevel(1);
+Countly.instance().init(config);
+
+AnthropicClient client = CountlyAnthropic.observe(AnthropicOkHttpClient.fromEnv());
+```
+
+Message calls made through the returned client are recorded, streamed or not, and through `withRawResponse()` too. The async client, the beta services and structured outputs are not recorded. In backend mode, set `config.ai.setDeviceIdProvider(...)` so each call goes under the user it serves.
