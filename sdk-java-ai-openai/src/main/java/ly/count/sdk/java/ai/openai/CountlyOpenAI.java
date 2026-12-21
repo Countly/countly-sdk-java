@@ -17,7 +17,7 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Properties;
 import java.util.Set;
-import ly.count.sdk.java.internal.AiStatus;
+import ly.count.sdk.java.internal.ai.AiStatus;
 
 /**
  * Records the model calls of an OpenAI client as Countly AI events: chat completions and responses, with and without

@@ -5,12 +5,12 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import ly.count.sdk.java.internal.AiInteraction;
-import ly.count.sdk.java.internal.AiStatus;
-import ly.count.sdk.java.internal.AiToolCall;
-import ly.count.sdk.java.internal.AiToolStatus;
-import ly.count.sdk.java.internal.AiToolType;
-import ly.count.sdk.java.internal.AiUsage;
+import ly.count.sdk.java.internal.ai.AiInteraction;
+import ly.count.sdk.java.internal.ai.AiStatus;
+import ly.count.sdk.java.internal.ai.AiToolCall;
+import ly.count.sdk.java.internal.ai.AiToolStatus;
+import ly.count.sdk.java.internal.ai.AiToolType;
+import ly.count.sdk.java.internal.ai.AiUsage;
 
 /**
  * One response of the Responses API, with or without a stream: read from the final response.

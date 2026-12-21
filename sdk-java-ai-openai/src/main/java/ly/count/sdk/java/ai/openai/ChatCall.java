@@ -5,11 +5,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
-import ly.count.sdk.java.internal.AiAdapterCalls;
-import ly.count.sdk.java.internal.AiInteraction;
-import ly.count.sdk.java.internal.AiStatus;
-import ly.count.sdk.java.internal.AiToolCall;
-import ly.count.sdk.java.internal.AiUsage;
+import ly.count.sdk.java.internal.ai.AiAdapterCalls;
+import ly.count.sdk.java.internal.ai.AiInteraction;
+import ly.count.sdk.java.internal.ai.AiStatus;
+import ly.count.sdk.java.internal.ai.AiToolCall;
+import ly.count.sdk.java.internal.ai.AiUsage;
 
 /**
  * One chat completion, with or without a stream.

@@ -7,7 +7,7 @@ import java.util.Spliterator;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
-import ly.count.sdk.java.internal.AiStatus;
+import ly.count.sdk.java.internal.ai.AiStatus;
 
 /**
  * The observed forms of a stream and of a raw answer: they behave like the library's and record the call when it

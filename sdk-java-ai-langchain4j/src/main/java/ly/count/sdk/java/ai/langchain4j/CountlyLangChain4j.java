@@ -36,14 +36,14 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import ly.count.sdk.java.internal.AiAdapterCalls;
-import ly.count.sdk.java.internal.AiInteraction;
-import ly.count.sdk.java.internal.AiRequestConfig;
-import ly.count.sdk.java.internal.AiStatus;
-import ly.count.sdk.java.internal.AiToolCall;
-import ly.count.sdk.java.internal.AiToolRun;
-import ly.count.sdk.java.internal.AiToolStatus;
-import ly.count.sdk.java.internal.AiUsage;
+import ly.count.sdk.java.internal.ai.AiAdapterCalls;
+import ly.count.sdk.java.internal.ai.AiInteraction;
+import ly.count.sdk.java.internal.ai.AiRequestConfig;
+import ly.count.sdk.java.internal.ai.AiStatus;
+import ly.count.sdk.java.internal.ai.AiToolCall;
+import ly.count.sdk.java.internal.ai.AiToolRun;
+import ly.count.sdk.java.internal.ai.AiToolStatus;
+import ly.count.sdk.java.internal.ai.AiUsage;
 
 /**
  * Records LangChain4j model calls, AI service runs and tool calls as Countly AI events.

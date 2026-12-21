@@ -3,10 +3,10 @@ package ly.count.sdk.java.ai.openai;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicBoolean;
-import ly.count.sdk.java.internal.AiAdapterCalls;
-import ly.count.sdk.java.internal.AiInteraction;
-import ly.count.sdk.java.internal.AiRequestConfig;
-import ly.count.sdk.java.internal.AiStatus;
+import ly.count.sdk.java.internal.ai.AiAdapterCalls;
+import ly.count.sdk.java.internal.ai.AiInteraction;
+import ly.count.sdk.java.internal.ai.AiRequestConfig;
+import ly.count.sdk.java.internal.ai.AiStatus;
 
 /**
  * One call of the library: it times the call, collects the answer or the stream, and records it once. A failure while

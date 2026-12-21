@@ -5,7 +5,7 @@ import com.openai.core.ObjectMappers;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
-import ly.count.sdk.java.internal.AiAdapterCalls;
+import ly.count.sdk.java.internal.ai.AiAdapterCalls;
 
 /**
  * Reads the library's requests and answers as the JSON the API exchanges, so the adapter follows the API's field

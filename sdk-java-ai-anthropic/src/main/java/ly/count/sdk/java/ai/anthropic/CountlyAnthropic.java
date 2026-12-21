@@ -13,7 +13,7 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Properties;
 import java.util.Set;
-import ly.count.sdk.java.internal.AiStatus;
+import ly.count.sdk.java.internal.ai.AiStatus;
 
 /**
  * Records the message calls of an Anthropic client as Countly AI events, with and without streams, through
