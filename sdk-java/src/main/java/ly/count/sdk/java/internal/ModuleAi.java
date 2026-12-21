@@ -43,16 +43,17 @@ public class ModuleAi extends ModuleBase {
 
     private final AtomicBoolean warnedProcessId = new AtomicBoolean(false);
     Ai aiInterface = null;
-    private int level = 0;
-    private int previewLength = ConfigAi.DEFAULT_PREVIEW_LENGTH;
-    private int paramLength = ConfigAi.DEFAULT_PARAM_VALUE_LENGTH;
-    private String environment = "production";
-    private String source = "api";
-    private List<String> tags = Collections.emptyList();
-    private Map<String, AiModelPrice> prices = Collections.emptyMap();
-    private Supplier<String> runIdProvider = null;
-    private Consumer<AiPromptInfo> promptCallback = null;
-    private Supplier<String> deviceIdProvider = null;
+    // set once at init and read by whichever app thread records, so they are volatile for that thread to see them
+    private volatile int level = 0;
+    private volatile int previewLength = ConfigAi.DEFAULT_PREVIEW_LENGTH;
+    private volatile int paramLength = ConfigAi.DEFAULT_PARAM_VALUE_LENGTH;
+    private volatile String environment = "production";
+    private volatile String source = "api";
+    private volatile List<String> tags = Collections.emptyList();
+    private volatile Map<String, AiModelPrice> prices = Collections.emptyMap();
+    private volatile Supplier<String> runIdProvider = null;
+    private volatile Consumer<AiPromptInfo> promptCallback = null;
+    private volatile Supplier<String> deviceIdProvider = null;
 
     /**
      * Reads the AI options of the configuration once, so a later change of the configuration object does not reach
@@ -65,18 +66,16 @@ public class ModuleAi extends ModuleBase {
         super.init(config);
         ConfigAi options = config.ai;
         if (options != null) {
-            synchronized (options) {
-                level = options.observabilityLevel;
-                previewLength = options.textPreviewLength;
-                paramLength = options.paramValueLength;
-                environment = options.environment;
-                source = options.source;
-                tags = options.tags;
-                prices = Collections.unmodifiableMap(new LinkedHashMap<>(options.modelPrices));
-                runIdProvider = options.runIdProvider;
-                promptCallback = options.promptCallback;
-                deviceIdProvider = options.deviceIdProvider;
-            }
+            level = options.observabilityLevel;
+            previewLength = options.textPreviewLength;
+            paramLength = options.paramValueLength;
+            environment = options.environment;
+            source = options.source;
+            tags = options.tags;
+            prices = Collections.unmodifiableMap(new LinkedHashMap<>(options.modelPrices));
+            runIdProvider = options.runIdProvider;
+            promptCallback = options.promptCallback;
+            deviceIdProvider = options.deviceIdProvider;
             for (String warning : options.takeWarnings()) {
                 L.w(warning);
             }
