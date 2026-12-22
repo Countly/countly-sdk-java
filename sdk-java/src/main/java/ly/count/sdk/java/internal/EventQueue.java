@@ -71,8 +71,7 @@ public class EventQueue {
             L.d("[EventQueue] Restoring events from disk");
             eventQueueMemoryCache.clear();
 
-            final String[] array = getEvents();
-            for (String s : array) {
+            for (String s : getEvents()) {
 
                 final EventImpl event = EventImpl.fromJSON(s, (ev) -> {
                 }, L);
@@ -94,12 +93,43 @@ public class EventQueue {
     }
 
     /**
-     * Returns an unsorted array of the current stored event JSON strings.
+     * Returns an unsorted list of the current stored event JSON strings.
      */
-    private synchronized @Nonnull String[] getEvents() {
+    private synchronized @Nonnull List<String> getEvents() {
         L.d("[EventQueue] Getting events from disk");
-        final String joinedEventsStr = SDKCore.instance.sdkStorage.readEventQueue();
-        return joinedEventsStr.isEmpty() ? new String[0] : joinedEventsStr.split(DELIMITER);
+        return splitEvents(SDKCore.instance.sdkStorage.readEventQueue());
+    }
+
+    /**
+     * Splits stored events at the delimiters between them. A delimiter inside a JSON string is a part of that text.
+     *
+     * @param joinedEvents the stored events, as {@link #joinEvents} writes them
+     * @return the JSON of each event, empty when none is stored
+     */
+    static @Nonnull List<String> splitEvents(@Nonnull final String joinedEvents) {
+        final List<String> events = new ArrayList<>();
+        boolean insideString = false;
+        int start = 0;
+        int i = 0;
+        while (i < joinedEvents.length()) {
+            char c = joinedEvents.charAt(i);
+            if (c == '"') {
+                insideString = !insideString;
+            } else if (insideString && c == '\\') {
+                // the character after a backslash never ends the string
+                i++;
+            } else if (!insideString && joinedEvents.startsWith(DELIMITER, i)) {
+                events.add(joinedEvents.substring(start, i));
+                i += DELIMITER.length();
+                start = i;
+                continue;
+            }
+            i++;
+        }
+        if (start < joinedEvents.length()) {
+            events.add(joinedEvents.substring(start));
+        }
+        return events;
     }
 
     /**
