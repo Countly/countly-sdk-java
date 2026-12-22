@@ -7,6 +7,7 @@
   * the observability level, 0 by default, so no prompt, answer or tool argument leaves the app
   * the text preview and tool argument lengths, and the environment, source and tags of every AI event
   * model prices, a run ID provider, a prompt callback and, for backend mode, a device ID provider
+* Texts of an AI event, such as an error, a comment or a tool name, are cut to 256 characters when the server sets no value size limit.
 
 * Mitigated an issue where events sent by content were recorded without their duration, which left the average visible time of in-app messages and the average completion time of surveys empty.
 * Mitigated an issue where, when the default charset of the JVM was not UTF-8 (as on Windows before Java 18), text outside that charset in events that were waiting to be sent was stored as question marks.

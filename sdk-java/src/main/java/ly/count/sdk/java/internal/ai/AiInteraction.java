@@ -119,7 +119,7 @@ public class AiInteraction {
     }
 
     /**
-     * Sets the error of a failed call.
+     * Sets the error of a failed call. It is cut to the value size limit of the server, or to 256 characters.
      *
      * @param error the error message, {@code null} for none
      * @return this object, for chaining

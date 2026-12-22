@@ -87,7 +87,7 @@ public class AiFeedback {
     }
 
     /**
-     * Sets the comment the user wrote.
+     * Sets the comment the user wrote. It is cut to the value size limit of the server, or to 256 characters.
      *
      * @param comment the comment, {@code null} for none
      * @return this object, for chaining

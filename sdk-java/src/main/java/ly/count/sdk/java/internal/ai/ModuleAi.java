@@ -44,6 +44,8 @@ public class ModuleAi extends ModuleBase {
     private static final String TAG = "[ModuleAi] ";
     private static final String AREA_EVENTS = "events";
     private static final int MAX_ARGUMENTS = 100;
+    // the text limit while the SDK behavior settings name none: an error of a provider can hold a whole page
+    private static final int DEFAULT_VALUE_SIZE = 256;
     // the last millisecond of the year 9999, a later time names no date
     private static final long LAST_DATE_MS = 253_402_300_799_999L;
     private static final Set<String> HOST_TYPES = new HashSet<>(Arrays.asList("vendor_direct", "azure_openai", "gateway", "local_infra", AiValues.UNKNOWN));
@@ -902,7 +904,7 @@ public class ModuleAi extends ModuleBase {
     }
 
     /**
-     * Cuts a text to the value size limit of the SDK behavior settings.
+     * Cuts a text to the value size limit of the SDK behavior settings, or to 256 characters when they name none.
      *
      * @param value the text
      * @param method the public method or the adapter, for the log
@@ -910,11 +912,11 @@ public class ModuleAi extends ModuleBase {
      */
     @Nonnull
     private String cut(@Nonnull String value, @Nonnull String method) {
-        int limit = sdkConfig.getConfigurationProvider().getMaxValueSize();
+        int given = sdkConfig.getConfigurationProvider().getMaxValueSize();
+        int limit = given != Integer.MAX_VALUE ? given : DEFAULT_VALUE_SIZE;
         String cut = AiValues.truncate(value, limit);
         if (cut.length() < value.length()) {
-            L.w(TAG + method + ", a value of [" + value.length() + "] characters is longer than the value size limit of [" + limit
-                + "] of the SDK behavior settings, it is truncated to [" + cut + "]");
+            L.w(TAG + method + ", a value of [" + value.length() + "] characters is longer than the value size limit of [" + limit + "], it is truncated to [" + cut + "]");
             L.recordLogCode("w202");
         }
         return cut;

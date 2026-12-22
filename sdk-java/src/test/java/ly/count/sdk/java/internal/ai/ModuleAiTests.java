@@ -457,6 +457,39 @@ public class ModuleAiTests {
     }
 
     /**
+     * While the server names no value size limit, the texts of an AI event are cut to 256 characters, as in the other
+     * Countly SDKs: the error of a provider can hold a whole page. A limit of the server replaces that, a higher one too.
+     */
+    @Test
+    public void withoutALimitOfTheServer_theTextsOfAnAiEventAreCutTo256Characters() {
+        String text = String.join("", Collections.nCopies(1000, "x"));
+        for (int limit : new int[] { 0, 300 }) {
+            Countly.instance().halt();
+            AiTestAccess.cleanState();
+            Config config = config();
+            config.ai.setObservabilityLevel(2);
+            if (limit > 0) {
+                config.setSdkBehaviorSettings(AiTestAccess.limits(limit, 100, 100));
+            }
+            init(config);
+
+            ai().recordInteraction(sampleInteraction().setError(text).setAgentName(text).setTextOutput("The answer.")
+                .setTools(Collections.singletonList(new AiToolCall(text).setError(text).setArguments(map("query", text)))));
+            ai().recordFeedback(new AiFeedback("run-1", AiRating.THUMBS_DOWN).setComment(text));
+
+            String cut = text.substring(0, limit > 0 ? limit : 256);
+            List<AiTestAccess.Event> events = aiEvents();
+            Assert.assertEquals(cut, byKey(events, INTERACTION).get(0).get("error"));
+            Assert.assertEquals(cut, byKey(events, INTERACTION).get(0).get("agent_name"));
+            Assert.assertEquals(cut, byKey(events, INTERACTION).get(0).get("tools_requested"));
+            Assert.assertEquals(cut, byKey(events, TOOL_USED).get(0).get("tool_name"));
+            Assert.assertEquals(cut, byKey(events, TOOL_USED).get(0).get("error"));
+            Assert.assertEquals(text, byKey(events, PARAM).get(0).get("param_value"));
+            Assert.assertEquals(cut, byKey(events, FEEDBACK).get(0).get("comment"));
+        }
+    }
+
+    /**
      * The IDs that join the events of a run are never cut by the value size limit: the server joins ratings and tool
      * calls to their model call by them.
      */
