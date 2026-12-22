@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import java.util.zip.GZIPOutputStream;
+import javax.annotation.Nonnull;
 
 /**
  * Utility class
@@ -147,13 +148,38 @@ public class Utils {
      */
     protected static String urlencode(final String str, Log L, final String encoding) {
         try {
-            return URLEncoder.encode(str, encoding);
+            return URLEncoder.encode(wholeCharacters(str), encoding);
         } catch (UnsupportedEncodingException e) {
             if (L != null) {
                 L.e("[Utils] urlencode, No " + encoding + " encoding?" + e);
             }
             return "";
         }
+    }
+
+    /**
+     * Text that UTF-8 can hold. An emoji, like many other characters, is two chars in Java; one of them without the
+     * other, as a cut in the middle leaves it, becomes U+FFFD.
+     *
+     * @param text the text
+     * @return the text, the same instance when it has no half of a character
+     */
+    @Nonnull
+    static String wholeCharacters(@Nonnull final String text) {
+        StringBuilder fixed = null;
+        int i = 0;
+        while (i < text.length()) {
+            // a char that is one half by itself comes back as it is, a whole character as one number above the halves
+            int character = text.codePointAt(i);
+            if (character >= Character.MIN_SURROGATE && character <= Character.MAX_SURROGATE) {
+                if (fixed == null) {
+                    fixed = new StringBuilder(text);
+                }
+                fixed.setCharAt(i, '\uFFFD');
+            }
+            i += Character.charCount(character);
+        }
+        return fixed == null ? text : fixed.toString();
     }
 
     /**

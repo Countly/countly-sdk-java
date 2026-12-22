@@ -615,6 +615,39 @@ public class ModuleAiTests {
     }
 
     /**
+     * Half of an emoji in any text of an event is sent as U+FFFD, and everything recorded is sent, in client and in
+     * backend mode.
+     */
+    @Test
+    public void halfACharacter_isReplaced_andEverythingRecordedIsSent() {
+        for (boolean backend : new boolean[] { false, true }) {
+            Countly.instance().halt();
+            Config config = backend ? backendConfig() : config();
+            config.ai.setObservabilityLevel(2);
+            init(config);
+            String device = backend ? "user-1" : null;
+
+            ai().recordFeedback(new AiFeedback("run-1", AiRating.THUMBS_UP).setComment("half \uD83D").setDeviceId(device));
+            ai().recordInteraction(new AiInteraction().setModel("gpt-4o").setTextOutput("both halves \uD83D\uDE00").setDeviceId(device)
+                .setProviderMetadata(Collections.singletonMap("note", "\uD83D"))
+                .setTools(Collections.singletonList(new AiToolCall("say").setArguments(map("text", "\uDE00 half")))));
+            ai().recordFeedback(new AiFeedback("run-2", AiRating.THUMBS_UP).setComment("after").setDeviceId(device));
+            if (!backend) {
+                Assert.assertEquals(Arrays.asList(FEEDBACK, INTERACTION, TOOL_USED, PARAM, FEEDBACK), keys(aiEvents()));
+            }
+
+            JSONArray events = new JSONArray(backend ? AiTestAccess.sendBackendEventsAndReadRequest().get("events") : sentEvents());
+            Assert.assertEquals(5, events.length());
+            Assert.assertEquals("half \uFFFD", events.getJSONObject(0).getJSONObject("segmentation").getString("comment"));
+            JSONObject interaction = events.getJSONObject(1).getJSONObject("segmentation");
+            Assert.assertEquals("both halves \uD83D\uDE00", interaction.getString("text_output_preview"));
+            Assert.assertEquals("\uFFFD", interaction.getJSONObject("provider_metadata").getString("note"));
+            Assert.assertEquals("\uFFFD half", events.getJSONObject(3).getJSONObject("segmentation").getString("param_value"));
+            Assert.assertEquals("after", events.getJSONObject(4).getJSONObject("segmentation").getString("comment"));
+        }
+    }
+
+    /**
      * No prompt, answer or argument text loses its call: what is nested too deep or has too many digits is plain text.
      */
     @Test(timeout = 60_000)
