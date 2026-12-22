@@ -7,6 +7,8 @@ public class TimeUtils {
     protected static final Double NS_IN_SECOND = 1_000_000_000.0d;
     protected static final Double NS_IN_MS = 1_000_000.0d;
     protected static final long MS_IN_SECOND = 1000;
+    // the last millisecond of the year 9999, a later time names no date
+    static final long LAST_DATE_MS = 253_402_300_799_999L;
     private static final UniqueTimeGenerator uniqueTimer = new UniqueTimeGenerator();
 
     public static class Instant {

@@ -43,6 +43,8 @@ public class ModuleAi extends ModuleBase {
     private static final String TAG = "[ModuleAi] ";
     private static final String AREA_EVENTS = "events";
     private static final int MAX_ARGUMENTS = 100;
+    // the last millisecond of the year 9999, a later time names no date
+    private static final long LAST_DATE_MS = 253_402_300_799_999L;
     private static final Set<String> HOST_TYPES = new HashSet<>(Arrays.asList("vendor_direct", "azure_openai", "gateway", "local_infra", AiValues.UNKNOWN));
     private static final Set<String> BINARY_RATINGS = new HashSet<>(Arrays.asList(AiRating.THUMBS_UP.wireValue, AiRating.THUMBS_DOWN.wireValue));
     static final String PROCESS_DEVICE_ID = UUID.randomUUID().toString();
@@ -542,7 +544,7 @@ public class ModuleAi extends ModuleBase {
     }
 
     /**
-     * The time of a call's events.
+     * The time of a call's events: the end time the call gave when it names a date, else the current time.
      *
      * @param endedAt the end time the call gave
      * @param method the public method or the adapter, for the log
@@ -552,7 +554,7 @@ public class ModuleAi extends ModuleBase {
         if (endedAt == null) {
             return TimeUtils.uniqueTimestampMs();
         }
-        if (endedAt <= 0) {
+        if (endedAt <= 0 || endedAt > LAST_DATE_MS) {
             warn(method, "ended_at is not a valid millisecond timestamp, the current time is used", "w750");
             return TimeUtils.uniqueTimestampMs();
         }
