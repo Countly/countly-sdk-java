@@ -258,7 +258,7 @@ public class TestUtils {
             Assert.fail("Failed to read event queue from file reason: " + e.getMessage());
         }
 
-        Arrays.stream(fileContent.split(EventQueue.DELIMITER)).forEach(s -> {
+        EventQueue.splitEvents(fileContent).forEach(s -> {
             final EventImpl event = EventImpl.fromJSON(s, (ev) -> {
             }, logger);
             if (event != null) {

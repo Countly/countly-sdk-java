@@ -15,6 +15,7 @@
 * Mitigated an issue where a time in backend mode that names no date, for example one in nanoseconds, was sent as it was. The current time is used instead.
 * Mitigated an issue where a number that is not finite, such as "NaN", in an event, a crash or a user property threw an exception into the app and kept the queued events from being sent.
 * Mitigated an issue where an event that was recorded on one thread while another thread moved the queued events into a request could be lost.
+* Mitigated an issue where an event with ":::" in one of its texts was lost when the app restarted before the event was sent.
 
 ## 26.12.0
 * !! Major breaking change !! New versions of `ly.count.sdk:java` and `ly.count.sdk:java-ui` are published at `https://maven.countly.com` instead of Maven Central. Add the repository once.
