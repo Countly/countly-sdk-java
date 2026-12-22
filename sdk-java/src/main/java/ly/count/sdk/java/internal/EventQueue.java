@@ -80,7 +80,7 @@ public class EventQueue {
                 }
             }
             // order the events from least to most recent
-            eventQueueMemoryCache.sort((e1, e2) -> (int) (e1.timestamp - e2.timestamp));
+            eventQueueMemoryCache.sort((e1, e2) -> Long.compare(e1.timestamp, e2.timestamp));
         }
     }
 

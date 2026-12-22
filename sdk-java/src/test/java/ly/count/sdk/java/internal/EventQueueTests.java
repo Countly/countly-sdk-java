@@ -259,6 +259,32 @@ public class EventQueueTests {
         Assert.assertEquals("after", sent.get(2).key);
     }
 
+    /**
+     * Stored events are restored in the order of their times, also when they are weeks apart, as the events of an AI
+     * call that is recorded with an earlier end time are.
+     */
+    @Test
+    public void restoreFromDisk_ordersEventsThatAreWeeksApart() throws IOException {
+        init(TestUtils.getConfigEvents(2));
+        long day = 86_400_000L;
+        List<String> stored = new ArrayList<>();
+        List<Long> expected = new ArrayList<>();
+        for (int i = 0; i < 60; i++) {
+            // 60 days, 17 days apart from one event to the next
+            stored.add("{\"key\":\"a\",\"timestamp\":" + (1_700_000_000_000L + i * 17 % 60 * day) + "}");
+            expected.add(1_700_000_000_000L + i * day);
+        }
+        writeToEventQueue(String.join(EventQueue.DELIMITER, stored), false);
+
+        eventQueue.restoreFromDisk();
+
+        List<Long> restored = new ArrayList<>();
+        for (EventImpl event : eventQueue.getEQ()) {
+            restored.add(event.timestamp);
+        }
+        Assert.assertEquals(expected, restored);
+    }
+
     static void writeToEventQueue(String fileContent, boolean delete) throws IOException {
         File file = new File(TestUtils.getTestSDirectory(), FILE_NAME_PREFIX + FILE_NAME_SEPARATOR + EVENT_QUEUE_FILE_NAME);
         file.createNewFile();
