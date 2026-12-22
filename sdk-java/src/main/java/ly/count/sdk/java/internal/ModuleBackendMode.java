@@ -441,13 +441,10 @@ public class ModuleBackendMode extends ModuleBase {
                 return;
             }
 
-            if (segmentation == null) {
-                segmentation = new HashMap<>();
-            }
+            Map<String, Object> viewSegmentation = segmentation == null ? new HashMap<>() : new HashMap<>(segmentation);
+            viewSegmentation.put("name", name);
 
-            segmentation.put("name", name);
-
-            recordEventInternal(deviceID, "[CLY]_view", 1, null, null, segmentation, timestamp);
+            recordEventInternal(deviceID, "[CLY]_view", 1, null, null, viewSegmentation, timestamp);
         }
 
         /**

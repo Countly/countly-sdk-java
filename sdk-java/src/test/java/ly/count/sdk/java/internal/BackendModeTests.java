@@ -118,6 +118,26 @@ public class BackendModeTests {
     }
 
     /**
+     * The segmentation of a view stays the app's own: it is not changed, so one that cannot be changed works too.
+     */
+    @Test
+    public void recordView_leavesTheSegmentationOfTheAppAsItIs() {
+        ModuleBackendMode.BackendMode backendMode = moduleBackendMode.new BackendMode();
+        Map<String, Object> given = new HashMap<>();
+        given.put("plan", "pro");
+
+        backendMode.recordView("u1", "home", given, 1_646_640_780_130L);
+        backendMode.recordView("u1", "home", Collections.unmodifiableMap(given), 1_646_640_780_130L);
+
+        Assert.assertEquals(Collections.singletonMap("plan", "pro"), given);
+        JSONArray events = moduleBackendMode.eventQueues.get("u1");
+        Assert.assertEquals(2, events.length());
+        for (Object event : events) {
+            Assert.assertEquals(TestUtils.map("plan", "pro", "name", "home"), ((JSONObject) event).getJSONObject("segmentation").toMap());
+        }
+    }
+
+    /**
      * A time in nanoseconds names no date. Such a record gets the current time, as one without a time does, and the
      * last millisecond of the year 9999 is still a date.
      */
