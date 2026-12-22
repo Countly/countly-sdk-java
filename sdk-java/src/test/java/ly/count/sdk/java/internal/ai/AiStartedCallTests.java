@@ -357,6 +357,24 @@ public class AiStartedCallTests {
     }
 
     /**
+     * An adapter says in the SDK's log what it can't observe, and says nothing while no SDK runs.
+     */
+    @Test
+    public void aWarningOfAnAdapter_goesToTheLog() {
+        List<String> warnings = new ArrayList<>();
+        AiAdapterCalls.warn("openai", "nobody hears this");
+        Countly.instance().init(config().setLogListener((message, level) -> {
+            if (level == Config.LoggingLevel.WARN && message.contains("openai")) {
+                warnings.add(message);
+            }
+        }));
+
+        AiAdapterCalls.warn("openai", "the client can't be observed");
+
+        Assert.assertEquals(Collections.singletonList("[ModuleAi] openai, the client can't be observed"), warnings);
+    }
+
+    /**
      * Starts a call of an adapter that gives no IDs.
      *
      * @return the started call, {@code null} while the SDK does not run

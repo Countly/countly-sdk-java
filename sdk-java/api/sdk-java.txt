@@ -1586,6 +1586,7 @@ package ly.count.sdk.java.internal.ai {
     method public static ly.count.sdk.java.internal.ai.AiPromptInfo? recordInteraction(String, String, ly.count.sdk.java.internal.ai.AiInteraction);
     method public static void recordToolCalls(String, String, ly.count.sdk.java.internal.ai.AiToolRun);
     method public static ly.count.sdk.java.internal.ai.AiStartedCall? start(String, String, String?, String?);
+    method public static void warn(String, String);
   }
 
   public class AiFeedback {
