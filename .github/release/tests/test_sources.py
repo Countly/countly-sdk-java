@@ -72,11 +72,13 @@ class SourcesTest(unittest.TestCase):
         self.assertEqual(clip_notes(notes, len(notes), "...\nmore"), notes)
 
     def test_clipped_notes_keep_whole_lines_and_end_with_the_tail(self):
-        """The cut falls after the last whole line that fits with the tail, filling the limit exactly here."""
+        """The cut falls after the last whole line that fits with the tail: two lines fill a limit of 30 exactly, so one
+        character less leaves one line."""
         notes = "* Added a.\n* Added b.\n\n* Fixed c.\n* Fixed d."
         clipped = clip_notes(notes, 30, "...\nmore")
         self.assertEqual(clipped, "* Added a.\n* Added b.\n...\nmore")
         self.assertEqual(len(clipped), 30)
+        self.assertEqual(clip_notes(notes, 29, "...\nmore"), "* Added a.\n...\nmore")
 
     def test_clipping_drops_the_blank_line_before_the_tail(self):
         """A blank line kept just before the cut does not end up between the notes and the tail."""
