@@ -777,6 +777,20 @@ public class ModuleAiTests {
     }
 
     /**
+     * A JSON null in place of the arguments of a tool means that there are none, not one argument that is null.
+     */
+    @Test
+    public void aJsonNullInPlaceOfTheArguments_isNoArgument() {
+        Config config = config();
+        config.ai.setObservabilityLevel(2);
+        init(config);
+
+        ai().recordInteraction(sampleInteraction().setTools(Collections.singletonList(new AiToolCall("search").setArguments(JSONObject.NULL))));
+
+        Assert.assertEquals(Arrays.asList(INTERACTION, TOOL_USED), keys(aiEvents()));
+    }
+
+    /**
      * The events of one call are stored with one write, however many there are. In backend mode they wait in memory, so
      * no file is written.
      */

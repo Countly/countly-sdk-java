@@ -384,14 +384,14 @@ public class ModuleAi extends ModuleBase {
     /**
      * The named arguments of a tool call: each entry of a map, or a single value named "input".
      *
-     * @param arguments the arguments
+     * @param arguments the arguments, {@code null} or a JSON null for none
      * @param method the public method or the adapter, for the log
      * @return the arguments by name, empty for none and when the app's map throws while it is read
      */
     @Nonnull
     private List<Map.Entry<String, Object>> arguments(@Nullable Object arguments, @Nonnull String method) {
         List<Map.Entry<String, Object>> items = new ArrayList<>();
-        if (arguments == null || "".equals(arguments)) {
+        if (JSONObject.NULL.equals(arguments) || "".equals(arguments)) {
             return items;
         }
         try {
