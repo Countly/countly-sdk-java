@@ -543,7 +543,7 @@ public class Countly implements Usage {
 
     /**
      * <code>Ai</code> interface to record model calls, tool calls and ratings of answers for AI Analytics. The events
-     * need the events consent. Options are on {@link Config#ai}.
+     * need the events consent, in backend mode the app checks the consent of its users. Options are on {@link Config#ai}.
      *
      * @return {@link ModuleAi.Ai} instance, never {@code null}: before init, one that ignores calls
      */

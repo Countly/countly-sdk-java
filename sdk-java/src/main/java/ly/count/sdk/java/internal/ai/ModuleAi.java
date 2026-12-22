@@ -27,9 +27,10 @@ import org.json.JSONObject;
 /**
  * AI observability: records model calls, tool calls and ratings as the four {@code [CLY]_llm_*} events, through the
  * event queue, or in backend mode through the queue of the device ID each call resolves. Every event of one call gets
- * the same time. The events need the events consent and respect the server's tracking switch; the custom event
- * settings, the event filters and the segmentation limits of the SDK do not apply to their fields, the AI caps do. The
- * number of argument events of a tool call is limited, because the model picks the arguments.
+ * the same time. The events need the events consent, except in backend mode, which leaves the consent of its users to
+ * the app, and respect the server's tracking switch; the custom event settings, the event filters and the segmentation
+ * limits of the SDK do not apply to their fields, the AI caps do. The number of argument events of a tool call is
+ * limited, because the model picks the arguments.
  */
 public class ModuleAi extends ModuleBase {
 
