@@ -705,6 +705,29 @@ public class ModuleAiTests {
     }
 
     /**
+     * Two counts can each be a number while their sum or their cost is none. The event is recorded with the counts,
+     * without that sum and without a price, in client and in backend mode.
+     */
+    @Test
+    public void aSumOrACostThatNoNumberCanHold_isLeftOut() {
+        for (boolean backend : new boolean[] { false, true }) {
+            Countly.instance().halt();
+            init(backend ? backendConfig() : config());
+
+            ai().recordInteraction(new AiInteraction().setModel("gpt-4o").setUsage(new AiUsage().setInput(1.7e308).setOutput(1.7e308)).setDeviceId(backend ? "user-1" : null));
+
+            JSONArray events = new JSONArray(backend ? AiTestAccess.sendBackendEventsAndReadRequest().get("events") : sentEvents());
+            Assert.assertEquals(1, events.length());
+            JSONObject row = events.getJSONObject(0).getJSONObject("segmentation");
+            Assert.assertEquals(1.7e308, row.getDouble("usage_input"), 0);
+            Assert.assertEquals(1.7e308, row.getDouble("usage_output"), 0);
+            Assert.assertFalse(row.has("usage_total"));
+            Assert.assertEquals("unpriced_model", row.get("cost_priced"));
+            Assert.assertEquals(Collections.emptyMap(), costs(row.toMap()));
+        }
+    }
+
+    /**
      * An end time that names no date, one in nanoseconds for example, is replaced by the current time with a warning,
      * in client and in backend mode.
      */

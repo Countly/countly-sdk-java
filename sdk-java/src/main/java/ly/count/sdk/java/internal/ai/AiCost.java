@@ -264,7 +264,8 @@ final class AiCost {
 
     /**
      * Prices a call from its split token counts: every token is billed in exactly one cost part. Without an input
-     * count there is no cost; without an output count only the input is priced.
+     * count there is no cost; without an output count only the input is priced. A cost that no number can hold counts
+     * as no price.
      *
      * @param model the model name, {@code null} when unknown
      * @param usage the split counts
@@ -302,6 +303,11 @@ final class AiCost {
             }
         }
         result.parts.put("cost_total", total);
+        for (Double part : result.parts.values()) {
+            if (part.isNaN() || part.isInfinite()) {
+                return new Result(UNPRICED_MODEL);
+            }
+        }
         double modality = 0;
         for (String name : new String[] { "input_audio", "input_image", "output_audio", "output_image" }) {
             modality += usage.part(name).doubleValue();
