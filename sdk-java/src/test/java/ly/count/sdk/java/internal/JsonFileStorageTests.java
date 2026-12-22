@@ -386,6 +386,22 @@ public class JsonFileStorageTests {
     }
 
     /**
+     * A value with half of an emoji is saved with U+FFFD in its place, and the values next to it are saved too.
+     */
+    @Test
+    public void save_replacesHalfACharacter() {
+        Log log = Mockito.mock(Log.class);
+        storage = new JsonFileStorage(jsonFile(), log);
+        storage.add("half", "a\uD83D");
+        storage.addAndSave("whole", "\uD83D\uDE00");
+
+        JSONObject saved = TestUtils.readJsonFile(jsonFile());
+        Assert.assertEquals("a\uFFFD", saved.optString("half"));
+        Assert.assertEquals("\uD83D\uDE00", saved.optString("whole"));
+        Mockito.verify(log, Mockito.never()).recordLogCode("e501");
+    }
+
+    /**
      * The temporary file of a save stopped before its move is deleted when the storage opens.
      * <p>
      * Verifies that the storage reads the json file, which holds the previous save, and that the

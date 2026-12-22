@@ -346,7 +346,7 @@ public class SDKStorage implements StorageProvider {
 
         try (BufferedWriter writer = Files.newBufferedWriter(file.toPath(), StandardCharsets.UTF_8)) {
             // Write the eventQueue to the file
-            writer.write(eventQueue);
+            writer.write(Utils.wholeCharacters(eventQueue));
             L.d("[SDKStorage] Wrote EQ to json file");
         } catch (IOException e) {
             // Handle the error if writing fails

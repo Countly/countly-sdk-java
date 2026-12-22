@@ -73,7 +73,7 @@ public class JsonFileStorage {
         File temporary = temporaryFileOf(file);
         try {
             try (BufferedWriter writer = Files.newBufferedWriter(temporary.toPath())) {
-                writer.write(content);
+                writer.write(Utils.wholeCharacters(content));
             }
             replaceFile(temporary, file);
         } catch (IOException e) {

@@ -260,6 +260,20 @@ public class CrashFlowTests {
     }
 
     /**
+     * Half of an emoji in the message of an error is stored as U+FFFD.
+     */
+    @Test
+    public void store_replacesHalfACharacter() {
+        CrashImpl crash = new CrashImpl(mock(Log.class));
+        crash.addThrowable(new IllegalStateException("half \uD83D, whole \uD83D\uDE00"));
+
+        CrashImpl restored = new CrashImpl(mock(Log.class));
+        restored.restore(crash.store(mock(Log.class)), mock(Log.class));
+
+        Assert.assertTrue(restored.getData().getString("_error").startsWith("java.lang.IllegalStateException: half \uFFFD, whole \uD83D\uDE00"));
+    }
+
+    /**
      * The crash accessors and the storable round trip, which is how a crash survives the process
      * death that produced it.
      */

@@ -81,6 +81,17 @@ public class ParamsTests {
         Assert.assertEquals(combined, params.toString());
     }
 
+    /**
+     * Half of an emoji in a value is sent as U+FFFD, and a whole emoji as it is.
+     */
+    @Test
+    public void add_halfACharacter() {
+        Params params = new Params();
+        params.add("whole", "\uD83D\uDE00", "half", "a\uD83Db");
+
+        Assert.assertEquals("whole=%F0%9F%98%80&half=a%EF%BF%BDb", params.toString());
+    }
+
     @Test
     public void add_objects() {
         String[] keys = new String[] { "key", "other_key" };

@@ -300,7 +300,7 @@ public class CrashImpl implements Crash, Storable {
     @Override
     public byte[] store(Log L) {
         try {
-            return data.toString().getBytes(Utils.UTF8);
+            return Utils.wholeCharacters(data.toString()).getBytes(Utils.UTF8);
         } catch (UnsupportedEncodingException e) {
             if (L != null) {
                 L.e("[CrashImpl UTF is not supported" + e);
