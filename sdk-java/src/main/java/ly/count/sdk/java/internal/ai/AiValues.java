@@ -720,7 +720,10 @@ final class AiValues {
                     fields.put("usage_output_text", outputText);
                 }
             }
-            fields.put("usage_total", plus(input == null ? Integer.valueOf(0) : input, output == null ? Integer.valueOf(0) : output));
+            Number total = plain(plus(input == null ? Integer.valueOf(0) : input, output == null ? Integer.valueOf(0) : output));
+            if (total != null) {
+                fields.put("usage_total", total);
+            }
             return fields;
         }
 
