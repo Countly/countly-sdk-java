@@ -142,9 +142,9 @@ public class ConfigAi {
     }
 
     /**
-     * Add or change the price of a model in US dollars per 1,000,000 tokens. For a model in the SDK's price table the
-     * rates given replace the table's; for another model a rate not given is 0. The price also applies to the model
-     * names that start with this one, such as dated versions.
+     * Add or change the price of a model in US dollars per 1,000,000 tokens. The name also covers every longer name,
+     * such as a dated version of the model. For a model in the SDK's price table the rates given replace the table's;
+     * for another model a rate not given is 0.
      *
      * @param model the model, not empty
      * @param price the price, with at least one rate of at least 0
