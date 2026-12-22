@@ -69,12 +69,17 @@ public class ModuleBackendMode extends ModuleBase {
 
         segmentation = removeInvalidDataFromSegments(segmentation);
 
-        JSONObject jsonObject = buildEventJSONObject(key, count, sum, dur, segmentation, timestamp);
+        queueEvent(deviceID, buildEventJSONObject(key, count, sum, dur, segmentation, timestamp));
+    }
 
-        if (!eventQueues.containsKey(deviceID)) {
-            eventQueues.put(deviceID, new JSONArray());
-        }
-        eventQueues.get(deviceID).put(jsonObject);
+    /**
+     * Adds an event to the queue of its device ID, and moves every queue into requests when they hold enough events.
+     *
+     * @param deviceID the device ID
+     * @param event the event
+     */
+    private synchronized void queueEvent(String deviceID, JSONObject event) {
+        eventQueues.computeIfAbsent(deviceID, id -> new JSONArray()).put(event);
         ++eventQSize;
 
         if (eventQSize >= internalConfig.getConfigurationProvider().getEventQueueSizeThreshold()) {
@@ -91,15 +96,9 @@ public class ModuleBackendMode extends ModuleBase {
      * @param segmentation the segmentation
      * @param timestamp the time of the event in milliseconds
      */
-    public synchronized void recordAiEvent(String deviceID, String key, Map<String, Object> segmentation, long timestamp) {
+    public void recordAiEvent(String deviceID, String key, Map<String, Object> segmentation, long timestamp) {
         L.d("[BackendMode] recordAiEvent: deviceID = " + deviceID + ", key = " + key);
-        JSONObject event = buildEventJSONObject(key, 1, null, null, segmentation, timestamp);
-        eventQueues.computeIfAbsent(deviceID, id -> new JSONArray()).put(event);
-        ++eventQSize;
-
-        if (eventQSize >= internalConfig.getConfigurationProvider().getEventQueueSizeThreshold()) {
-            addEventsToRequestQ();
-        }
+        queueEvent(deviceID, buildEventJSONObject(key, 1, null, null, segmentation, timestamp));
     }
 
     private void sessionBeginInternal(String deviceID, Map<String, String> metrics, Map<String, String> location, Long timestamp) {
@@ -147,7 +146,6 @@ public class ModuleBackendMode extends ModuleBase {
 
         //Add events against device ID to request Q
         addEventsAgainstDeviceIdToRequestQ(deviceID);
-        eventQueues.remove(deviceID);
 
         Request request = new Request();
         request.params.add("device_id", deviceID);
@@ -336,8 +334,14 @@ public class ModuleBackendMode extends ModuleBase {
         request.params.add("tz", Device.dev.getTimezoneOffset());
     }
 
+    /**
+     * Moves the queued events of a device ID into a request. They leave the queue in the same step, so an event that
+     * another thread records meanwhile stays queued.
+     *
+     * @param deviceID the device ID
+     */
     private synchronized void addEventsAgainstDeviceIdToRequestQ(String deviceID) {
-        JSONArray events = eventQueues.get(deviceID);
+        JSONArray events = eventQueues.remove(deviceID);
         if (events == null || events.isEmpty()) {
             return;
         }
