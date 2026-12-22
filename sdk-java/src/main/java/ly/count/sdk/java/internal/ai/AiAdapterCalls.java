@@ -117,6 +117,19 @@ public final class AiAdapterCalls {
     }
 
     /**
+     * Logs what an adapter can't observe, while the SDK runs.
+     *
+     * @param adapter the adapter
+     * @param reason what is not recorded and why
+     */
+    public static void warn(@Nonnull String adapter, @Nonnull String reason) {
+        Log log = SDKCore.logger();
+        if (log != null) {
+            log.w("[ModuleAi] " + adapter + ", " + reason);
+        }
+    }
+
+    /**
      * The AI module of the running SDK.
      *
      * @return the module, {@code null} while the SDK does not run
