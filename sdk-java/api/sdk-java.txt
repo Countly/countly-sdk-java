@@ -805,6 +805,7 @@ package ly.count.sdk.java.internal {
   public abstract class ModuleBase {
     ctor public ModuleBase();
     method protected void deviceIdChanged(String!, boolean);
+    method protected void finishOpen();
     method public void init(ly.count.sdk.java.internal.InternalConfig!);
     method protected void initFinished(ly.count.sdk.java.internal.InternalConfig!);
     method public boolean isActive();
@@ -1584,6 +1585,7 @@ package ly.count.sdk.java.internal.ai {
     method public static String? providerFromModel(String?);
     method public static ly.count.sdk.java.internal.ai.AiPromptInfo? recordInteraction(String, String, ly.count.sdk.java.internal.ai.AiInteraction);
     method public static void recordToolCalls(String, String, ly.count.sdk.java.internal.ai.AiToolRun);
+    method public static ly.count.sdk.java.internal.ai.AiStartedCall? start(String, String, String?, String?);
   }
 
   public class AiFeedback {
@@ -1647,6 +1649,10 @@ package ly.count.sdk.java.internal.ai {
     method public ly.count.sdk.java.internal.ai.AiModelPrice! setReasoningPerMillion(double);
   }
 
+  public interface AiOpenCalls {
+    method public void finishOpen(boolean);
+  }
+
   public final class AiPromptInfo {
     method public boolean equals(Object?);
     method public String! getEventId();
@@ -1673,6 +1679,15 @@ package ly.count.sdk.java.internal.ai {
     method public ly.count.sdk.java.internal.ai.AiRequestConfig! setStream(Boolean!);
     method public ly.count.sdk.java.internal.ai.AiRequestConfig! setTemperature(Number!);
     method public ly.count.sdk.java.internal.ai.AiRequestConfig! setTopP(Number!);
+  }
+
+  public final class AiStartedCall {
+    method public String? deviceId();
+    method public void forget(ly.count.sdk.java.internal.ai.AiOpenCalls);
+    method public void keep(ly.count.sdk.java.internal.ai.AiOpenCalls, Object?);
+    method public ly.count.sdk.java.internal.ai.AiPromptInfo? recordInteraction(ly.count.sdk.java.internal.ai.AiInteraction);
+    method public void recordToolCalls(ly.count.sdk.java.internal.ai.AiToolRun);
+    method public String runId();
   }
 
   public enum AiStatus {

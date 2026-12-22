@@ -143,6 +143,13 @@ public abstract class ModuleBase {
     }
 
     /**
+     * Called when nothing can be recorded for the current user later: before the SDK stops and keeps its data, and before
+     * the device ID changes to another user. Record what is still open.
+     */
+    protected void finishOpen() {
+    }
+
+    /**
      * Called when the initialization is finished.
      */
     protected void initFinished(InternalConfig config) {

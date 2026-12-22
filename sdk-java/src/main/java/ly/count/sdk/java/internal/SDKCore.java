@@ -191,40 +191,65 @@ public class SDKCore {
             }
             // an interrupt from before the stop would cut its first wait short
             boolean interrupted = Thread.interrupted();
-            if (!clear && config.isBackendModeEnabled()) {
-                interrupted |= runStopStep("send the queues of backend mode", this::sendBackendModeQueues);
+            if (!clear) {
+                interrupted |= runStopStep("record what is still open", this::finishOpen);
             }
-            stopping = true;
-
-            if (networking != null) {
-                interrupted |= runStopStep("stop networking", () -> networking.stop(config));
+            // a callback of the app can have stopped the SDK in that step
+            if (config != null) {
+                interrupted |= stopRunning(clear);
             }
-            interrupted |= runStopStep("stop the timer", this::stopTimer);
-
-            L.i("[SDKCore] Stopping Countly SDK" + (clear ? " and clearing all data" : ""));
-
-            for (ModuleBase module : modules.values()) {
-                interrupted |= runStopStep("stop " + module.getClass(), () -> {
-                    module.stop(config, clear);
-                    module.setActive(false);
-                });
-            }
-
-            modules.clear();
-            moduleMappings.clear();
-            L.setHealthCheckCounter(null);
-            healthCheckCounter = null;
-            interrupted |= runStopStep("end the log gathering", () -> L.endLogGathering(!clear));
-            interrupted |= runStopStep("stop the storage", () -> sdkStorage.stop(config, clear));//from original super class
-
-            user = null;
-            moduleConfiguration = null;
-            config = null;
-            instance = null;
             if (interrupted) {
                 Thread.currentThread().interrupt();
             }
         }
+    }
+
+    /**
+     * Has every module record what is still open, because nothing can be recorded for the current user later.
+     */
+    void finishOpen() {
+        modules.forEach((feature, module) -> module.finishOpen());
+    }
+
+    /**
+     * Runs the steps that stop the SDK.
+     *
+     * @param clear whether to clear all data
+     * @return whether the thread was interrupted meanwhile; the interrupt is taken back
+     */
+    private boolean stopRunning(boolean clear) {
+        boolean interrupted = false;
+        if (!clear && config.isBackendModeEnabled()) {
+            interrupted = runStopStep("send the queues of backend mode", this::sendBackendModeQueues);
+        }
+        stopping = true;
+
+        if (networking != null) {
+            interrupted |= runStopStep("stop networking", () -> networking.stop(config));
+        }
+        interrupted |= runStopStep("stop the timer", this::stopTimer);
+
+        L.i("[SDKCore] Stopping Countly SDK" + (clear ? " and clearing all data" : ""));
+
+        for (ModuleBase module : modules.values()) {
+            interrupted |= runStopStep("stop " + module.getClass(), () -> {
+                module.stop(config, clear);
+                module.setActive(false);
+            });
+        }
+
+        modules.clear();
+        moduleMappings.clear();
+        L.setHealthCheckCounter(null);
+        healthCheckCounter = null;
+        interrupted |= runStopStep("end the log gathering", () -> L.endLogGathering(!clear));
+        interrupted |= runStopStep("stop the storage", () -> sdkStorage.stop(config, clear));//from original super class
+
+        user = null;
+        moduleConfiguration = null;
+        config = null;
+        instance = null;
+        return interrupted;
     }
 
     /**

@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import ly.count.sdk.java.Config;
+import ly.count.sdk.java.internal.ai.ModuleAi;
 import org.json.JSONArray;
 
 /**
@@ -127,6 +128,14 @@ public final class AiTestAccess {
      */
     public static void sendEvents() {
         SDKCore.instance.module(ModuleEvents.class).checkEventQueueToSend(true);
+    }
+
+    /**
+     * Has the AI module do what it does when the timer of the SDK ticks.
+     */
+    public static void tick() {
+        ModuleBase module = SDKCore.instance.module(ModuleAi.class);
+        module.onTimer();
     }
 
     /**

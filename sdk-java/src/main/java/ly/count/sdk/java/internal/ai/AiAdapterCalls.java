@@ -18,6 +18,22 @@ public final class AiAdapterCalls {
     }
 
     /**
+     * Starts a model call or a run that an adapter observes. Call it on the app's own thread: it asks the providers of the
+     * device ID and the run ID, whose answers are only right there.
+     *
+     * @param adapter the name of the adapter, sent as sdk_adapter
+     * @param adapterVersion the version of the adapter artifact, sent as sdk_version
+     * @param deviceId the device ID the app gave for the call, {@code null} for none
+     * @param runId the run ID the app or the library gave, {@code null} for none
+     * @return the started call, {@code null} while the SDK does not run
+     */
+    @Nullable
+    public static AiStartedCall start(@Nonnull String adapter, @Nonnull String adapterVersion, @Nullable String deviceId, @Nullable String runId) {
+        ModuleAi module = runningModule();
+        return module == null ? null : module.start(adapter, adapterVersion, deviceId, runId);
+    }
+
+    /**
      * Records one model call that an adapter observed.
      *
      * @param adapter the name of the adapter, sent as sdk_adapter
@@ -116,7 +132,7 @@ public final class AiAdapterCalls {
      * @param adapter the adapter
      * @param error the error
      */
-    private static void logError(@Nonnull String adapter, @Nonnull RuntimeException error) {
+    static void logError(@Nonnull String adapter, @Nonnull RuntimeException error) {
         Log log = SDKCore.logger();
         if (log != null) {
             log.e("[ModuleAi] " + adapter + ", an unexpected error was caught: " + error);
