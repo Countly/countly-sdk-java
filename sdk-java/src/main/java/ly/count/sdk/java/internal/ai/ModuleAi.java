@@ -105,7 +105,7 @@ public class ModuleAi extends ModuleBase {
             warn(method, "the interaction is missing, the call is ignored", "w700");
             return null;
         }
-        String runId = text(interaction.runId, method, true);
+        String runId = text(interaction.runId, method, false);
         if (runId == null) {
             runId = providedRunId(method);
         }
@@ -140,7 +140,7 @@ public class ModuleAi extends ModuleBase {
             warn(method, "the run is missing, the call is ignored", "w700");
             return;
         }
-        String runId = text(run.runId, method, true);
+        String runId = text(run.runId, method, false);
         List<AiToolCall> tools = tools(run.tools, method);
         if (runId == null || tools.isEmpty()) {
             warn(method, "a run_id and at least one tool are required, the call is ignored", "w700");
@@ -168,13 +168,13 @@ public class ModuleAi extends ModuleBase {
             warn(method, "the feedback is missing, the call is ignored", "w700");
             return;
         }
-        String promptId = text(feedback.promptId, method, true);
+        String promptId = text(feedback.promptId, method, false);
         String rating = text(feedback.rating, method, true);
         if (promptId == null || rating == null) {
             warn(method, "a prompt_id and a rating are required, the call is ignored", "w700");
             return;
         }
-        String runId = text(feedback.runId, method, true);
+        String runId = text(feedback.runId, method, false);
         if (runId == null) {
             runId = promptId;
         }
@@ -219,7 +219,7 @@ public class ModuleAi extends ModuleBase {
         fields.put("prompt_id", fields.get("event_id"));
         fields.put("parent_event_key", INTERACTION);
         fields.put("generation_index", index(it.generationIndex, method));
-        put(fields, "parent_prompt_id", text(it.parentRunId, method, true));
+        put(fields, "parent_prompt_id", text(it.parentRunId, method, false));
         String model = text(it.model, method, false);
         String givenProvider = text(it.provider, method, false);
         String provider = AiValues.normalizeProvider(givenProvider);
@@ -560,7 +560,7 @@ public class ModuleAi extends ModuleBase {
             return null;
         }
         try {
-            return text(runIdProvider.get(), method, true);
+            return text(runIdProvider.get(), method, false);
         } catch (RuntimeException e) {
             L.w(TAG + method + ", the run ID provider threw " + e + ", a new run ID is used");
             return null;
