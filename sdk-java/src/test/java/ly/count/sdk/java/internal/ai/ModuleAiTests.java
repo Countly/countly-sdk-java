@@ -261,6 +261,37 @@ public class ModuleAiTests {
     }
 
     /**
+     * A call with only an input count is priced for its input, and the output is left out, not sent as 0.
+     */
+    @Test
+    public void aCallWithOnlyAnInputCount_isPricedForItsInput() {
+        init(config());
+
+        ai().recordInteraction(new AiInteraction().setModel("gpt-4o").setUsage(new AiUsage().setInput(1000).setReasoning(7)));
+
+        Map<String, Object> row = byKey(aiEvents(), INTERACTION).get(0);
+        assertFields(fields("usage_state", "reported", "usage_input", 1000, "usage_input_fresh", 1000, "usage_total", 1000), usage(row));
+        Assert.assertEquals("priced", row.get("cost_priced"));
+        assertFields(fields("cost_input", 0.0025, "cost_total", 0.0025), costs(row));
+        Assert.assertEquals(0, logCode("w700"));
+    }
+
+    /**
+     * A call with only an output count has no cost, and the input is left out, not sent as 0.
+     */
+    @Test
+    public void aCallWithOnlyAnOutputCount_hasNoCost() {
+        init(config());
+
+        ai().recordInteraction(new AiInteraction().setModel("gpt-4o").setUsage(new AiUsage().setOutput(50).setCacheRead(9)));
+
+        Map<String, Object> row = byKey(aiEvents(), INTERACTION).get(0);
+        assertFields(fields("usage_state", "reported", "usage_output", 50, "usage_total", 50), usage(row));
+        Assert.assertEquals("no_usage", row.get("cost_priced"));
+        assertFields(fields(), costs(row));
+    }
+
+    /**
      * Provider IDs, finish reasons, hosts and request settings are normalized; a metadata value JSON cannot hold is
      * left out with w206, and the metadata survives the stored queue as one JSON object.
      */
@@ -980,6 +1011,22 @@ public class ModuleAiTests {
         Map<String, Object> rest = new LinkedHashMap<>(segmentation);
         rest.keySet().removeAll(ENVELOPE);
         return rest;
+    }
+
+    /**
+     * The token counts of an interaction and their marker.
+     *
+     * @param segmentation the segmentation
+     * @return the usage fields
+     */
+    private static Map<String, Object> usage(Map<String, Object> segmentation) {
+        Map<String, Object> found = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> field : segmentation.entrySet()) {
+            if (field.getKey().startsWith("usage_")) {
+                found.put(field.getKey(), field.getValue());
+            }
+        }
+        return found;
     }
 
     /**
