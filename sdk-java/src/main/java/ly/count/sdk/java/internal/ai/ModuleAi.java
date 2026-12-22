@@ -120,13 +120,13 @@ public class ModuleAi extends ModuleBase {
         Call call = call(method, adapter, adapterVersion, interaction.deviceId, interaction.endedAt, runId, interaction.threadId);
         List<AiToolCall> tools = tools(interaction.tools, method);
         Map<String, Object> fields = interactionFields(interaction, call, tools);
-        if (!emit(INTERACTION, fields, call)) {
+        String eventId = (String) fields.get("event_id");
+        List<AiEvent> events = new ArrayList<>();
+        events.add(new AiEvent(INTERACTION, fields));
+        events.addAll(toolEvents(tools, call, eventId, INTERACTION, context(interaction.agentName, interaction.workflowName, interaction.traceId, method)));
+        if (!record(events, call)) {
             return null;
         }
-        String eventId = (String) fields.get("event_id");
-        Map<String, Object> context = context(interaction.agentName, interaction.workflowName, interaction.traceId, method);
-        toolEvents(tools, call, eventId, INTERACTION, context);
-        store();
         AiPromptInfo info = new AiPromptInfo(call.runId, eventId, (Integer) fields.get("generation_index"), (String) fields.get("provider"),
             (String) fields.get("model"), (String) fields.get("status"), call.threadId);
         notifyPromptCallback(info, method);
@@ -157,9 +157,7 @@ public class ModuleAi extends ModuleBase {
             return;
         }
         Call call = call(method, adapter, adapterVersion, run.deviceId, run.endedAt, runId, run.threadId);
-        Map<String, Object> context = context(run.agentName, run.workflowName, run.traceId, method);
-        toolEvents(tools, call, runId, RUN, context);
-        store();
+        record(toolEvents(tools, call, runId, RUN, context(run.agentName, run.workflowName, run.traceId, method)), call);
     }
 
     /**
@@ -208,8 +206,7 @@ public class ModuleAi extends ModuleBase {
         put(fields, "model", text(feedback.model, method, true));
         put(fields, "provider", AiValues.normalizeProvider(text(feedback.provider, method, true)));
         fields.putAll(context(feedback.agentName, feedback.workflowName, feedback.traceId, method));
-        emit(FEEDBACK, fields, call);
-        store();
+        record(Collections.singletonList(new AiEvent(FEEDBACK, fields)), call);
     }
 
     /**
@@ -324,18 +321,21 @@ public class ModuleAi extends ModuleBase {
     }
 
     /**
-     * Records one event for each tool call from level 1, and at level 2 its error text and one event for each argument
-     * value, up to the limit.
+     * The events of tool calls: one for each tool call from level 1, and at level 2 its error text and one event for each
+     * argument value, up to the limit.
      *
      * @param tools the tool calls
      * @param call what every event of the call shares
      * @param parentId the event ID of the generation, or the run ID
      * @param parentKey the key of the parent: the interaction event, or "run"
      * @param context the agent, workflow and trace
+     * @return the events in the order they are recorded, empty at level 0
      */
-    private void toolEvents(@Nonnull List<AiToolCall> tools, @Nonnull Call call, @Nonnull String parentId, @Nonnull String parentKey, @Nonnull Map<String, Object> context) {
-        if (level < 1 || tools.isEmpty()) {
-            return;
+    @Nonnull
+    private List<AiEvent> toolEvents(@Nonnull List<AiToolCall> tools, @Nonnull Call call, @Nonnull String parentId, @Nonnull String parentKey, @Nonnull Map<String, Object> context) {
+        List<AiEvent> events = new ArrayList<>();
+        if (level < 1) {
+            return events;
         }
         String method = call.method;
         for (AiToolCall tool : tools) {
@@ -349,14 +349,14 @@ public class ModuleAi extends ModuleBase {
             if (level >= 2) {
                 put(fields, "error", text(tool.error, method, true));
             }
-            emit(TOOL_USED, fields, call);
+            events.add(new AiEvent(TOOL_USED, fields));
         }
         if (level < 2) {
-            return;
+            return events;
         }
         int most = Math.min(MAX_ARGUMENTS, sdkConfig.getConfigurationProvider().getMaxSegmentationValues());
         for (AiToolCall tool : tools) {
-            List<Map.Entry<String, Object>> arguments = arguments(tool.arguments);
+            List<Map.Entry<String, Object>> arguments = arguments(tool.arguments, method);
             if (arguments.size() > most) {
                 warn(method, "a tool call has [" + arguments.size() + "] arguments, more than the limit of [" + most + "], the rest is left out", "w203");
                 arguments = arguments.subList(0, most);
@@ -375,32 +375,39 @@ public class ModuleAi extends ModuleBase {
                 if (value.truncated) {
                     fields.put("param_value_length", value.length);
                 }
-                emit(TOOL_PARAMETER, fields, call);
+                events.add(new AiEvent(TOOL_PARAMETER, fields));
             }
         }
+        return events;
     }
 
     /**
      * The named arguments of a tool call: each entry of a map, or a single value named "input".
      *
      * @param arguments the arguments
-     * @return the arguments by name, empty for none
+     * @param method the public method or the adapter, for the log
+     * @return the arguments by name, empty for none and when the app's map throws while it is read
      */
     @Nonnull
-    private static List<Map.Entry<String, Object>> arguments(@Nullable Object arguments) {
+    private List<Map.Entry<String, Object>> arguments(@Nullable Object arguments, @Nonnull String method) {
         List<Map.Entry<String, Object>> items = new ArrayList<>();
         if (arguments == null || "".equals(arguments)) {
             return items;
         }
-        Object source = arguments instanceof JSONObject ? ((JSONObject) arguments).toMap() : arguments;
-        if (source instanceof Map) {
-            for (Map.Entry<?, ?> entry : ((Map<?, ?>) source).entrySet()) {
-                items.add(new AbstractMap.SimpleEntry<>(String.valueOf(entry.getKey()), entry.getValue()));
+        try {
+            Object source = arguments instanceof JSONObject ? ((JSONObject) arguments).toMap() : arguments;
+            if (source instanceof Map) {
+                for (Map.Entry<?, ?> entry : ((Map<?, ?>) source).entrySet()) {
+                    items.add(new AbstractMap.SimpleEntry<>(String.valueOf(entry.getKey()), entry.getValue()));
+                }
+            } else {
+                items.add(new AbstractMap.SimpleEntry<>("input", source));
             }
-        } else {
-            items.add(new AbstractMap.SimpleEntry<>("input", source));
+            return items;
+        } catch (RuntimeException e) {
+            warn(method, "the arguments of a tool can't be read and are left out, [" + e + "]", "w206");
+            return Collections.emptyList();
         }
-        return items;
     }
 
     /**
@@ -454,47 +461,49 @@ public class ModuleAi extends ModuleBase {
     }
 
     /**
-     * Records one event: through the event queue, or in backend mode through the queue of the call's device ID.
+     * Records the events of one call: through the event queue, stored with one write, or in backend mode through the
+     * queue of the call's device ID. What the app passed was read before, so an object of the app that throws can't
+     * leave a call half recorded.
      *
-     * @param key the event key
-     * @param fields the segmentation
+     * @param aiEvents the events, in their order
      * @param call what every event of the call shares
-     * @return {@code true} when the event was recorded
+     * @return {@code true} when at least the first one was recorded
      */
-    private boolean emit(@Nonnull String key, @Nonnull Map<String, Object> fields, @Nonnull Call call) {
+    private boolean record(@Nonnull List<AiEvent> aiEvents, @Nonnull Call call) {
         SDKCore core = sdkConfig.sdk;
         if (core == null) {
             return false;
         }
         if (sdkConfig.isBackendModeEnabled()) {
             if (!sdkConfig.getConfigurationProvider().getTrackingEnabled()) {
-                warn(call.method, "tracking is turned off by the server, the event is not recorded", "w505");
+                warn(call.method, "tracking is turned off by the server, the call is not recorded", "w505");
                 return false;
             }
             ModuleBackendMode backendMode = core.module(ModuleBackendMode.class);
             if (backendMode == null) {
                 return false;
             }
-            backendMode.recordAiEvent(call.deviceId, key, fields, call.timestamp);
+            for (AiEvent event : aiEvents) {
+                backendMode.recordAiEvent(call.deviceId, event.key, event.fields, call.timestamp);
+            }
             return true;
         }
         ModuleEvents events = core.hasConsentForFeature(CoreFeature.Events) ? core.module(ModuleEvents.class) : null;
         if (events == null) {
-            L.v(TAG + call.method + ", the consent for events is not given, [" + key + "] is not recorded");
+            L.v(TAG + call.method + ", the consent for events is not given, the call is not recorded");
             return false;
         }
-        return events.recordAiEvent(key, fields, call.timestamp);
-    }
-
-    /**
-     * Stores the events of one call with one write. In backend mode they wait in memory, so there is nothing to store.
-     */
-    private void store() {
-        SDKCore core = sdkConfig.sdk;
-        ModuleEvents events = core == null || sdkConfig.isBackendModeEnabled() ? null : core.module(ModuleEvents.class);
-        if (events != null) {
+        boolean recorded = false;
+        for (AiEvent event : aiEvents) {
+            if (!events.recordAiEvent(event.key, event.fields, call.timestamp)) {
+                break;
+            }
+            recorded = true;
+        }
+        if (recorded) {
             events.storeEvents();
         }
+        return recorded;
     }
 
     /**
@@ -635,7 +644,7 @@ public class ModuleAi extends ModuleBase {
      *
      * @param tools the tool calls given
      * @param method the public method or the adapter, for the log
-     * @return the valid tool calls
+     * @return the valid tool calls, none when the app's list throws while it is read
      */
     @Nonnull
     private List<AiToolCall> tools(@Nullable List<AiToolCall> tools, @Nonnull String method) {
@@ -643,15 +652,20 @@ public class ModuleAi extends ModuleBase {
         if (tools == null) {
             return valid;
         }
-        for (AiToolCall tool : tools) {
-            if (tool != null && tool.name != null && !tool.name.trim().isEmpty()) {
-                valid.add(tool);
+        try {
+            for (AiToolCall tool : tools) {
+                if (tool != null && tool.name != null && !tool.name.trim().isEmpty()) {
+                    valid.add(tool);
+                }
             }
+            if (valid.size() < tools.size()) {
+                warn(method, "a tool without a name is left out", "w700");
+            }
+            return valid;
+        } catch (RuntimeException e) {
+            warn(method, "the tools can't be read and are left out, [" + e + "]", "w206");
+            return new ArrayList<>();
         }
-        if (valid.size() < tools.size()) {
-            warn(method, "a tool without a name is left out", "w700");
-        }
-        return valid;
     }
 
     /**
@@ -735,7 +749,7 @@ public class ModuleAi extends ModuleBase {
      *
      * @param metadata the values given
      * @param method the public method or the adapter, for the log
-     * @return the object, empty for none
+     * @return the object, empty for none and when the app's map throws while it is read
      */
     @Nonnull
     private JSONObject metadata(@Nullable Map<String, ?> metadata, @Nonnull String method) {
@@ -743,15 +757,20 @@ public class ModuleAi extends ModuleBase {
         if (metadata == null) {
             return kept;
         }
-        for (Map.Entry<String, ?> entry : metadata.entrySet()) {
-            Object value = AiJson.copy(entry.getValue());
-            if (value == null) {
-                warn(method, "a provider_metadata value can't be written as JSON and is left out", "w206");
-                continue;
+        try {
+            for (Map.Entry<String, ?> entry : metadata.entrySet()) {
+                Object value = AiJson.copy(entry.getValue());
+                if (value == null) {
+                    warn(method, "a provider_metadata value can't be written as JSON and is left out", "w206");
+                    continue;
+                }
+                kept.put(String.valueOf(entry.getKey()), value);
             }
-            kept.put(String.valueOf(entry.getKey()), value);
+            return kept;
+        } catch (RuntimeException e) {
+            warn(method, "provider_metadata can't be read and is left out, [" + e + "]", "w206");
+            return new JSONObject();
         }
-        return kept;
     }
 
     /**
@@ -860,6 +879,25 @@ public class ModuleAi extends ModuleBase {
     @Nonnull
     private static String newId() {
         return UUID.randomUUID().toString();
+    }
+
+    /**
+     * One AI event that is ready to be recorded.
+     */
+    private static final class AiEvent {
+        final String key;
+        final Map<String, Object> fields;
+
+        /**
+         * Keeps the event.
+         *
+         * @param key the event key
+         * @param fields the segmentation
+         */
+        AiEvent(@Nonnull String key, @Nonnull Map<String, Object> fields) {
+            this.key = key;
+            this.fields = fields;
+        }
     }
 
     /**

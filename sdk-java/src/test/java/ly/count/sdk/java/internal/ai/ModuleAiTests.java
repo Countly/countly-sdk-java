@@ -5,6 +5,8 @@ import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.ConcurrentModificationException;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -702,6 +704,50 @@ public class ModuleAiTests {
         Assert.assertEquals(Collections.singletonList("q"), values(byKey(events, PARAM), "param_name"));
         Assert.assertEquals(3, logCode("w206"));
         Assert.assertEquals(2, logCode("w750"));
+    }
+
+    /**
+     * A list or a map of the app that throws while it is read, as one that another thread changes does, loses only
+     * itself: the rest of the call is recorded, and the app gets its IDs.
+     */
+    @Test
+    public void whatThrowsWhileItIsRead_doesNotLoseTheCall() {
+        Map<String, Object> badMap = new HashMap<String, Object>() {
+            @Override
+            public Set<Map.Entry<String, Object>> entrySet() {
+                throw new ConcurrentModificationException();
+            }
+        };
+        List<AiToolCall> badList = new ArrayList<AiToolCall>(Collections.singletonList(new AiToolCall("search"))) {
+            @Override
+            public Iterator<AiToolCall> iterator() {
+                throw new ConcurrentModificationException();
+            }
+        };
+        List<AiToolCall> tools = Arrays.asList(new AiToolCall("search").setArguments(badMap), new AiToolCall("next").setArguments(map("q", "x")));
+        Config config = config();
+        config.ai.setObservabilityLevel(2);
+        init(config);
+
+        AiPromptInfo info = ai().recordInteraction(new AiInteraction().setModel("gpt-4o").setProviderMetadata(badMap).setTools(tools));
+        List<AiTestAccess.Event> events = aiEvents();
+        Assert.assertEquals(Arrays.asList(INTERACTION, TOOL_USED, TOOL_USED, PARAM), keys(events));
+        Assert.assertEquals(events.get(0).segmentation.get("event_id"), info.getEventId());
+        Assert.assertFalse(events.get(0).segmentation.containsKey("provider_metadata"));
+        Assert.assertEquals("next", events.get(3).segmentation.get("tool_name"));
+        Assert.assertEquals(2, logCode("w206"));
+
+        Assert.assertNotNull(ai().recordInteraction(new AiInteraction().setModel("gpt-4o").setTools(badList)));
+        events = aiEvents();
+        Assert.assertEquals(5, events.size());
+        Assert.assertFalse(events.get(4).segmentation.containsKey("tools_requested"));
+        Assert.assertEquals(3, logCode("w206"));
+
+        ai().recordToolCalls(new AiToolRun("run-1", tools));
+        Assert.assertEquals(Arrays.asList(TOOL_USED, TOOL_USED, PARAM), keys(aiEvents()).subList(5, 8));
+        Assert.assertEquals(4, logCode("w206"));
+        ai().recordToolCalls(new AiToolRun("run-1", badList));
+        Assert.assertEquals(8, aiEvents().size());
     }
 
     /**
