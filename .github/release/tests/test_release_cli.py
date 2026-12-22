@@ -7,7 +7,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tests.support import write_core, write_ui
+from plan import plan_for_tag
+from tests.support import repository_config, write_core, write_ui
 
 RELEASE = Path(__file__).resolve().parents[1] / "release.py"
 
@@ -18,9 +19,47 @@ def run_cli(*args, output="", script=RELEASE):
     return subprocess.run([sys.executable, str(script), *args], capture_output=True, text=True, env=env)
 
 
+def read_outputs(text):
+    """Parses a GitHub step output file, where a multiline value sits between `key<<DELIMITER` and `DELIMITER` lines."""
+    values = {}
+    lines = iter(text.splitlines())
+    for line in lines:
+        key, separator, delimiter = line.partition("<<")
+        if not separator:
+            key, _, values[key] = line.partition("=")
+            continue
+        body = []
+        for body_line in lines:
+            if body_line == delimiter:
+                break
+            body.append(body_line)
+        values[key] = "\n".join(body)
+    return values
+
+
 class ReleaseCliTest(unittest.TestCase):
     def setUp(self):
         self.folder = Path(tempfile.mkdtemp())
+
+    def release_copy(self, name, changelog, ui_changelog):
+        """Copies the release tools into a throwaway checkout of core 26.9.0 and UI 26.8.1 with the given changelogs,
+        the core changelog being left out when None, and returns the copy of release.py."""
+        repo = self.folder / name
+        shutil.copytree(RELEASE.parent, repo / ".github/release", ignore=shutil.ignore_patterns("tests", "__pycache__"))
+        write_core(repo, "26.9.0", "26.9.0", "26.9.0", changelog or "")
+        write_ui(repo, "26.8.1", ui_changelog)
+        if changelog is None:
+            (repo / "CHANGELOG.md").unlink()
+        return repo / ".github/release/release.py"
+
+    def run_notes(self, tag, script):
+        """Runs the notes step of the release.py copy on the tag's plan; returns the step's result and its outputs."""
+        plan = self.folder / "plan.json"
+        plan.write_text(json.dumps(plan_for_tag(repository_config(), tag).to_json()), encoding="utf-8")
+        output = self.folder / "output"
+        output.write_bytes(b"")
+        result = run_cli("notes", "--plan", str(plan), output=str(output), script=script)
+        return result, read_outputs(output.read_text(encoding="utf-8"))
 
     def test_plan_writes_plan_json_and_the_task_lists(self):
         cases = [
@@ -89,6 +128,27 @@ class ReleaseCliTest(unittest.TestCase):
         self.assertEqual(json.loads(out.read_text(encoding="utf-8")), {"releases": [{"tag": "26.9.0", "prerelease": False, "latest": True}]})
         self.assertEqual(sorted(path.name for path in notes.iterdir()), ["26.9.0.md"])
         self.assertEqual((notes / "26.9.0.md").read_text(encoding="utf-8"), "* Core change.\n")
+
+    def test_notes_send_the_changelog_section_of_the_tag(self):
+        """The section of the tag's own changelog becomes the notes output whatever its line endings."""
+        section = "\n".join(f"* Fixed the issue number {number} of a long release." for number in range(1, 101))
+        changelog = f"## 26.9.0\n\n{section}\n\n## 26.8.0\n* Old.\n".replace("\n", "\r\n")
+        script = self.release_copy("repo", changelog, f"## 26.8.1\n{section}\n\n## 26.8.0\n* Old UI.\n")
+        for tag in ("26.9.0", "ui-26.8.1"):
+            with self.subTest(tag=tag):
+                result, values = self.run_notes(tag, script)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(values, {"notes": section})
+
+    def test_without_a_changelog_section_the_notes_step_warns_and_writes_no_notes(self):
+        """An empty section, a missing heading or a missing changelog leave the announcement to the GitHub release text."""
+        cases = {"empty-section": "## 26.9.0\n\n## 26.8.0\n* Old.\n", "no-heading": "## 26.8.0\n* Old.\n", "no-changelog": None}
+        for name, changelog in cases.items():
+            with self.subTest(name):
+                result, values = self.run_notes("26.9.0", self.release_copy(name, changelog, "## 26.8.1\n* UI.\n"))
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(values, {})
+                self.assertIn("::warning::no changelog section for 26.9.0", result.stdout)
 
     def test_prerelease_flag_must_match(self):
         cases = [("26.8.1", "true", 1), ("26.8.1-rc1", "false", 1), ("26.8.1", "unknown", 1), ("26.8.1-rc1", "true", 0), ("26.8.1", "false", 0)]
