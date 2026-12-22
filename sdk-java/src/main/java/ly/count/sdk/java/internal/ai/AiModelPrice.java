@@ -12,6 +12,21 @@ public class AiModelPrice {
     Double reasoningPerMillion;
 
     /**
+     * A copy that a later change of this object does not reach.
+     *
+     * @return the copy
+     */
+    AiModelPrice copy() {
+        AiModelPrice copy = new AiModelPrice();
+        copy.inputPerMillion = inputPerMillion;
+        copy.outputPerMillion = outputPerMillion;
+        copy.cacheReadPerMillion = cacheReadPerMillion;
+        copy.cacheWritePerMillion = cacheWritePerMillion;
+        copy.reasoningPerMillion = reasoningPerMillion;
+        return copy;
+    }
+
+    /**
      * Sets the price of input tokens.
      *
      * @param inputPerMillion US dollars per 1,000,000 tokens

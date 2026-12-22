@@ -292,6 +292,23 @@ public class ModuleAiTests {
     }
 
     /**
+     * A price is copied when it is set: a later change of the object the app keeps reaches no call.
+     */
+    @Test
+    public void aPrice_isCopiedWhenItIsSet() {
+        AiModelPrice price = new AiModelPrice().setInputPerMillion(1.0).setOutputPerMillion(2.0);
+        Config config = config();
+        config.ai.setModelPrice("house-model", price);
+        price.setCacheReadPerMillion(500.0);
+        init(config);
+
+        price.setInputPerMillion(1000.0).setOutputPerMillion(1000.0);
+        ai().recordInteraction(new AiInteraction().setModel("house-model").setUsage(new AiUsage().setInput(1000).setOutput(500).setCacheRead(400)));
+
+        assertFields(fields("cost_input", 0.0006, "cost_cache_read", 0.0004, "cost_output", 0.001, "cost_total", 0.002), costs(byKey(aiEvents(), INTERACTION).get(0)));
+    }
+
+    /**
      * Provider IDs, finish reasons, hosts and request settings are normalized; a metadata value JSON cannot hold is
      * left out with w206, and the metadata survives the stored queue as one JSON object.
      */
