@@ -4,6 +4,7 @@ import java.util.Collections;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
+import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
 import ly.count.sdk.java.User;
 import org.json.JSONObject;
@@ -82,6 +83,94 @@ public class ModuleUserProfileTests {
         Assert.assertEquals(1, requests.length);
         JSONObject expected = new JSONObject("{\"custom\":{\"level\":5,\"size\":{\"$mul\":1e200},\"visits\":{\"$inc\":1}}}");
         Assert.assertTrue(requests[0].get("user_details"), expected.similar(new JSONObject(requests[0].get("user_details"))));
+    }
+
+    /**
+     * The timer saves the pending changes on its own thread. A change that the app makes while it does is sent once,
+     * whether the app's thread saves it itself with an event or leaves it to the next save.
+     */
+    @Test(timeout = 30_000)
+    public void aChangeMadeWhileThePropertiesAreSaved_isSentOnce() throws InterruptedException {
+        for (boolean appSaves : new boolean[] { false, true }) {
+            Countly.instance().halt();
+            Thread app = new Thread(() -> {
+                Countly.instance().userProfile().increment("visits");
+                if (appSaves) {
+                    Countly.instance().events().recordEvent("login");
+                }
+            });
+            Countly.instance().init(whileLogging("saveInternal, generated params", app, TestUtils.getConfigEvents(1000)));
+            Countly.instance().userProfile().increment("visits");
+
+            SDKCore.instance.module(ModuleUserProfile.class).onTimer();
+            app.join();
+            Countly.instance().userProfile().save();
+
+            int sent = 0;
+            for (Map<String, String> request : TestUtils.getCurrentRQ()) {
+                if (request.containsKey("user_details")) {
+                    sent += new JSONObject(request.get("user_details")).getJSONObject("custom").getJSONObject("visits").getInt("$inc");
+                }
+            }
+            Assert.assertEquals(2, sent);
+        }
+    }
+
+    /**
+     * A location value of the deprecated user editor that is set while the values are taken for a request is not lost.
+     */
+    @Test(timeout = 30_000)
+    public void aLocationValueSetWhileTheValuesAreTaken_isKept() throws InterruptedException {
+        Countly.instance().init(TestUtils.getBaseConfig().enableFeatures(Config.Feature.Location));
+        ModuleLocation location = SDKCore.instance.module(ModuleLocation.class);
+        location.setLocationLegacy(null, "Izmir", null);
+        Thread app = new Thread(() -> location.setLocationLegacy(null, "Ankara", null));
+
+        Params first = new Params() {
+            @Override
+            public Params add(String key, Object value) {
+                startAndLetItRun(app);
+                return super.add(key, value);
+            }
+        };
+        location.saveLocationToParamsLegacy(first);
+        app.join();
+        Params second = new Params();
+        location.saveLocationToParamsLegacy(second);
+
+        Assert.assertEquals("city=Izmir", first.toString());
+        Assert.assertEquals("city=Ankara", second.toString());
+    }
+
+    /**
+     * Lets another thread run at the first log line with a text, until it is done or waits for a lock.
+     *
+     * @param text the text of the log line
+     * @param thread the thread, not started yet
+     * @param config the configuration to log with
+     * @return the configuration
+     */
+    private static Config whileLogging(String text, Thread thread, Config config) {
+        return config.setLogListener((message, level) -> {
+            if (message.contains(text) && Thread.currentThread() != thread) {
+                startAndLetItRun(thread);
+            }
+        });
+    }
+
+    /**
+     * Starts a thread, unless it was started before, and waits until it is done or waits for a lock.
+     *
+     * @param thread the thread
+     */
+    private static void startAndLetItRun(Thread thread) {
+        if (thread.getState() != Thread.State.NEW) {
+            return;
+        }
+        thread.start();
+        while (thread.isAlive() && thread.getState() != Thread.State.BLOCKED) {
+            Thread.yield();
+        }
     }
 
     /**

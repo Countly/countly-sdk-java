@@ -171,7 +171,7 @@ public class ModuleLocation extends ModuleBase {
         }
     }
 
-    protected void saveLocationToParamsLegacy(Params params) {
+    protected synchronized void saveLocationToParamsLegacy(Params params) {
         if (isLegacyValueAllowed(countryLegacy)) {
             params.add("country_code", countryLegacy);
         }
@@ -186,7 +186,7 @@ public class ModuleLocation extends ModuleBase {
         locationLegacy = null;
     }
 
-    protected void setLocationLegacy(@Nullable Object countryCode, @Nullable Object city, @Nullable Object gpsCoordinates) {
+    protected synchronized void setLocationLegacy(@Nullable Object countryCode, @Nullable Object city, @Nullable Object gpsCoordinates) {
         L.d("[Location] setLocationLegacy, calling legacy calls to send locations");
         if (isLegacyValueAllowed(countryCode)) {
             countryLegacy = countryCode.toString();
@@ -204,7 +204,7 @@ public class ModuleLocation extends ModuleBase {
      * so a value set before the SDK behavior settings turned location tracking off is not sent after
      * they turn it on again.
      */
-    private void dropDisallowedLegacyValues() {
+    private synchronized void dropDisallowedLegacyValues() {
         if (!isLegacyValueAllowed(countryLegacy)) {
             countryLegacy = null;
         }
