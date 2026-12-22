@@ -504,6 +504,31 @@ public class ModuleAiTests {
     }
 
     /**
+     * The error text of a tool can quote its arguments, so it is sent only at level 2. The status of the tool and the
+     * error of the model call are sent below it too.
+     */
+    @Test
+    public void theErrorTextOfATool_isSentOnlyAtLevel2() {
+        List<AiToolCall> failed = Collections.singletonList(
+            new AiToolCall("search_orders").setStatus(AiToolStatus.ERROR).setError("no order for customer C-1042").setLatencyMs(5));
+        for (int level = 1; level <= 2; level++) {
+            Countly.instance().halt();
+            Config config = config();
+            config.ai.setObservabilityLevel(level);
+            init(config);
+
+            ai().recordInteraction(sampleInteraction().setTools(failed).setStatus(AiStatus.ERROR).setError("model overloaded"));
+            ai().recordToolCalls(new AiToolRun("run-9", failed));
+
+            List<AiTestAccess.Event> events = aiEvents();
+            List<Map<String, Object>> rows = byKey(events, TOOL_USED);
+            Assert.assertEquals(Arrays.asList("error", "error"), values(rows, "status"));
+            Assert.assertEquals(Collections.nCopies(2, level == 2 ? "no order for customer C-1042" : null), values(rows, "error"));
+            Assert.assertEquals("model overloaded", byKey(events, INTERACTION).get(0).get("error"));
+        }
+    }
+
+    /**
      * Every event of one call gets the same time, and a given end time wins.
      */
     @Test
@@ -625,7 +650,7 @@ public class ModuleAiTests {
         Map<String, Object> row = events.get(0).segmentation;
         Assert.assertEquals("run-9", row.get("run_id"));
         assertFields(fields("prompt_id", "run-9", "parent_event_key", "run", "tool_name", "fetch", "type", "function_call", "status", "error", "latency", 30,
-            "error", "timeout", "agent_name", "router", "workflow_name", "wf", "trace_id", "tr"), withoutEnvelope(row));
+            "agent_name", "router", "workflow_name", "wf", "trace_id", "tr"), withoutEnvelope(row));
     }
 
     /**

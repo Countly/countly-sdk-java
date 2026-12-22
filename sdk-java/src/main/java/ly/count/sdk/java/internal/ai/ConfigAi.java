@@ -44,7 +44,7 @@ public class ConfigAi {
 
     /**
      * Set what leaves the app: 0 (default) the interactions only, 1 adds one event for each tool call, 2 adds the
-     * tool argument values and the text previews of prompts and answers.
+     * tool argument values, the error texts of tools, and the text previews of prompts and answers.
      *
      * @param level 0, 1 or 2
      * @return the same config object for convenient linking

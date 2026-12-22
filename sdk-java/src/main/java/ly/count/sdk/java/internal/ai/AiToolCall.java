@@ -56,7 +56,7 @@ public class AiToolCall {
     }
 
     /**
-     * Sets the error of a failed tool.
+     * Sets the error of a failed tool. It can quote the arguments, so it is sent at observability level 2 only.
      *
      * @param error the error message, {@code null} for none
      * @return this object, for chaining

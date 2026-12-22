@@ -316,7 +316,8 @@ public class ModuleAi extends ModuleBase {
     }
 
     /**
-     * Records one event for each tool call from level 1, and one for each argument value at level 2.
+     * Records one event for each tool call from level 1, and at level 2 its error text and one event for each argument
+     * value.
      *
      * @param tools the tool calls
      * @param call what every event of the call shares
@@ -337,7 +338,9 @@ public class ModuleAi extends ModuleBase {
             fields.put("type", tool.type != null ? tool.type.wireValue : AiToolType.FUNCTION_CALL.wireValue);
             fields.put("status", tool.status != null ? tool.status.wireValue : AiValues.UNKNOWN);
             put(fields, "latency", number(tool.latencyMs, "latency_ms", method));
-            put(fields, "error", text(tool.error, method, true));
+            if (level >= 2) {
+                put(fields, "error", text(tool.error, method, true));
+            }
             emit(TOOL_USED, fields, call);
         }
         if (level < 2) {
