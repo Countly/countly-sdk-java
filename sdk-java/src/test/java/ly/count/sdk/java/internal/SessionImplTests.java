@@ -1,13 +1,18 @@
 package ly.count.sdk.java.internal;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
 import ly.count.sdk.java.Session;
 import ly.count.sdk.java.View;
+import org.json.JSONArray;
 import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
@@ -263,6 +268,74 @@ public class SessionImplTests {
         Assert.assertTrue(session.end(0L, Assert::assertTrue, null).get());
         Thread.sleep(200);
         validateEndedSession(session);
+    }
+
+    /**
+     * The end of a session sends the queued events before the end request, the event of the view that ends with the
+     * session included, so they do not wait for the timer or a full queue.
+     */
+    @Test
+    public void end_sendsTheQueuedEventsFirst() {
+        Countly.instance().init(TestUtils.getConfigSessions(Config.Feature.Events, Config.Feature.Views).setEventQueueSizeToSend(100));
+        Session session = Countly.session().begin();
+        session.view("view");
+        Countly.instance().events().recordEvent("last");
+
+        session.end();
+
+        assertEquals(Arrays.asList("begin_session", "[CLY]_view,last,[CLY]_view", "end_session"), queuedRequests(TestUtils.DEVICE_ID));
+        TestUtils.validateEQSize(0);
+    }
+
+    /**
+     * The events of a session that ends under the device ID it had are sent under that ID too.
+     */
+    @Test
+    public void end_underTheOldDeviceId_sendsTheQueuedEventsUnderIt() {
+        Countly.instance().init(TestUtils.getConfigSessions(Config.Feature.Events).setEventQueueSizeToSend(100));
+        SessionImpl session = (SessionImpl) Countly.session().begin();
+        Countly.instance().events().recordEvent("last");
+
+        session.endAutomatically(null, null, "old");
+
+        assertEquals(Arrays.asList("", "last", "end_session"), queuedRequests("old"));
+    }
+
+    /**
+     * A session that an earlier run left open is ended after the events of that run are sent.
+     */
+    @Test
+    public void end_ofAnEarlierRun_sendsItsEventsFirst() {
+        Countly.instance().init(TestUtils.getConfigSessions(Config.Feature.Events).setEventQueueSizeToSend(100));
+        Countly.session().begin();
+        Countly.instance().events().recordEvent("last");
+        Countly.instance().stop();
+
+        Countly.instance().init(TestUtils.getConfigSessions(Config.Feature.Events).setEventQueueSizeToSend(100));
+
+        assertEquals(Arrays.asList("begin_session", "last", "end_session"), queuedRequests(TestUtils.DEVICE_ID));
+    }
+
+    /**
+     * What each queued request holds.
+     *
+     * @param deviceId the device ID the requests are expected under
+     * @return the keys of the events of a request, or which session request it is, empty for a request of another device ID
+     */
+    private static List<String> queuedRequests(String deviceId) {
+        List<String> requests = new ArrayList<>();
+        for (Map<String, String> request : TestUtils.getCurrentRQ()) {
+            String content = "";
+            if (deviceId.equals(request.get("device_id"))) {
+                if (request.containsKey("events")) {
+                    content = new JSONArray(request.get("events")).toList().stream().map(event -> (String) ((Map<?, ?>) event).get("key")).collect(Collectors.joining(","));
+                } else {
+                    content = request.containsKey("end_session") ? "end_session" : "begin_session";
+                }
+            }
+            requests.add(content);
+        }
+        return requests;
     }
 
     /**

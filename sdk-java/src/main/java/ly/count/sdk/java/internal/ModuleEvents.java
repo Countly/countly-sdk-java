@@ -102,7 +102,7 @@ public class ModuleEvents extends ModuleBase {
      *
      * @param deviceId the device ID the events belong to, {@code null} for the current one
      */
-    private synchronized void addEventsToRequestQ(@Nullable String deviceId) {
+    synchronized void addEventsToRequestQ(@Nullable String deviceId) {
         L.d("[ModuleEvents] addEventsToRequestQ");
 
         List<EventImpl> events = eventQueue.takeAll();
