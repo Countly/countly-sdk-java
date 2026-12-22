@@ -40,8 +40,9 @@ final class AiValues {
         { "alibaba", "qwen", "qwq" },
     };
     private static final Set<String> MODEL_ID_PREFIXES = new HashSet<>(Arrays.asList(
-        "openai", "azure", "azure_ai", "anthropic", "bedrock", "google", "googleai", "google_vertexai", "vertex_ai", "vertexai", "models",
+        "openai", "azure", "azure_ai", "anthropic", "bedrock", "google", "gemini", "googleai", "google_vertexai", "vertex_ai", "vertexai", "models",
         "cohere", "mistral", "mistralai", "meta", "deepseek", "xai", "alibaba", "accounts", "us", "eu", "apac", "global"));
+    private static final String[] REGIONS_WITH_OTHER_PRICES = { "jp.", "au.", "in.", "ca.", "us-gov." };
     private static final Set<String> VENDOR_HOSTS = new HashSet<>(Arrays.asList(
         "api.openai.com", "api.anthropic.com", "generativelanguage.googleapis.com", "api.cohere.com", "api.cohere.ai", "api.mistral.ai",
         "api.deepseek.com", "api.x.ai", "api.groq.com", "api.perplexity.ai", "api.voyageai.com", "api.together.xyz", "api.fireworks.ai"));
@@ -111,7 +112,9 @@ final class AiValues {
     }
 
     /**
-     * A model ID without its vendor and region prefixes or a version suffix, in lower case.
+     * A model ID without its vendor and region prefixes or a version suffix, in lower case. Of an ARN only the part
+     * after its last "/" is read. The Bedrock regions whose prices are higher keep their prefix, so that no price is
+     * found for them.
      *
      * @param model the model ID
      * @return the key to look the price up with
@@ -120,6 +123,9 @@ final class AiValues {
     static String normalizeModelKey(@Nonnull String model) {
         String key = model.trim().toLowerCase(Locale.ROOT);
         while (true) {
+            if (key.startsWith("arn:")) {
+                key = key.substring(key.lastIndexOf('/') + 1);
+            }
             Matcher matcher = MODEL_PREFIX_END.matcher(key);
             if (!matcher.find() || matcher.start() <= 0 || !MODEL_ID_PREFIXES.contains(key.substring(0, matcher.start()))) {
                 break;
@@ -161,7 +167,17 @@ final class AiValues {
         }
         String[] parts = model.trim().toLowerCase(Locale.ROOT).split("/", -1);
         String vendor = vendorOf(parts[parts.length - 1]);
-        return vendor != null ? vendor : vendorOf(normalizeModelKey(model));
+        if (vendor != null) {
+            return vendor;
+        }
+        String name = normalizeModelKey(model);
+        for (String region : REGIONS_WITH_OTHER_PRICES) {
+            if (name.startsWith(region)) {
+                name = normalizeModelKey(name.substring(region.length()));
+                break;
+            }
+        }
+        return vendorOf(name);
     }
 
     /**
