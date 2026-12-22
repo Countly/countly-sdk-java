@@ -1057,7 +1057,8 @@ public class ModuleAi extends ModuleBase {
         }
 
         /**
-         * Record the tool calls of a run that called no model. Observability level 0 records none.
+         * Record the tool calls of a run that called no model. Observability level 0 records none. The tools that a model
+         * asked for belong to its call, see {@link AiInteraction#setTools(java.util.List)}.
          *
          * @param run the run and its tool calls
          */

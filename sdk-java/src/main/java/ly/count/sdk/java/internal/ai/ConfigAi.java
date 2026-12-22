@@ -43,8 +43,9 @@ public class ConfigAi {
     }
 
     /**
-     * Set what leaves the app: 0 (default) the interactions only, 1 adds one event for each tool call, 2 adds the
-     * tool argument values, the error texts of tools, and the text previews of prompts and answers.
+     * Set what leaves the app: 0 (default) one event for each model call, 1 adds one event for each tool call, 2 adds the
+     * argument values and error texts of tools, and text previews of prompts, answers and reasoning. The error text of the
+     * model provider, the names of the tools a call asked for and the comment of a rating are sent at every level.
      *
      * @param level 0, 1 or 2
      * @return the same config object for convenient linking
@@ -143,8 +144,12 @@ public class ConfigAi {
 
     /**
      * Add or change the price of a model in US dollars per 1,000,000 tokens. The name also covers every longer name,
-     * such as a dated version of the model. For a model in the SDK's price table the rates given replace the table's;
-     * for another model a rate not given is 0. A later change of the price object has no effect.
+     * such as a dated version of the model. For a model in the SDK's price table the rates given replace the table's,
+     * see {@link AiModelPrice} for other models. A later change of the price object has no effect.
+     * <p>
+     * The table has the public list prices, so the cost is an estimate: discounts, batch prices, service tiers, regional
+     * prices, tool fees and the higher rates of some models for long prompts are not in it. A model that is neither in the
+     * table nor set here has no cost.
      *
      * @param model the model, not empty
      * @param price the price, with at least one rate of at least 0
@@ -164,8 +169,9 @@ public class ConfigAi {
     }
 
     /**
-     * Set a function that returns the app's own ID of the current run. The SDK calls it once for each generation that
-     * has no run ID; {@code null} or an empty answer makes the SDK generate one.
+     * Set a function that returns the app's own ID of the current run. The SDK asks it once for each generation that has
+     * no run ID, on the thread that starts the call when an adapter observes it, else on the thread that records it.
+     * {@code null} or an empty answer makes the SDK generate one.
      *
      * @param provider the function
      * @return the same config object for convenient linking
@@ -196,7 +202,8 @@ public class ConfigAi {
 
     /**
      * Backend mode only: set a function that returns the device ID of the user the current request serves, for
-     * example from a thread local that a web filter sets. It is asked when a call gives no device ID.
+     * example from a thread local that a web filter sets. It is asked when a call gives no device ID, on the thread that
+     * starts the call when an adapter observes it, else on the thread that records it.
      *
      * @param provider the function
      * @return the same config object for convenient linking

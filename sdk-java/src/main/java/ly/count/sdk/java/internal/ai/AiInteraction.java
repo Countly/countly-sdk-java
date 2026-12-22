@@ -152,7 +152,7 @@ public class AiInteraction {
     }
 
     /**
-     * Sets how long the first token of a streamed answer took.
+     * Sets how long the first token of a streamed answer took. A token of the reasoning counts too.
      *
      * @param timeToFirstTokenMs the duration in milliseconds, {@code null} when not measured
      * @return this object, for chaining
@@ -329,8 +329,9 @@ public class AiInteraction {
     }
 
     /**
-     * Sets the tools the model asked for. Observability level 1 sends one event for each, level 2 also their
-     * arguments.
+     * Sets the tools the model asked for, each with its outcome when the app saw it. Their names are always sent,
+     * observability level 1 sends one event for each, level 2 also their arguments and error texts. Do not record them with
+     * {@link ModuleAi.Ai#recordToolCalls(AiToolRun)} too, or they count twice.
      *
      * @param tools the tool calls, {@code null} for none
      * @return this object, for chaining

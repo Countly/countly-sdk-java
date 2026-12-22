@@ -2,7 +2,8 @@ package ly.count.sdk.java.internal.ai;
 
 /**
  * Prices of a model in US dollars per 1,000,000 tokens. A rate left unset keeps the SDK's rate for a model in its
- * price table, and is 0 for any other model.
+ * price table. For any other model the input and output rates are then 0, the cache rates are the input rate, and
+ * reasoning costs the output rate.
  */
 public class AiModelPrice {
     Double inputPerMillion;
