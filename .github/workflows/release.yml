@@ -40,6 +40,7 @@ jobs:
       publish_tasks: ${{ steps.plan.outputs.publish_tasks }}
       published_modules: ${{ steps.plan.outputs.published_modules }}
       prerelease: ${{ steps.release.outputs.prerelease }}
+      changelog_url: ${{ steps.notes.outputs.changelog_url }}
       notes: ${{ steps.notes.outputs.notes }}
     steps:
       - name: Only tags can be released
@@ -277,5 +278,5 @@ jobs:
           title: New ${{ github.repository }} version ${{ env.TAG }} published by ${{ inputs.requested_by || github.actor }}
           description: |
             Release URL: ${{ env.RELEASE_URL }}
-            Click [here](${{ github.server_url }}/${{ github.repository }}/blob/${{ env.TAG }}/CHANGELOG.md) to view the change log.
+            Click [here](${{ needs.plan.outputs.changelog_url }}) to view the change log.
             `${{ needs.plan.outputs.notes || steps.release.outputs.body }}`

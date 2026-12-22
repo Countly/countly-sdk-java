@@ -158,9 +158,13 @@ def cmd_check_sources(args):
 
 
 def cmd_notes(args):
-    """Writes the tag's changelog section as the notes output; leaves it out when the section is missing or empty, so
-    the announcement sends the GitHub release text."""
+    """Writes the link to the tag's changelog at the tag as changelog_url, and the tag's changelog section as the notes
+    output; leaves the notes out when the section is missing or empty, so the announcement sends the GitHub release
+    text."""
     config, plan = read_plan(args.plan)
+    changelog = config["artifacts"][plan.artifacts[0].key]["changelog"]
+    url = f"https://github.com/{config['repository']}/blob/{plan.tag}/{changelog}"
+    outputs({"changelog_url": url})
     notes, _ = sources.release_notes(REPO_ROOT, plan, config)
     notes = notes.strip()
     if not notes:
