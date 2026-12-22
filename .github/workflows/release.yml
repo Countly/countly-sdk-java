@@ -42,6 +42,7 @@ jobs:
       prerelease: ${{ steps.release.outputs.prerelease }}
       changelog_url: ${{ steps.notes.outputs.changelog_url }}
       notes: ${{ steps.notes.outputs.notes }}
+      slack_notes: ${{ steps.notes.outputs.slack_notes }}
     steps:
       - name: Only tags can be released
         if: github.ref_type != 'tag'
@@ -267,7 +268,7 @@ jobs:
               "repository": "${{ github.repository }}",
               "tag_name": "${{ env.TAG }}",
               "actor": ${{ toJSON(inputs.requested_by || github.actor) }},
-              "body": ${{ toJSON(needs.plan.outputs.notes || steps.release.outputs.body) }},
+              "body": ${{ toJSON(needs.plan.outputs.slack_notes || steps.release.outputs.body) }},
               "html_url": "${{ env.RELEASE_URL }}"
             }
       - name: Discord

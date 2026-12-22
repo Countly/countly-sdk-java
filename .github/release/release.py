@@ -31,6 +31,8 @@ REPO_ROOT = HERE.parents[1]
 PUBLIC_KEY = HERE / "countly-sdk-signing.asc"
 RELEASE_KEY_FINGERPRINT = "FC8DB0DE234A273BA45E562FB8C83A079A5BBD0C"
 TARGETS = ["production", "test"]
+# Slack caps a message text block at 3000 characters; the rest is room for the Slack workflow's own text.
+SLACK_NOTES_LIMIT = 2800
 
 
 def summary(lines):
@@ -158,9 +160,9 @@ def cmd_check_sources(args):
 
 
 def cmd_notes(args):
-    """Writes the link to the tag's changelog at the tag as changelog_url, and the tag's changelog section as the notes
-    output; leaves the notes out when the section is missing or empty, so the announcement sends the GitHub release
-    text."""
+    """Writes the link to the tag's changelog at the tag as changelog_url, and the tag's changelog section as notes for
+    Discord with a copy clipped to fit Slack as slack_notes; leaves out both notes when the section is missing or empty,
+    so the announcement sends the GitHub release text."""
     config, plan = read_plan(args.plan)
     changelog = config["artifacts"][plan.artifacts[0].key]["changelog"]
     url = f"https://github.com/{config['repository']}/blob/{plan.tag}/{changelog}"
@@ -170,7 +172,7 @@ def cmd_notes(args):
     if not notes:
         print(f"::warning::no changelog section for {plan.tag}, the announcement sends the GitHub release text")
         return
-    outputs({"notes": notes})
+    outputs({"notes": notes, "slack_notes": sources.clip_notes(notes, SLACK_NOTES_LIMIT, f"...\nFull changelog: {url}")})
 
 
 def cmd_check_absent(args):

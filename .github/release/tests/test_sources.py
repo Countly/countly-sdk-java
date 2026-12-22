@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from plan import plan_for_tag
-from sources import changelog_section, check_version_sources
+from sources import changelog_section, check_version_sources, clip_notes
 from tests.support import repository_config, write_core, write_file
 
 
@@ -65,6 +65,27 @@ class SourcesTest(unittest.TestCase):
         self.assertIsNone(changelog_section(text, "26.9.0"))
         fenced = "## 26.9.0\r\n* Add the repository:\r\n```markdown\r\n## Not a release\r\n```\r\n## 26.8.0\r\n"
         self.assertEqual(changelog_section(fenced, "26.9.0"), "* Add the repository:\n```markdown\n## Not a release\n```\n")
+
+    def test_notes_that_fit_are_not_clipped(self):
+        """Notes exactly as long as the limit come back unchanged, without the tail."""
+        notes = "* Added a.\n\n* Fixed b."
+        self.assertEqual(clip_notes(notes, len(notes), "...\nmore"), notes)
+
+    def test_clipped_notes_keep_whole_lines_and_end_with_the_tail(self):
+        """The cut falls after the last whole line that fits with the tail, filling the limit exactly here."""
+        notes = "* Added a.\n* Added b.\n\n* Fixed c.\n* Fixed d."
+        clipped = clip_notes(notes, 30, "...\nmore")
+        self.assertEqual(clipped, "* Added a.\n* Added b.\n...\nmore")
+        self.assertEqual(len(clipped), 30)
+
+    def test_clipping_drops_the_blank_line_before_the_tail(self):
+        """A blank line kept just before the cut does not end up between the notes and the tail."""
+        notes = "* Added a.\n\n* Fixed c.\n* Fixed d."
+        self.assertEqual(clip_notes(notes, 25, "...\nmore"), "* Added a.\n...\nmore")
+
+    def test_a_first_line_longer_than_the_limit_leaves_only_the_tail(self):
+        """When not even the first line fits, the clipped notes are the tail alone, with no blank line above it."""
+        self.assertEqual(clip_notes("* " + "a" * 40 + "\n* Fixed b.", 30, "...\nmore"), "...\nmore")
 
     def test_a_missing_changelog_is_reported(self):
         self.write_sdk("26.9.0", "26.9.0", "26.9.0", "")
