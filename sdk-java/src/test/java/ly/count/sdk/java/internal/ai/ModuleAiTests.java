@@ -580,6 +580,41 @@ public class ModuleAiTests {
     }
 
     /**
+     * What the app passes is copied when the call is recorded, nested values too: a later change by the app reaches no
+     * event that waits, in client and in backend mode.
+     */
+    @Test
+    public void whatTheAppPasses_isCopiedWhenTheCallIsRecorded() {
+        for (boolean backend : new boolean[] { false, true }) {
+            Countly.instance().halt();
+            Config config = backend ? backendConfig() : config();
+            config.ai.setObservabilityLevel(2);
+            init(config);
+            List<Object> parts = new ArrayList<>(Collections.singletonList("a"));
+            JSONObject json = new JSONObject().put("list", new JSONArray().put("a"));
+            Map<String, Object> metadata = new LinkedHashMap<>();
+            metadata.put("usage", map("parts", parts, "none", null));
+            metadata.put("json", json);
+            metadata.put("array", new JSONArray().put(json));
+            List<Object> filters = new ArrayList<>(Collections.singletonList("open"));
+
+            ai().recordInteraction(new AiInteraction().setModel("gpt-4o").setDeviceId(backend ? "user-1" : null).setProviderMetadata(metadata)
+                .setTools(Collections.singletonList(new AiToolCall("search").setArguments(map("filters", filters)))));
+            parts.add("added later");
+            json.put("later", true).getJSONArray("list").put("added later");
+            metadata.put("later", true);
+            filters.add("added later");
+
+            JSONArray events = new JSONArray(backend ? AiTestAccess.sendBackendEventsAndReadRequest().get("events") : sentEvents());
+            Assert.assertEquals(3, events.length());
+            JSONObject sent = events.getJSONObject(0).getJSONObject("segmentation").getJSONObject("provider_metadata");
+            JSONObject expected = new JSONObject("{\"usage\":{\"parts\":[\"a\"],\"none\":null},\"json\":{\"list\":[\"a\"]},\"array\":[{\"list\":[\"a\"]}]}");
+            Assert.assertTrue("backend mode " + backend + ": " + sent, expected.similar(sent));
+            Assert.assertEquals("[\"open\"]", events.getJSONObject(2).getJSONObject("segmentation").getString("param_value"));
+        }
+    }
+
+    /**
      * No prompt, answer or argument text loses its call: what is nested too deep or has too many digits is plain text.
      */
     @Test(timeout = 60_000)
@@ -1148,6 +1183,21 @@ public class ModuleAiTests {
             }
         }
         return events;
+    }
+
+    /**
+     * Moves the queued events into a request.
+     *
+     * @return the "events" parameter of the first stored request that has one
+     */
+    private static String sentEvents() {
+        AiTestAccess.sendEvents();
+        for (Map<String, String> request : AiTestAccess.storedRequests()) {
+            if (request.containsKey("events")) {
+                return request.get("events");
+            }
+        }
+        throw new AssertionError("no request with events");
     }
 
     /**

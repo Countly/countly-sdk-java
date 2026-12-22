@@ -714,7 +714,7 @@ public class ModuleAi extends ModuleBase {
     }
 
     /**
-     * The provider metadata that JSON can hold, as one JSON object.
+     * A copy of the provider metadata that JSON can hold, as one JSON object.
      *
      * @param metadata the values given
      * @param method the public method or the adapter, for the log
@@ -727,12 +727,12 @@ public class ModuleAi extends ModuleBase {
             return kept;
         }
         for (Map.Entry<String, ?> entry : metadata.entrySet()) {
-            Object value = entry.getValue();
-            if (AiJson.write(value) == null) {
+            Object value = AiJson.copy(entry.getValue());
+            if (value == null) {
                 warn(method, "a provider_metadata value can't be written as JSON and is left out", "w206");
                 continue;
             }
-            kept.put(String.valueOf(entry.getKey()), value == null ? JSONObject.NULL : JSONObject.wrap(value));
+            kept.put(String.valueOf(entry.getKey()), value);
         }
         return kept;
     }
