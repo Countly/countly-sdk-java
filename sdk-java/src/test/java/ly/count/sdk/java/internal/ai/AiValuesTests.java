@@ -306,6 +306,18 @@ public class AiValuesTests {
     }
 
     /**
+     * Audio and image input tokens have no rate of their own, so they are billed at the text rate, and the fresh input
+     * count still leaves them out.
+     */
+    @Test
+    public void audioAndImageInput_isBilledAtTheTextRate() {
+        AiUsage usage = new AiUsage().setInput(100).setOutput(5).setCacheRead(20).setInputAudio(30).setInputImage(10);
+        Assert.assertEquals("priced_modality_approx", cost("gpt-4o", usage).priced);
+        assertCosts(cost("gpt-4o", usage), "cost_input", 0.0002, "cost_output", 0.00005, "cost_cache_read", 0.000025, "cost_total", 0.000275, "cost_cache_saved", 0.000025);
+        Assert.assertEquals(40, AiValues.splitUsage(usage).fresh.intValue());
+    }
+
+    /**
      * The cost marker says why a cost is missing.
      */
     @Test

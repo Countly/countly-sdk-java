@@ -180,8 +180,10 @@ final class AiCost {
         boolean ownReasoningRate = price.reasoning != null && price.reasoning != 0;
         double reasoning = ownReasoningRate ? usage.part("reasoning").doubleValue() : 0;
         double cacheRead = usage.part("cache_read").doubleValue();
+        // the table has no audio or image rates, so those input tokens are billed at the text rate
+        double textRateInput = usage.fresh.doubleValue() + usage.part("input_audio").doubleValue() + usage.part("input_image").doubleValue();
         Result result = new Result(PRICED);
-        result.parts.put("cost_input", usage.fresh.doubleValue() * price.input / PER_TOKEN);
+        result.parts.put("cost_input", textRateInput * price.input / PER_TOKEN);
         result.parts.put("cost_cache_read", cacheRead * cacheReadRate / PER_TOKEN);
         result.parts.put("cost_cache_write", usage.part("cache_write").doubleValue() * cacheWriteRate / PER_TOKEN);
         result.parts.put("cost_output", Math.max(usage.output.doubleValue() - reasoning, 0) * price.output / PER_TOKEN);
