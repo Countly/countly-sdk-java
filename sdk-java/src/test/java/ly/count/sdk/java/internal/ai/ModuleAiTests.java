@@ -935,6 +935,20 @@ public class ModuleAiTests {
     }
 
     /**
+     * Backend mode does not check consent, for AI events as for plain ones: the app knows what each of its users
+     * agreed to.
+     */
+    @Test
+    public void backendMode_leavesTheConsentOfItsUsersToTheApp() {
+        initBackend(backendConfig().setRequiresConsent(true));
+
+        Countly.instance().backendM().recordEvent("user-1", "purchase", 1, null, null, null, null);
+        Assert.assertNotNull(ai().recordInteraction(sampleInteraction().setDeviceId("user-1")));
+
+        Assert.assertEquals(Collections.singletonMap("user-1", Arrays.asList("purchase", INTERACTION)), backendEvents());
+    }
+
+    /**
      * In backend mode a failing provider falls back to the configured device ID, without a warning.
      */
     @Test
