@@ -186,7 +186,8 @@ public class Countly implements Usage {
     }
 
     /**
-     * Stop Countly SDK. Stops all tasks.
+     * Stop Countly SDK. Stops all tasks. Model calls that an AI adapter observes and that are still open are recorded as
+     * incomplete.
      * In backend mode it first sends what is queued, for at most one request timeout. The queues of backend mode are
      * only in memory, so call it before the process ends: what is not sent by then is lost.
      */

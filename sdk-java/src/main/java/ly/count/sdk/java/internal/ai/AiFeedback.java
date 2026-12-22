@@ -2,7 +2,8 @@ package ly.count.sdk.java.internal.ai;
 
 /**
  * A rating of an answer. The prompt ID is the run ID to rate the whole run, or the event ID of one generation together
- * with its run ID.
+ * with its run ID. Only a thumbs up and a thumbs down count in the satisfaction that AI Analytics shows, not a label of
+ * its own.
  */
 public class AiFeedback {
     final String promptId;
