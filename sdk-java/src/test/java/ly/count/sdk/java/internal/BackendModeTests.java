@@ -159,6 +159,41 @@ public class BackendModeTests {
     }
 
     /**
+     * A number that is not finite costs only itself: every record keeps the rest, nothing is thrown into the app and
+     * the maps the app gave stay as they are.
+     */
+    @Test
+    public void aNumberThatIsNotFinite_costsOnlyItself() {
+        ModuleBackendMode.BackendMode backendMode = moduleBackendMode.new BackendMode();
+        Map<String, Object> given = Collections.unmodifiableMap(TestUtils.map("nan", Double.NaN, "infinite", Float.POSITIVE_INFINITY, "level", 5));
+
+        backendMode.recordEvent("u1", "login", 1, Double.NaN, Double.POSITIVE_INFINITY, given, 1_646_640_780_130L);
+        backendMode.recordEvent("u1", "logout", 1, 1.5, 2.5, null, 1_646_640_780_130L);
+        JSONArray events = moduleBackendMode.eventQueues.get("u1");
+        Assert.assertEquals(2, events.length());
+        Assert.assertEquals("{\"level\":5}", events.getJSONObject(0).getJSONObject("segmentation").toString());
+        Assert.assertFalse(events.getJSONObject(0).has("sum"));
+        Assert.assertFalse(events.getJSONObject(0).has("dur"));
+        Assert.assertEquals(1.5, events.getJSONObject(1).getDouble("sum"), 0);
+        Assert.assertEquals(2.5, events.getJSONObject(1).getDouble("dur"), 0);
+
+        moduleBackendMode.eventQueues.clear();
+        backendMode.recordException("u1", "message", "stack", given, null, 1_646_640_780_130L);
+        backendMode.recordUserProperties("u1", given, 1_646_640_780_130L);
+        backendMode.sessionUpdate("u1", Double.NaN, 1_646_640_780_130L);
+        backendMode.sessionEnd("u1", Double.POSITIVE_INFINITY, 1_646_640_780_130L);
+        List<Params> sent = new ArrayList<>();
+        for (Request request : SDKCore.instance.requestQueueMemory) {
+            sent.add(request.params);
+        }
+        Assert.assertEquals(4, sent.size());
+        Assert.assertEquals("{\"level\":5}", new JSONObject(sent.get(0).get("crash")).getJSONObject("_custom").toString());
+        Assert.assertEquals("{\"custom\":{\"level\":5}}", sent.get(1).get("user_details"));
+        Assert.assertEquals("0.0", sent.get(2).get("session_duration"));
+        Assert.assertEquals("0.0", sent.get(3).get("session_duration"));
+    }
+
+    /**
      * It validates the functionality of 'recordView' method against invalid data.
      */
     @Test

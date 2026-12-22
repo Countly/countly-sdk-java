@@ -1,11 +1,13 @@
 package ly.count.sdk.java.internal;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
+import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Assert;
 import org.junit.Test;
@@ -52,6 +54,38 @@ public class ModuleEventsTests {
 
         //check if event was recorded correctly and size of event queue is equal to size of events in queue
         TestUtils.validateEventInEQ(eKeys[0], segmentation, 1, 45.9, 32.0, 0, 1, "_CLY_", null, "", null);
+    }
+
+    /**
+     * A number that is not finite costs only itself: a segmentation value is left out like any other value that cannot
+     * be sent, a sum and a duration as if they were not given. The event keeps the rest, its IDs too, and is sent.
+     */
+    @Test
+    public void recordEvent_leavesOutNumbersThatAreNotFinite() {
+        init(TestUtils.getConfigEvents(3));
+
+        BigDecimal large = new BigDecimal("123456789012345678901234567890");
+        Map<String, Object> segmentation = TestUtils.map("nan", Double.NaN, "infinite", Float.POSITIVE_INFINITY, "huge", new BigDecimal("1e400"), "large", large, "weight", 67);
+        Countly.instance().events().recordEvent(eKeys[0], segmentation, 1, Double.NaN, Double.POSITIVE_INFINITY);
+        Countly.instance().events().startEvent(eKeys[1]);
+        Countly.instance().events().endEvent(eKeys[1], null, 1, Double.NEGATIVE_INFINITY);
+        Countly.instance().events().recordEvent(eKeys[2], null, 1, 1.5, 2.5);
+
+        List<EventImpl> sent = TestUtils.readEventsFromRequest();
+        Assert.assertEquals(3, sent.size());
+        EventImpl first = sent.get(0);
+        Assert.assertEquals(TestUtils.map("large", large.toBigInteger(), "weight", 67), first.segmentation);
+        Assert.assertNull(first.sum);
+        Assert.assertNull(first.duration);
+        Assert.assertNotNull(first.id);
+        Assert.assertNull(sent.get(1).sum);
+        Assert.assertEquals(first.id, sent.get(1).peid);
+        Assert.assertEquals(1.5, sent.get(2).sum, 0);
+        Assert.assertEquals(2.5, sent.get(2).duration, 0);
+        // three segmentation values, and the two sums and the duration
+        JSONObject codes = SDKCore.instance.healthCheckCounter.snapshot().optJSONObject("lc");
+        Assert.assertEquals(3, codes.getInt("w206"));
+        Assert.assertEquals(3, codes.getInt("w750"));
     }
 
     /**

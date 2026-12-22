@@ -237,20 +237,25 @@ public class ModuleUserProfile extends ModuleBase {
 
     /**
      * Applies the pending modifications to the custom properties of the changes, with their keys cut
-     * to the key length limit and their string values cut to the value size limit.
+     * to the key length limit and their string values cut to the value size limit. A modification whose
+     * result is not a finite number is left out.
      *
      * @param changes the changes to send
      * @param limits the SDK behavior settings in effect
-     * @throws JSONException if a modification cannot be written
      */
-    private void applyOps(final JSONObject changes, @Nonnull ConfigurationProvider limits) throws JSONException {
+    private void applyOps(final JSONObject changes, @Nonnull ConfigurationProvider limits) {
         if (!ops.isEmpty() && !changes.has(CUSTOM_KEY)) {
             changes.put(CUSTOM_KEY, new JSONObject());
         }
         for (OpParams opParam : ops) {
             String key = UtilsInternalLimits.truncateKey(opParam.key, limits.getMaxKeyLength(), L, "[ModuleUserProfile] applyOps");
             Object value = UtilsInternalLimits.truncateIfString(opParam.value, limits.getMaxValueSize(), L, "[ModuleUserProfile] applyOps");
-            opParam.op.valueTransformer.apply(changes.getJSONObject(CUSTOM_KEY), key, value);
+            try {
+                opParam.op.valueTransformer.apply(changes.getJSONObject(CUSTOM_KEY), key, value);
+            } catch (JSONException e) {
+                L.w("[ModuleUserProfile] applyOps, a modification of the key [" + key + "] can't be sent, it is left out: " + e);
+                L.recordLogCode("w750");
+            }
         }
     }
 
@@ -308,6 +313,10 @@ public class ModuleUserProfile extends ModuleBase {
             return;
         }
 
+        if (isNotFinite(key, value)) {
+            return;
+        }
+
         if (!UtilsListingFilters.applyUserPropertyFilter(key, internalConfig.getConfigurationProvider())) {
             L.w("[ModuleUserProfile] modifyCustomData, key [" + key + "] is filtered out by the user property filter of the SDK behavior settings, ignoring the modification");
             return;
@@ -316,6 +325,22 @@ public class ModuleUserProfile extends ModuleBase {
         ops.add(new OpParams(key, value, mod));
         applyCacheLimitToModifications();
         isSynced = false;
+    }
+
+    /**
+     * Whether a value is or holds a number that is not finite, which JSON cannot hold, so it is ignored with a warning.
+     *
+     * @param key the key of the property
+     * @param value the value
+     * @return {@code true} for a value that cannot be sent
+     */
+    private boolean isNotFinite(@Nullable String key, @Nullable Object value) {
+        if (Utils.isFinite(value)) {
+            return false;
+        }
+        L.w("[ModuleUserProfile] the value of the key [" + key + "] is not a finite number, it is ignored");
+        L.recordLogCode("w750");
+        return true;
     }
 
     /**
@@ -336,6 +361,9 @@ public class ModuleUserProfile extends ModuleBase {
             String key = entry.getKey();
             if (!isPredefinedKey(key) && !UtilsListingFilters.applyUserPropertyFilter(key, configProvider)) {
                 L.w("[ModuleUserProfile] setPropertiesInternal, key [" + key + "] is filtered out by the user property filter of the SDK behavior settings, it will not be set");
+                continue;
+            }
+            if (isNotFinite(key, entry.getValue())) {
                 continue;
             }
             accepted.put(key, entry.getValue());

@@ -1,11 +1,14 @@
 package ly.count.sdk.java.internal;
 
+import java.util.Collections;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 import ly.count.sdk.java.Countly;
 import ly.count.sdk.java.User;
+import org.json.JSONObject;
 import org.junit.After;
+import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -54,6 +57,31 @@ public class ModuleUserProfileTests {
             "byear", 1999,
             "gender", "M"
         )));
+    }
+
+    /**
+     * A value that is not a finite number, which JSON cannot hold, is ignored. It keeps neither the other properties
+     * from being sent nor the next event from being recorded, and neither does a product that grows out of range.
+     */
+    @Test
+    public void aNumberThatIsNotFinite_costsNoOtherPropertyAndNoEvent() {
+        Countly.instance().init(TestUtils.getConfigEvents(1000));
+        Countly.instance().userProfile().setProperty("ratio", Double.NaN);
+        Countly.instance().userProfile().setProperty("list", new Object[] { 1, Double.POSITIVE_INFINITY });
+        Countly.instance().userProfile().setProperty("level", 5);
+        Countly.instance().userProfile().saveMax("best", Double.POSITIVE_INFINITY);
+        Countly.instance().userProfile().push("scores", Double.NaN);
+        Countly.instance().userProfile().multiply("size", 1e200);
+        Countly.instance().userProfile().multiply("size", 1e200);
+        Countly.instance().userProfile().increment("visits");
+
+        Countly.instance().events().recordEvent("login");
+
+        Assert.assertEquals(Collections.singletonList("login"), TestUtils.keysInEQ());
+        Map<String, String>[] requests = TestUtils.getCurrentRQ();
+        Assert.assertEquals(1, requests.length);
+        JSONObject expected = new JSONObject("{\"custom\":{\"level\":5,\"size\":{\"$mul\":1e200},\"visits\":{\"$inc\":1}}}");
+        Assert.assertTrue(requests[0].get("user_details"), expected.similar(new JSONObject(requests[0].get("user_details"))));
     }
 
     /**
