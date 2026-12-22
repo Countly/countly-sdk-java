@@ -317,6 +317,27 @@ public class AiValuesTests {
     }
 
     /**
+     * A copy has the values of the original in the types of the JSON library, and one JSON cannot hold has no copy.
+     */
+    @Test
+    public void aCopy_holdsTheSameValues() {
+        Map<String, Object> value = new LinkedHashMap<>();
+        value.put("text", "a");
+        value.put("whole", 5);
+        value.put("fraction", 0.1f);
+        value.put("yes", true);
+        value.put("none", null);
+        value.put("list", new Object[] { 1L, new int[] { 2, 3 }, Collections.emptyMap() });
+        JSONObject expected = new JSONObject("{\"text\":\"a\",\"whole\":5,\"fraction\":0.1,\"yes\":true,\"none\":null,\"list\":[1,[2,3],{}]}");
+        Object copy = AiJson.copy(value);
+        Assert.assertTrue(copy + " is like " + expected, expected.similar(copy));
+        Assert.assertSame(JSONObject.NULL, AiJson.copy(null));
+        Assert.assertNull(AiJson.copy(new Object()));
+        Assert.assertNull(AiJson.copy(new BigDecimal("1e400")));
+        Assert.assertNull(AiJson.copy(Collections.singletonList(Double.NaN)));
+    }
+
+    /**
      * A map of the app that throws while it is read, as one that another thread changes does, has no text.
      */
     @Test

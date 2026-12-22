@@ -47,6 +47,44 @@ final class AiJson {
     }
 
     /**
+     * A copy of a value as JSON holds it, which a later change of the value does not reach: an object as a
+     * {@link JSONObject}, an array as a {@link JSONArray} and an empty value as {@link JSONObject#NULL}.
+     *
+     * @param value the value
+     * @return the copy, {@code null} when JSON cannot hold the value
+     */
+    @Nullable
+    static Object copy(@Nullable Object value) {
+        String text = write(value);
+        return text == null ? null : jsonValue(parse(text));
+    }
+
+    /**
+     * A value that was read from JSON text, in the types of the JSON library.
+     *
+     * @param value the value
+     * @return the value to put into a JSON object or array
+     */
+    @Nonnull
+    private static Object jsonValue(@Nullable Object value) {
+        if (value instanceof Map) {
+            JSONObject object = new JSONObject();
+            for (Map.Entry<?, ?> entry : ((Map<?, ?>) value).entrySet()) {
+                object.put((String) entry.getKey(), jsonValue(entry.getValue()));
+            }
+            return object;
+        }
+        if (value instanceof List) {
+            JSONArray array = new JSONArray();
+            for (Object item : (List<?>) value) {
+                array.put(jsonValue(item));
+            }
+            return array;
+        }
+        return value == null ? JSONObject.NULL : value;
+    }
+
+    /**
      * Writes one value into the text.
      *
      * @param value the value
@@ -65,7 +103,7 @@ final class AiJson {
             out.append(value);
         } else if (value instanceof BigInteger || value instanceof BigDecimal) {
             BigInteger digits = value instanceof BigDecimal ? ((BigDecimal) value).unscaledValue() : (BigInteger) value;
-            if (digits.abs().compareTo(TOO_LONG) >= 0) {
+            if (digits.abs().compareTo(TOO_LONG) >= 0 || Double.isInfinite(((Number) value).doubleValue())) {
                 return false;
             }
             out.append(value);
