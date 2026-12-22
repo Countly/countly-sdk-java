@@ -328,14 +328,15 @@ public class ModuleUserProfile extends ModuleBase {
         }
 
         synchronized (lockChanges) {
-            ops.add(new OpParams(key, value, mod));
+            ops.add(new OpParams(key, Utils.finite(value), mod));
             applyCacheLimitToModifications();
             isSynced = false;
         }
     }
 
     /**
-     * Whether a value is or holds a number that is not finite, which JSON cannot hold, so it is ignored with a warning.
+     * Whether a value is a number that is not finite, which JSON cannot hold, so it is ignored. Warns about it, and about
+     * such a number in a list, which is left out of it.
      *
      * @param key the key of the property
      * @param value the value
@@ -345,9 +346,9 @@ public class ModuleUserProfile extends ModuleBase {
         if (Utils.isFinite(value)) {
             return false;
         }
-        L.w("[ModuleUserProfile] the value of the key [" + key + "] is not a finite number, it is ignored");
+        L.w("[ModuleUserProfile] the value of the key [" + key + "] is or has a number that is not finite, that number is left out");
         L.recordLogCode("w750");
-        return true;
+        return value instanceof Number;
     }
 
     /**
@@ -373,7 +374,7 @@ public class ModuleUserProfile extends ModuleBase {
             if (isNotFinite(key, entry.getValue())) {
                 continue;
             }
-            accepted.put(key, entry.getValue());
+            accepted.put(key, Utils.finite(entry.getValue()));
         }
 
         if (accepted.isEmpty()) {

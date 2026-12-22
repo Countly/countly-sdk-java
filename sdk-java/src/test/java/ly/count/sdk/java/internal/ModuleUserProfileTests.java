@@ -1,5 +1,6 @@
 package ly.count.sdk.java.internal;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -62,13 +63,15 @@ public class ModuleUserProfileTests {
 
     /**
      * A value that is not a finite number, which JSON cannot hold, is ignored. It keeps neither the other properties
-     * from being sent nor the next event from being recorded, and neither does a product that grows out of range.
+     * from being sent nor the next event from being recorded, and neither does a product that grows out of range. In an
+     * array only the number is left out, however deep it is.
      */
     @Test
     public void aNumberThatIsNotFinite_costsNoOtherPropertyAndNoEvent() {
         Countly.instance().init(TestUtils.getConfigEvents(1000));
         Countly.instance().userProfile().setProperty("ratio", Double.NaN);
-        Countly.instance().userProfile().setProperty("list", new Object[] { 1, Double.POSITIVE_INFINITY });
+        Countly.instance().userProfile().setProperty("list", new Object[] { 1, Double.POSITIVE_INFINITY, "a" });
+        Countly.instance().userProfile().setProperty("cart", new Object[] { TestUtils.map("id", 7, "price", Double.NaN), Arrays.asList(1, Float.NaN) });
         Countly.instance().userProfile().setProperty("level", 5);
         Countly.instance().userProfile().saveMax("best", Double.POSITIVE_INFINITY);
         Countly.instance().userProfile().push("scores", Double.NaN);
@@ -81,7 +84,7 @@ public class ModuleUserProfileTests {
         Assert.assertEquals(Collections.singletonList("login"), TestUtils.keysInEQ());
         Map<String, String>[] requests = TestUtils.getCurrentRQ();
         Assert.assertEquals(1, requests.length);
-        JSONObject expected = new JSONObject("{\"custom\":{\"level\":5,\"size\":{\"$mul\":1e200},\"visits\":{\"$inc\":1}}}");
+        JSONObject expected = new JSONObject("{\"custom\":{\"list\":[1,\"a\"],\"cart\":[{\"id\":7},[1]],\"level\":5,\"size\":{\"$mul\":1e200},\"visits\":{\"$inc\":1}}}");
         Assert.assertTrue(requests[0].get("user_details"), expected.similar(new JSONObject(requests[0].get("user_details"))));
     }
 
