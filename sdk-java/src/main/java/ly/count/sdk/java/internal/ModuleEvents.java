@@ -188,6 +188,8 @@ public class ModuleEvents extends ModuleBase {
         }
 
         String keyAsGiven = key;
+        Double finiteSum = finiteOrNull(sum, "sum", key);
+        Double finiteDuration = finiteOrNull(dur, "duration", key);
 
         L.d("[ModuleEvents] recordEventInternal, Recording event with key: [" + key + "] and provided event ID of:[" + eventIdOverride + "] and segmentation with:[" + (segmentation == null ? "null" : segmentation.size()) + "] keys");
 
@@ -222,8 +224,26 @@ public class ModuleEvents extends ModuleBase {
             this.previousEventId = eventId;
         }
 
-        addEventToQueue(new EventImpl(key, count, sum, dur, segmentation, L, eventId, pvid, cvid, previousEventIdToSend));
+        addEventToQueue(new EventImpl(key, count, finiteSum, finiteDuration, segmentation, L, eventId, pvid, cvid, previousEventIdToSend));
         notifyContentTrigger(keyAsGiven, eventId, segmentation);
+    }
+
+    /**
+     * The sum or the duration of an event. One that is not a finite number cannot be sent and is left out.
+     *
+     * @param value the value, {@code null} for none
+     * @param name what the value is, for the log
+     * @param key the key of the event, for the log
+     * @return the value, {@code null} when it is not finite
+     */
+    @Nullable
+    private Double finiteOrNull(@Nullable Double value, @Nonnull String name, @Nonnull String key) {
+        if (Utils.isFinite(value)) {
+            return value;
+        }
+        L.w("[ModuleEvents] recordEventInternal, the " + name + " [" + value + "] of the event [" + key + "] is not a finite number, it is left out");
+        L.recordLogCode("w750", HealthCheckCounter.AREA_EVENTS);
+        return null;
     }
 
     /**

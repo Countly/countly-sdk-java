@@ -13,6 +13,7 @@
 * Mitigated an issue where, when the default charset of the JVM was not UTF-8 (as on Windows before Java 18), text outside that charset in events that were waiting to be sent was stored as question marks.
 * Mitigated an issue where a text that ended in half of an emoji, for example after the app cut it, kept the event queue from being stored, so queued events were lost when the app stopped.
 * Mitigated an issue where a time in backend mode that names no date, for example one in nanoseconds, was sent as it was. The current time is used instead.
+* Mitigated an issue where a number that is not finite, such as "NaN", in an event, a crash or a user property threw an exception into the app and kept the queued events from being sent.
 
 ## 26.12.0
 * !! Major breaking change !! New versions of `ly.count.sdk:java` and `ly.count.sdk:java-ui` are published at `https://maven.countly.com` instead of Maven Central. Add the repository once.

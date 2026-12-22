@@ -260,6 +260,20 @@ public class CrashFlowTests {
     }
 
     /**
+     * A segment that is a number which is not finite is left out, and the crash is sent with the others.
+     */
+    @Test
+    public void aSegmentThatIsNotFinite_isLeftOut() {
+        Countly.instance().init(TestUtils.getBaseConfig().enableFeatures(Config.Feature.CrashReporting));
+
+        Countly.instance().crashes().recordHandledException(new IllegalStateException("boom"), TestUtils.map("ratio", Double.NaN, "retries", 2));
+
+        Map<String, String>[] requests = TestUtils.getCurrentRQ();
+        Assert.assertEquals(1, requests.length);
+        Assert.assertEquals("{\"retries\":2}", new JSONObject(requests[0].get("crash")).getJSONObject("_custom").toString());
+    }
+
+    /**
      * Half of an emoji in the message of an error is stored as U+FFFD.
      */
     @Test

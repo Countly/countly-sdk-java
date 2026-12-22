@@ -8,6 +8,7 @@ import java.io.InputStream;
 import java.io.UnsupportedEncodingException;
 import java.lang.reflect.Field;
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -24,6 +25,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import java.util.zip.GZIPOutputStream;
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 
 /**
  * Utility class
@@ -346,7 +348,8 @@ public class Utils {
 
     /**
      * Given value is valid if it is one of the following types: <br>
-     * Boolean, Integer, Long, String, Double, Float, BigDecimal <br>
+     * Boolean, Integer, Long, String, Double, Float, BigDecimal, BigInteger <br>
+     * and, for a number, if it is finite <br>
      * <br>
      * If value is null returns false
      *
@@ -354,7 +357,7 @@ public class Utils {
      * @return true if value is valid, false otherwise
      */
     public static boolean isValidDataType(Object value) {
-        if (value == null) {
+        if (value == null || !isFinite(value)) {
             return false;
         }
 
@@ -365,7 +368,26 @@ public class Utils {
                 value instanceof String ||
                 value instanceof Double ||
                 value instanceof BigDecimal ||
+                value instanceof BigInteger ||
                 value instanceof Float;
+    }
+
+    /**
+     * Whether JSON can hold a value as far as its numbers go: NaN, infinity and a number that a double reads as
+     * infinite cannot be sent, neither alone nor in an array.
+     *
+     * @param value the value, {@code null} for none
+     * @return {@code false} when it is or holds a number that is not finite
+     */
+    static boolean isFinite(@Nullable final Object value) {
+        if (value instanceof Object[]) {
+            return Arrays.stream((Object[]) value).allMatch(Utils::isFinite);
+        }
+        if (!(value instanceof Number)) {
+            return true;
+        }
+        double number = ((Number) value).doubleValue();
+        return !Double.isNaN(number) && !Double.isInfinite(number);
     }
 
     /**

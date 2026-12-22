@@ -2,11 +2,9 @@ package ly.count.sdk.java.internal;
 
 import java.io.PrintWriter;
 import java.io.StringWriter;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import org.json.JSONArray;
@@ -69,7 +67,7 @@ public class ModuleBackendMode extends ModuleBase {
 
         timestamp = validTimestamp(timestamp);
 
-        removeInvalidDataFromSegments(segmentation);
+        segmentation = removeInvalidDataFromSegments(segmentation);
 
         JSONObject jsonObject = buildEventJSONObject(key, count, sum, dur, segmentation, timestamp);
 
@@ -166,7 +164,7 @@ public class ModuleBackendMode extends ModuleBase {
 
         timestamp = validTimestamp(timestamp);
 
-        removeInvalidDataFromSegments(segmentation);
+        segmentation = removeInvalidDataFromSegments(segmentation);
 
         JSONObject crash = new JSONObject();
         crash.put("_error", stacktrace);
@@ -174,7 +172,6 @@ public class ModuleBackendMode extends ModuleBase {
         crash.put("_name", message);
 
         if (crashDetails != null && !crashDetails.isEmpty()) {
-            removeInvalidDataFromSegments(segmentation);
             for (Map.Entry<String, String> entry : crashDetails.entrySet()) {
                 crash.put(entry.getKey(), entry.getValue());
             }
@@ -195,7 +192,7 @@ public class ModuleBackendMode extends ModuleBase {
 
         timestamp = validTimestamp(timestamp);
 
-        removeInvalidDataFromSegments(userProperties);
+        userProperties = removeInvalidDataFromSegments(userProperties);
 
         Map<String, Object> userDetail = new ConcurrentHashMap<>();
         Map<String, Object> customDetail = new ConcurrentHashMap<>();
@@ -270,6 +267,17 @@ public class ModuleBackendMode extends ModuleBase {
         return given;
     }
 
+    /**
+     * Warns about a number of a record that is not finite. JSON cannot hold it, so it is left out.
+     *
+     * @param name what the number is
+     * @param value the number
+     */
+    private void warnNotFinite(String name, Double value) {
+        L.w("[BackendMode] the " + name + " [" + value + "] is not a finite number, it is left out");
+        L.recordLogCode("w750");
+    }
+
     private JSONObject buildEventJSONObject(String key, int count, Double sum, Double dur, Map<String, Object> segmentation, Long timestamp) {
         Calendar calendar = Calendar.getInstance();
         calendar.setTimeInMillis(timestamp);
@@ -279,13 +287,19 @@ public class ModuleBackendMode extends ModuleBase {
         JSONObject jsonObject = new JSONObject();
         jsonObject.put("key", key);
 
-        jsonObject.put("sum", sum);
+        if (Utils.isFinite(sum)) {
+            jsonObject.put("sum", sum);
+        } else {
+            warnNotFinite("sum", sum);
+        }
 
         if (count > 0) {
             jsonObject.put("count", count);
         }
-        if (dur != null) {
+        if (Utils.isFinite(dur)) {
             jsonObject.put("dur", dur);
+        } else {
+            warnNotFinite("duration", dur);
         }
 
         jsonObject.put("segmentation", segmentation);
@@ -364,14 +378,19 @@ public class ModuleBackendMode extends ModuleBase {
         }
     }
 
+    /**
+     * The values that can be sent: of a supported type, and finite when they are numbers.
+     *
+     * @param segments the values the app gave, which are not changed
+     * @return a copy with the valid ones, or the given map when it is {@code null} or empty
+     */
     protected Map<String, Object> removeInvalidDataFromSegments(Map<String, Object> segments) {
 
         if (segments == null || segments.isEmpty()) {
             return segments;
         }
 
-        int i = 0;
-        List<String> toRemove = new ArrayList<>();
+        Map<String, Object> valid = new HashMap<>(segments);
         for (Map.Entry<String, Object> item : segments.entrySet()) {
             Object type = item.getValue();
 
@@ -379,20 +398,15 @@ public class ModuleBackendMode extends ModuleBase {
                 || type instanceof Integer
                 || type instanceof Long
                 || type instanceof String
-                || type instanceof Double
-                || type instanceof Float;
+                || (type instanceof Double || type instanceof Float) && Utils.isFinite(type);
 
             if (!isValidDataType) {
-                toRemove.add(item.getKey());
+                valid.remove(item.getKey());
                 L.w("[BackendMode] RemoveSegmentInvalidDataTypes: In segmentation Data type '" + type + "' of item '" + item.getValue() + "' isn't valid.");
             }
         }
 
-        for (String k : toRemove) {
-            segments.remove(k);
-        }
-
-        return segments;
+        return valid;
     }
 
     public class BackendMode {
@@ -506,7 +520,7 @@ public class ModuleBackendMode extends ModuleBase {
                 return;
             }
 
-            if (duration < 0) {
+            if (duration < 0 || !Utils.isFinite(duration)) {
                 duration = 0;
             }
 
@@ -532,7 +546,7 @@ public class ModuleBackendMode extends ModuleBase {
                 return;
             }
 
-            if (duration < 0) {
+            if (duration < 0 || !Utils.isFinite(duration)) {
                 duration = 0;
             }
 
