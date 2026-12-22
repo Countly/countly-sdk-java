@@ -34,6 +34,8 @@ public class ModuleUserProfile extends ModuleBase {
     UserProfile userProfileInterface;
     private final Map<String, Object> sets;
     private final List<OpParams> ops;
+    // guards the pending changes, "sets", "ops" and "isSynced", which the app's threads change and the timer saves
+    private final Object lockChanges = new Object();
 
     private static class OpParams {
         final String key;
@@ -276,21 +278,24 @@ public class ModuleUserProfile extends ModuleBase {
     }
 
     /**
-     * Returns &user_details= prefixed url to add to request data when making request to server
+     * Returns &user_details= prefixed url to add to request data when making request to server. The changes it holds
+     * are taken: none is pending afterwards, so one that is made from here on goes into the next request.
      *
      * @return a String user_details url part with provided user data
      */
     private Params prepareRequestParamsForUserProfile() {
-
-        if (isSynced) {
-            L.d("[ModuleUserProfile] prepareRequestParamsForUserProfile, nothing to save returning");
-            return new Params();
-        }
-
-        isSynced = true;
         Params params = new Params();
         final JSONObject json = new JSONObject();
-        perform(json, params);
+        synchronized (lockChanges) {
+            if (isSynced) {
+                L.d("[ModuleUserProfile] prepareRequestParamsForUserProfile, nothing to save returning");
+                return params;
+            }
+
+            isSynced = true;
+            perform(json, params);
+            clearInternal();
+        }
 
         if (!json.isEmpty() || params.has(PICTURE_BYTES) || params.has(PredefinedUserPropertyKeys.PICTURE_PATH)) {
             params.add("user_details", json.toString());
@@ -322,9 +327,11 @@ public class ModuleUserProfile extends ModuleBase {
             return;
         }
 
-        ops.add(new OpParams(key, value, mod));
-        applyCacheLimitToModifications();
-        isSynced = false;
+        synchronized (lockChanges) {
+            ops.add(new OpParams(key, value, mod));
+            applyCacheLimitToModifications();
+            isSynced = false;
+        }
     }
 
     /**
@@ -373,9 +380,11 @@ public class ModuleUserProfile extends ModuleBase {
             return;
         }
 
-        sets.putAll(accepted);
-        applyCacheLimitToCustomProperties();
-        isSynced = false;
+        synchronized (lockChanges) {
+            sets.putAll(accepted);
+            applyCacheLimitToCustomProperties();
+            isSynced = false;
+        }
     }
 
     /**
@@ -489,7 +498,6 @@ public class ModuleUserProfile extends ModuleBase {
 
         ModuleRequests.pushAsync(internalConfig, new Request(generatedParams), false,
             stored -> ModuleRequests.notifyContentTrigger(internalConfig, stored, ContentTriggers.Trigger.userProperties(sentPropertyNames(generatedParams))));
-        clearInternal();
     }
 
     /**
@@ -529,9 +537,11 @@ public class ModuleUserProfile extends ModuleBase {
     protected void clearInternal() {
         L.d("[ModuleUserProfile] clearInternal");
 
-        sets.clear();
-        ops.clear();
-        isSynced = true;
+        synchronized (lockChanges) {
+            sets.clear();
+            ops.clear();
+            isSynced = true;
+        }
     }
 
     @Override
