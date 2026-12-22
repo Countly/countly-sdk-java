@@ -34,7 +34,7 @@ public class AiToolCall {
 
     /**
      * Sets the arguments of the call: a map of named arguments, or a single value. They are sent at observability
-     * level 2 only, each value as JSON text.
+     * level 2 only, each value as JSON text, and at most 100 of one call.
      *
      * @param arguments the arguments, {@code null} for none
      * @return this object, for chaining

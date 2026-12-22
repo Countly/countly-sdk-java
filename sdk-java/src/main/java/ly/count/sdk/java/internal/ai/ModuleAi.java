@@ -28,7 +28,8 @@ import org.json.JSONObject;
  * AI observability: records model calls, tool calls and ratings as the four {@code [CLY]_llm_*} events, through the
  * event queue, or in backend mode through the queue of the device ID each call resolves. Every event of one call gets
  * the same time. The events need the events consent and respect the server's tracking switch; the custom event
- * settings, the event filters and the segmentation limits of the SDK do not apply to them, the AI caps do.
+ * settings, the event filters and the segmentation limits of the SDK do not apply to their fields, the AI caps do. The
+ * number of argument events of a tool call is limited, because the model picks the arguments.
  */
 public class ModuleAi extends ModuleBase {
 
@@ -41,6 +42,7 @@ public class ModuleAi extends ModuleBase {
     static final String RUN = "run";
     private static final String TAG = "[ModuleAi] ";
     private static final String AREA_EVENTS = "events";
+    private static final int MAX_ARGUMENTS = 100;
     private static final Set<String> HOST_TYPES = new HashSet<>(Arrays.asList("vendor_direct", "azure_openai", "gateway", "local_infra", AiValues.UNKNOWN));
     private static final Set<String> BINARY_RATINGS = new HashSet<>(Arrays.asList(AiRating.THUMBS_UP.wireValue, AiRating.THUMBS_DOWN.wireValue));
     static final String PROCESS_DEVICE_ID = UUID.randomUUID().toString();
@@ -317,7 +319,7 @@ public class ModuleAi extends ModuleBase {
 
     /**
      * Records one event for each tool call from level 1, and at level 2 its error text and one event for each argument
-     * value.
+     * value, up to the limit.
      *
      * @param tools the tool calls
      * @param call what every event of the call shares
@@ -346,8 +348,14 @@ public class ModuleAi extends ModuleBase {
         if (level < 2) {
             return;
         }
+        int most = Math.min(MAX_ARGUMENTS, sdkConfig.getConfigurationProvider().getMaxSegmentationValues());
         for (AiToolCall tool : tools) {
-            for (Map.Entry<String, Object> argument : arguments(tool.arguments)) {
+            List<Map.Entry<String, Object>> arguments = arguments(tool.arguments);
+            if (arguments.size() > most) {
+                warn(method, "a tool call has [" + arguments.size() + "] arguments, more than the limit of [" + most + "], the rest is left out", "w203");
+                arguments = arguments.subList(0, most);
+            }
+            for (Map.Entry<String, Object> argument : arguments) {
                 String text = AiValues.paramText(argument.getValue());
                 if (text == null) {
                     L.d(TAG + method + ", an argument value can't be written as JSON and is left out");

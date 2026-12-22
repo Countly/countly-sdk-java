@@ -529,6 +529,56 @@ public class ModuleAiTests {
     }
 
     /**
+     * The model picks the arguments of a tool, so one tool call sends at most 100 argument events, and the rest is
+     * left out with a warning.
+     */
+    @Test
+    public void aToolCall_sendsAtMost100Arguments() {
+        Config config = config();
+        config.ai.setObservabilityLevel(2);
+        init(config);
+        Map<String, Object> arguments = new LinkedHashMap<>();
+        List<Object> names = new ArrayList<>();
+        for (int i = 0; i < 150; i++) {
+            arguments.put("a" + i, 1);
+            names.add("a" + i);
+        }
+        AiToolCall wide = new AiToolCall("wide").setArguments(arguments);
+
+        ai().recordToolCalls(new AiToolRun("run-1", Arrays.asList(wide, wide, new AiToolCall("next").setArguments(map("q", "x")))));
+
+        List<Object> expected = new ArrayList<>(names.subList(0, 100));
+        expected.addAll(names.subList(0, 100));
+        expected.add("q");
+        Assert.assertEquals(expected, values(byKey(aiEvents(), PARAM), "param_name"));
+        Assert.assertEquals(2, logCode("w203"));
+    }
+
+    /**
+     * A lower limit for the values of a segmentation also limits the argument events, and exactly 100 arguments are
+     * no reason for a warning.
+     */
+    @Test
+    public void aLowerSegmentationLimit_alsoLimitsTheArguments() {
+        for (int limit : new int[] { 3, 500 }) {
+            Countly.instance().halt();
+            Config config = config();
+            config.ai.setObservabilityLevel(2);
+            config.setSdkBehaviorSettings(AiTestAccess.limits(100, limit, 100));
+            init(config);
+            Map<String, Object> arguments = new LinkedHashMap<>();
+            for (int i = 0; i < 100; i++) {
+                arguments.put("a" + i, i);
+            }
+
+            ai().recordToolCalls(new AiToolRun("run-1", Collections.singletonList(new AiToolCall("wide").setArguments(arguments))));
+
+            Assert.assertEquals(Math.min(limit, 100), byKey(aiEvents(), PARAM).size());
+            Assert.assertEquals(limit < 100 ? 1 : 0, logCode("w203"));
+        }
+    }
+
+    /**
      * Every event of one call gets the same time, and a given end time wins.
      */
     @Test
