@@ -72,6 +72,11 @@ public class Transport implements X509TrustManager {
     private List<byte[]> certPins = null;   // list of parsed cert pins
     private X509TrustManager defaultTrustManager = null;    // default TrustManager to call along with Network one
 
+    /**
+     * Set for the last requests before the SDK stops, which follow one another without the cool-down between requests.
+     */
+    volatile boolean closing = false;
+
     public Transport() {
     }
 
@@ -486,7 +491,9 @@ public class Transport implements X509TrustManager {
                     }
 
                     try {
-                        if (request.params.has(Params.PARAM_OLD_DEVICE_ID) || request.params.has("token_session")) {
+                        if (closing) {
+                            L.d("[network] the SDK stops, the next request follows without a cool-down");
+                        } else if (request.params.has(Params.PARAM_OLD_DEVICE_ID) || request.params.has("token_session")) {
                             if (config.getNetworkImportantRequestCooldown() > 0) {
                                 Thread.sleep(config.getNetworkImportantRequestCooldown());
                             }

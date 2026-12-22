@@ -21,6 +21,7 @@
 * Mitigated an issue where an event that was recorded in backend mode while another thread moved the queued events into a request could be lost.
 * Mitigated an issue where the end of a session did not send the queued events, which waited for the next timer tick or a full queue.
 * Mitigated an issue where a failure while the SDK was stopping reached the application, left SDK threads running and kept the SDK from being initialized again.
+* Mitigated an issue where the events and requests that backend mode still held when the SDK stopped were lost. "stop" now sends them first, for at most one request timeout.
 
 ## 26.12.0
 * !! Major breaking change !! New versions of `ly.count.sdk:java` and `ly.count.sdk:java-ui` are published at `https://maven.countly.com` instead of Maven Central. Add the repository once.

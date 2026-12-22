@@ -567,7 +567,8 @@ public class Config {
     }
 
     /**
-     * Enable SDK's backend mode.
+     * Enable SDK's backend mode. It keeps its queues only in memory: call {@link Countly#stop()} before the process ends,
+     * which sends what is queued, for at most one request timeout.
      *
      * @return {@code this} instance for method chaining
      */
