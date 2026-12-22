@@ -2,6 +2,8 @@ package ly.count.sdk.java.internal.ai;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 
@@ -15,6 +17,13 @@ final class AiCost {
     static final String UNPRICED_MODEL = "unpriced_model";
     static final String NO_USAGE = "no_usage";
     private static final double PER_TOKEN = 1_000_000;
+    /**
+     * What may follow a name of the table: these versions and variants cost the same as the model they are named
+     * after. One or two digits alone are no version but the next model: claude-opus-5-7 is not claude-opus-5. The
+     * possessive groups read a name of any length in one pass and without recursion.
+     */
+    private static final Pattern VERSION_SUFFIX = Pattern.compile("(?:[-@](?:\\d\\d-\\d{4}|\\d\\d-\\d\\d|\\d{3,8}|v\\d++(?:[.:]\\d++)*+"
+        + "|preview|exp|latest|codex|max|chat|search|api|audio|customtools)(?![^-@]))++");
 
     /**
      * US dollars per 1,000,000 tokens, from the LiteLLM model price list, the same table as the other Countly SDKs.
@@ -89,8 +98,11 @@ final class AiCost {
     }
 
     /**
-     * Finds the price of a model: an exact match first, then the longest table key the model name starts with, then
-     * the longest developer key. A developer price changes the rates it gives of the table's.
+     * Finds the price of a model under the name that matches the most of it, a developer's name before the table's.
+     * A developer's name also matches every longer name, a name of the table only its versions: another variant can
+     * cost many times more or less, so it has no price until the developer sets one. Names are compared as given and
+     * without their vendor prefix, and only the part after the prefix counts for how much they match. The rates that a
+     * developer's price leaves out come from the table.
      *
      * @param model the model name
      * @param overrides the developer prices
@@ -98,39 +110,47 @@ final class AiCost {
      */
     @Nullable
     static Price findPrice(@Nonnull String model, @Nonnull Map<String, AiModelPrice> overrides) {
-        String[] candidates = { model, AiValues.normalizeModelKey(model) };
-        for (String candidate : candidates) {
-            if (overrides.containsKey(candidate) || PRICES.containsKey(candidate)) {
-                return merge(PRICES.get(candidate), overrides.get(candidate));
+        String name = AiValues.normalizeModelKey(model);
+        String tableName = tableName(name);
+        String typed = null;
+        int bestPart = 0;
+        int bestWhole = 0;
+        for (String candidate : overrides.keySet()) {
+            String own = AiValues.normalizeModelKey(candidate);
+            int part = name.startsWith(own) ? own.length() : 0;
+            int whole = model.startsWith(candidate) ? candidate.length() : 0;
+            if (part > bestPart || part == bestPart && whole > bestWhole) {
+                typed = candidate;
+                bestPart = part;
+                bestWhole = whole;
             }
         }
-        for (String candidate : candidates) {
-            String key = longestPrefix(PRICES, candidate);
-            if (key != null) {
-                return merge(PRICES.get(key), overrides.get(key));
-            }
+        if (typed == null || tableName != null && tableName.length() > bestPart) {
+            return tableName == null ? null : PRICES.get(tableName);
         }
-        for (String candidate : candidates) {
-            String key = longestPrefix(overrides, candidate);
-            if (key != null) {
-                return merge(null, overrides.get(key));
-            }
+        String base = tableName(AiValues.normalizeModelKey(typed));
+        if (base == null) {
+            base = tableName;
         }
-        return null;
+        return merge(base == null ? null : PRICES.get(base), overrides.get(typed));
     }
 
     /**
-     * The longest key a model name starts with.
+     * The table's name for a model: the longest one that nothing but a version follows.
      *
-     * @param keys the keys
-     * @param model the model name
-     * @return the key, {@code null} when none matches
+     * @param name the normalized model name
+     * @return the name in the table, {@code null} when it has none for the model
      */
     @Nullable
-    private static String longestPrefix(@Nonnull Map<String, ?> keys, @Nonnull String model) {
+    private static String tableName(@Nonnull String name) {
+        if (PRICES.containsKey(name)) {
+            return name;
+        }
         String best = null;
-        for (String key : keys.keySet()) {
-            if (model.startsWith(key) && (best == null || key.length() > best.length())) {
+        Matcher suffix = VERSION_SUFFIX.matcher(name);
+        for (String key : PRICES.keySet()) {
+            boolean longer = best == null || key.length() > best.length();
+            if (longer && name.startsWith(key) && suffix.region(key.length(), name.length()).matches()) {
                 best = key;
             }
         }
@@ -141,15 +161,12 @@ final class AiCost {
      * A table price with the rates a developer price gives.
      *
      * @param base the table price, {@code null} for none
-     * @param patch the developer price, {@code null} for none
+     * @param patch the developer price
      * @return the merged price
      */
     @Nonnull
-    private static Price merge(@Nullable Price base, @Nullable AiModelPrice patch) {
+    private static Price merge(@Nullable Price base, @Nonnull AiModelPrice patch) {
         Price price = base != null ? base : new Price(0, 0, null, null, null);
-        if (patch == null) {
-            return price;
-        }
         return new Price(
             patch.inputPerMillion != null ? patch.inputPerMillion : price.input,
             patch.outputPerMillion != null ? patch.outputPerMillion : price.output,
