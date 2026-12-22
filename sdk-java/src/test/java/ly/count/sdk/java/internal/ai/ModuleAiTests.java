@@ -707,6 +707,32 @@ public class ModuleAiTests {
     }
 
     /**
+     * A call is sent once, also with nested provider metadata: the first flush empties the event queue, a second one adds
+     * no request, and a restart brings no event back.
+     */
+    @Test
+    public void aCallWithProviderMetadata_isSentOnce() {
+        Config config = config();
+        config.ai.setObservabilityLevel(2);
+        init(config);
+        ai().recordInteraction(new AiInteraction().setModel("gpt-4o").setProviderMetadata(map("region", "eu", "usage", map("parts", Arrays.asList("a", 1))))
+            .setTools(Collections.singletonList(new AiToolCall("search").setArguments(map("q", "x")))));
+        Assert.assertEquals(Arrays.asList(INTERACTION, TOOL_USED, PARAM), AiTestAccess.storedKeys());
+
+        AiTestAccess.sendEvents();
+        Assert.assertEquals(Collections.emptyList(), AiTestAccess.storedKeys());
+        Assert.assertEquals(Collections.singletonList(3), eventsPerRequest());
+        AiTestAccess.sendEvents();
+        Assert.assertEquals(Collections.singletonList(3), eventsPerRequest());
+
+        Countly.instance().stop();
+        init(config());
+        Assert.assertEquals(Collections.emptyList(), AiTestAccess.storedKeys());
+        AiTestAccess.sendEvents();
+        Assert.assertEquals(Collections.singletonList(3), eventsPerRequest());
+    }
+
+    /**
      * A list or a map of the app that throws while it is read, as one that another thread changes does, loses only
      * itself: the rest of the call is recorded, and the app gets its IDs.
      */
@@ -1368,6 +1394,21 @@ public class ModuleAiTests {
             }
         }
         throw new AssertionError("no request with events");
+    }
+
+    /**
+     * How many events each stored request has, for the requests with events.
+     *
+     * @return the counts, in the order of the requests
+     */
+    private static List<Integer> eventsPerRequest() {
+        List<Integer> counts = new ArrayList<>();
+        for (Map<String, String> request : AiTestAccess.storedRequests()) {
+            if (request.containsKey("events")) {
+                counts.add(new JSONArray(request.get("events")).length());
+            }
+        }
+        return counts;
     }
 
     /**
