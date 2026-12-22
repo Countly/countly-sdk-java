@@ -49,9 +49,16 @@ public class Countly implements Usage {
             return INSTANCE.sdk == null;
         }
 
-        private static void empty() {
-            INSTANCE.L = null;
-            INSTANCE.sdk = null;
+        /**
+         * Lets the next init start, unless one started already after another thread stopped the same instance.
+         *
+         * @param stopped the core that was stopped
+         */
+        private static void empty(SDKCore stopped) {
+            if (INSTANCE.sdk == stopped) {
+                INSTANCE.L = null;
+                INSTANCE.sdk = null;
+            }
         }
     }
 
@@ -159,12 +166,17 @@ public class Countly implements Usage {
      * or {@link #stop()} to keep data
      */
     public static void stop(boolean clearData) {
-        if (isInitialized()) {
-            if (cly.L != null) {
-                cly.L.i("[Countly] Stopping SDK");
+        SDKCore running = cly.sdk;
+        Log logger = cly.L;
+        if (running != null) {
+            if (logger != null) {
+                logger.i("[Countly] Stopping SDK");
             }
-            cly.sdk.stop(clearData);
-            SingletonHolder.empty();
+            try {
+                running.stop(clearData);
+            } finally {
+                SingletonHolder.empty(running);
+            }
         } else {
             //todo fix in the future
             //if(cly.L != null) {

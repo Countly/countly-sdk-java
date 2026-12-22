@@ -370,15 +370,17 @@ public class ModuleBackendMode extends ModuleBase {
     }
 
     private void addRequestToRequestQ(Request request) {
-        synchronized (SDKCore.instance.lockBRQStorage) {
+        // not the static instance, which is gone when a call ends after the SDK stopped
+        SDKCore core = internalConfig.sdk;
+        synchronized (core.lockBRQStorage) {
             L.d("[BackendMode] addRequestToRequestQ");
-            if (internalConfig.getConfigurationProvider().getRequestQueueMaxSize() == SDKCore.instance.requestQueueMemory.size()) {
+            if (internalConfig.getConfigurationProvider().getRequestQueueMaxSize() == core.requestQueueMemory.size()) {
                 L.d("[BackendMode] addRequestToRequestQ: In Memory request queue is full, dropping oldest request: " + request.params.toString());
-                SDKCore.instance.requestQueueMemory.remove();
+                core.requestQueueMemory.remove();
             }
 
-            SDKCore.instance.requestQueueMemory.add(request);
-            SDKCore.instance.networking.check(internalConfig);
+            core.requestQueueMemory.add(request);
+            core.networking.check(internalConfig);
         }
     }
 

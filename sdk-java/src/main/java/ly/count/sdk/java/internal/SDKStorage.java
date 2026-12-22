@@ -54,13 +54,16 @@ public class SDKStorage implements StorageProvider {
     }
 
     public void stop(InternalConfig config, boolean clear) {
-        Storage.await(L);
-        if (clear) {
-            storablePurge(config, null);
-            jsonFileStorage.clearAndSave();
+        try {
+            Storage.await(L);
+            if (clear) {
+                storablePurge(config, null);
+                jsonFileStorage.clearAndSave();
+            }
+        } finally {
+            jsonFileStorage = null;
+            Storage.stop();
         }
-        jsonFileStorage = null;
-        Storage.stop();
     }
 
     private static String getName(Storable storable) {

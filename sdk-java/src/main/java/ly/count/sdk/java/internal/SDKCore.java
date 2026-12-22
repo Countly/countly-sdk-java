@@ -35,6 +35,7 @@ public class SDKCore {
     protected Queue<Request> requestQueueMemory = null;
     protected final Object lockBRQStorage = new Object();
     private final Object lockTimer = new Object();
+    private final Object lockStop = new Object();
     //guarded by lockTimer for writes
     volatile CountlyTimer countlyTimer;
     private ModuleConfiguration moduleConfiguration;
@@ -177,21 +178,72 @@ public class SDKCore {
     }
 
     /**
-     * Stop sdk core
+     * Stop sdk core. A step that fails or is interrupted does not keep the next ones from running, and the interrupt is
+     * still set afterwards.
      *
      * @param clear if true, clear all data
      * @deprecated use {@link #halt()} instead
      */
     public void stop(final boolean clear) {
-        if (instance == null) {
-            return;
-        }
-        stopping = true;
+        synchronized (lockStop) {
+            if (instance == null || config == null) {
+                return;
+            }
+            // an interrupt from before the stop would cut its first wait short
+            boolean interrupted = Thread.interrupted();
+            stopping = true;
 
-        if (networking != null) {
-            networking.stop(config);
-        }
+            if (networking != null) {
+                interrupted |= runStopStep("stop networking", () -> networking.stop(config));
+            }
+            interrupted |= runStopStep("stop the timer", this::stopTimer);
 
+            L.i("[SDKCore] Stopping Countly SDK" + (clear ? " and clearing all data" : ""));
+
+            for (ModuleBase module : modules.values()) {
+                interrupted |= runStopStep("stop " + module.getClass(), () -> {
+                    module.stop(config, clear);
+                    module.setActive(false);
+                });
+            }
+
+            modules.clear();
+            moduleMappings.clear();
+            L.setHealthCheckCounter(null);
+            healthCheckCounter = null;
+            interrupted |= runStopStep("end the log gathering", () -> L.endLogGathering(!clear));
+            interrupted |= runStopStep("stop the storage", () -> sdkStorage.stop(config, clear));//from original super class
+
+            user = null;
+            moduleConfiguration = null;
+            config = null;
+            instance = null;
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    /**
+     * Runs one step of a stop. A failure is logged, so the next step runs too.
+     *
+     * @param name what the step does, for the log
+     * @param step the step
+     * @return whether the thread was interrupted during the step; the interrupt is taken back, so it ends only this step
+     */
+    private boolean runStopStep(@Nonnull String name, @Nonnull Runnable step) {
+        try {
+            step.run();
+        } catch (Throwable e) {
+            L.e("[SDKCore] stop, failed to " + name + ", [" + e + "]");
+        }
+        return Thread.interrupted();
+    }
+
+    /**
+     * Stops the global timer and waits for a tick that runs.
+     */
+    private void stopTimer() {
         CountlyTimer timerToStop;
         synchronized (lockTimer) {
             timerToStop = countlyTimer;
@@ -200,29 +252,6 @@ public class SDKCore {
         if (timerToStop != null) {
             timerToStop.stopTimer();
         }
-
-        L.i("[SDKCore] Stopping Countly SDK" + (clear ? " and clearing all data" : ""));
-
-        modules.forEach((feature, module) -> {
-            try {
-                module.stop(config, clear);
-                module.setActive(false);
-            } catch (Throwable e) {
-                L.e("[SDKCore] Exception while stopping " + module.getClass() + " " + e);
-            }
-        });
-
-        modules.clear();
-        moduleMappings.clear();
-        L.setHealthCheckCounter(null);
-        healthCheckCounter = null;
-        L.endLogGathering(!clear);
-        sdkStorage.stop(config, clear);//from original super class
-
-        user = null;
-        moduleConfiguration = null;
-        config = null;
-        instance = null;
     }
 
     /**
@@ -592,7 +621,7 @@ public class SDKCore {
                 networking.init(config, new IStorageForRequestQueue() {
                     @Override
                     public Request getNextRequest() {
-                        synchronized (SDKCore.instance.lockBRQStorage) {
+                        synchronized (lockBRQStorage) {
                             if (requestQueueMemory.isEmpty()) {
                                 return null;
                             }
@@ -603,14 +632,14 @@ public class SDKCore {
 
                     @Override
                     public Boolean removeRequest(Request request) {
-                        synchronized (SDKCore.instance.lockBRQStorage) {
+                        synchronized (lockBRQStorage) {
                             return requestQueueMemory.remove(request);
                         }
                     }
 
                     @Override
                     public Integer remaningRequests() {
-                        synchronized (SDKCore.instance.lockBRQStorage) {
+                        synchronized (lockBRQStorage) {
                             return requestQueueMemory.size() - 1;
                         }
                     }

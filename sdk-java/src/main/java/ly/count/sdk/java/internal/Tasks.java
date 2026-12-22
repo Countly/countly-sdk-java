@@ -137,6 +137,11 @@ public class Tasks {
                         }
                     }
                 }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                if (L != null) {
+                    L.w("[Task] Interrupted while waiting for the running tasks, they end on their own");
+                }
             } catch (Throwable t) {
                 if (L != null) {
                     L.e("[Task] Error while shutting down tasks " + t);
