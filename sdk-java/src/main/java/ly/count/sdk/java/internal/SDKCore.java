@@ -178,8 +178,8 @@ public class SDKCore {
     }
 
     /**
-     * Stop sdk core. A step that fails or is interrupted does not keep the next ones from running, and the interrupt is
-     * still set afterwards.
+     * Stop sdk core. In backend mode what is queued is sent first, unless all data is cleared. A step that fails or is
+     * interrupted does not keep the next ones from running, and the interrupt is still set afterwards.
      *
      * @param clear if true, clear all data
      * @deprecated use {@link #halt()} instead
@@ -191,6 +191,9 @@ public class SDKCore {
             }
             // an interrupt from before the stop would cut its first wait short
             boolean interrupted = Thread.interrupted();
+            if (!clear && config.isBackendModeEnabled()) {
+                interrupted |= runStopStep("send the queues of backend mode", this::sendBackendModeQueues);
+            }
             stopping = true;
 
             if (networking != null) {
@@ -238,6 +241,18 @@ public class SDKCore {
             L.e("[SDKCore] stop, failed to " + name + ", [" + e + "]");
         }
         return Thread.interrupted();
+    }
+
+    /**
+     * Sends what the queues of backend mode hold, for at most one request timeout. They are only in memory, so what is
+     * not sent is lost.
+     */
+    private void sendBackendModeQueues() {
+        ModuleBackendMode backendMode = module(ModuleBackendMode.class);
+        if (backendMode != null && networking instanceof DefaultNetworking) {
+            int timeoutSeconds = Math.max(config.getNetworkConnectionTimeout(), config.getNetworkReadTimeout());
+            ((DefaultNetworking) networking).sendLastRequests(config, backendMode::addEventsToRequestQ, timeoutSeconds * 1000L);
+        }
     }
 
     /**

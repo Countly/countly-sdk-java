@@ -29,6 +29,11 @@ public class Tasks {
      */
     private final Map<Long, Future> pending;
 
+    /**
+     * How many tasks were handed over and did not finish yet, their callbacks included. Guarded by {@link #pending}.
+     */
+    private int unfinished = 0;
+
     public static abstract class Task<T> implements Callable<T> {
         Long id;
 
@@ -91,24 +96,17 @@ public class Tasks {
             Future<T> future = executor.submit(new Task<T>(task.id) {
                 @Override
                 public T call() throws Exception {
-                    running = task.id;
-                    T result;
                     try {
-                        result = task.call();
+                        return runNow(task, callback);
                     } finally {
                         synchronized (pending) {
-                            if (!task.id.equals(0L)) {
-                                pending.remove(task.id);
-                            }
-                            running = null;
+                            unfinished--;
+                            pending.notifyAll();
                         }
                     }
-                    if (callback != null) {
-                        callback.call(result);
-                    }
-                    return result;
                 }
             });
+            unfinished++;
 
             if (!task.id.equals(0L)) {
                 pending.put(task.id, future);
@@ -118,8 +116,64 @@ public class Tasks {
         }
     }
 
+    /**
+     * Runs a task and then its callback on the calling thread, which is the one of the executor.
+     *
+     * @param task task to run
+     * @param callback callback to call after the task, {@code null} for none
+     * @param <T> Callable result type
+     * @return the task's result
+     * @throws Exception what the task or its callback threw
+     */
+    private <T> T runNow(Task<T> task, Callback<T> callback) throws Exception {
+        running = task.id;
+        T result;
+        try {
+            result = task.call();
+        } finally {
+            synchronized (pending) {
+                if (!task.id.equals(0L)) {
+                    pending.remove(task.id);
+                }
+                running = null;
+            }
+        }
+        if (callback != null) {
+            callback.call(result);
+        }
+        return result;
+    }
+
     boolean isRunning() {
         return running != null;
+    }
+
+    /**
+     * Waits until no task is left, those that a task or its callback adds included.
+     *
+     * @param timeoutMs how long to wait at most, in milliseconds
+     * @return whether no task is left
+     * @throws InterruptedException when the calling thread is interrupted while it waits
+     */
+    boolean awaitIdle(long timeoutMs) throws InterruptedException {
+        long deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
+        synchronized (pending) {
+            while (unfinished > 0) {
+                long leftMs = TimeUnit.NANOSECONDS.toMillis(deadlineNs - System.nanoTime());
+                if (leftMs <= 0) {
+                    return false;
+                }
+                pending.wait(leftMs);
+            }
+            return true;
+        }
+    }
+
+    /**
+     * Shuts down without waiting for the running task, which is interrupted; tasks that did not start yet are dropped.
+     */
+    void shutdownNow() {
+        executor.shutdownNow();
     }
 
     void shutdown() {

@@ -187,6 +187,8 @@ public class Countly implements Usage {
 
     /**
      * Stop Countly SDK. Stops all tasks.
+     * In backend mode it first sends what is queued, for at most one request timeout. The queues of backend mode are
+     * only in memory, so call it before the process ends: what is not sent by then is lost.
      */
     public void stop() {
         stop(false);

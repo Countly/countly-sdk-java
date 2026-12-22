@@ -23,6 +23,8 @@ public class DefaultNetworking implements Networking {
     Tasks tasks;
     private volatile boolean shutdown;
     private volatile boolean backedOff;
+    //no drain starts while a stop waits for the running one
+    private volatile boolean held;
 
     private final Object recheckLock = new Object();
     //a check asked for while a task ran, which a drain that found the queue empty would otherwise lose:
@@ -74,7 +76,7 @@ public class DefaultNetworking implements Networking {
     @Override
     public boolean check(InternalConfig config) {
         L.d("[Networking] [check] state: shutdown [" + shutdown + "], backed off [" + backedOff + "], tasks running [" + tasks.isRunning() + "], net running [" + tasks.isRunning() + "], device id [" + config.getDeviceId() + "]");
-        if (!shutdown && !backedOff && config.getDeviceId() != null) {
+        if (!shutdown && !held && !backedOff && config.getDeviceId() != null) {
             boolean ownTransportWork = L.isOwnTransportWork();
             boolean drainNow;
             //decided under the lock the end of a drain takes, so a check kept for that end is never kept too late
@@ -452,6 +454,41 @@ public class DefaultNetworking implements Networking {
             check(config);
         } catch (RuntimeException e) {
             L.w("[Networking] endBackoff, failed to restart the request queue drain, [" + e + "]");
+        }
+    }
+
+    /**
+     * Sends the request queue once more before the SDK stops, for a queue that is only in memory: lets the request that
+     * is being sent finish, adds the last requests and drains the queue until it is empty, a request fails or the time
+     * is over. A request that is still being sent then is not waited for, neither here nor in {@link #stop}.
+     *
+     * @param config configuration of the SDK being stopped
+     * @param addLastRequests adds the last requests to the queue
+     * @param timeoutMs how long all of this may take, in milliseconds
+     */
+    void sendLastRequests(@Nonnull InternalConfig config, @Nonnull Runnable addLastRequests, long timeoutMs) {
+        long deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
+        boolean finished = false;
+        held = true;
+        transport.closing = true;
+        try {
+            tasks.awaitIdle(timeoutMs);
+            try {
+                addLastRequests.run();
+            } catch (RuntimeException e) {
+                L.e("[Networking] sendLastRequests, failed to add the last requests, sending what is queued, [" + e + "]");
+            }
+            held = false;
+            check(config);
+            finished = tasks.awaitIdle(TimeUnit.NANOSECONDS.toMillis(deadlineNs - System.nanoTime()));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } finally {
+            if (!finished) {
+                L.w("[Networking] sendLastRequests, the time is over or the stop was interrupted, what is still queued is lost");
+                shutdown = true;
+                tasks.shutdownNow();
+            }
         }
     }
 

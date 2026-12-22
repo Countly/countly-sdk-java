@@ -112,7 +112,7 @@ public class CountlyStopTests {
      * A call for a device that is still running when the SDK stops ends without an exception.
      */
     @Test(timeout = 60_000)
-    public void aBackendCallThatEndsAfterTheStop_doesNotThrow() {
+    public void aBackendCallThatEndsAfterTheStop_doesNotThrow() throws InterruptedException {
         Thread stop = new Thread(() -> Countly.instance().stop());
         Config config = config().enableBackendMode();
         config.setLogListener((message, level) -> {
@@ -123,6 +123,7 @@ public class CountlyStopTests {
         Countly.instance().init(config);
 
         Countly.instance().backendM().sessionBegin("user-1", null, null, null);
+        stop.join();
 
         Assert.assertFalse(Countly.isInitialized());
     }
