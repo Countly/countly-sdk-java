@@ -935,6 +935,7 @@ package ly.count.sdk.java.internal {
     method public void deviceIdChanged(String!, boolean);
     method public boolean recordAiEvent(String, Map<String!,Object!>, long);
     method protected void recordEventInternal(String!, int, Double!, Double!, Map<String!,Object!>!, String!);
+    method public void storeEvents();
     field protected ly.count.sdk.java.internal.EventQueue! eventQueue;
     field protected ly.count.sdk.java.internal.ModuleEvents.Events! eventsInterface;
   }

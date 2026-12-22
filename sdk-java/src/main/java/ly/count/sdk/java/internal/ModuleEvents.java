@@ -92,6 +92,8 @@ public class ModuleEvents extends ModuleBase {
         if (clear) {
             eventQueue.clear();
             timedEvents.clear();
+        } else {
+            eventQueue.store();
         }
     }
 
@@ -249,7 +251,8 @@ public class ModuleEvents extends ModuleBase {
     /**
      * Records an event of the AI module with its own segmentation and time. The server's tracking switch applies; the
      * custom event settings, the event filters and the segmentation limits do not, and the chain of previous custom
-     * event IDs is not moved.
+     * event IDs is not moved. The event waits in memory until {@link #storeEvents()}, which the AI module calls once
+     * for all events of a call.
      *
      * @param key the event key
      * @param segmentation the segmentation, used as given
@@ -273,9 +276,17 @@ public class ModuleEvents extends ModuleBase {
         event.dow = instant.dow;
 
         L.d("[ModuleEvents] recordAiEvent, Recording event with key: [" + key + "] and segmentation with:[" + segmentation.size() + "] keys");
-        addEventToQueue(event);
+        eventQueue.addUnstored(event);
+        checkEventQueueToSend(false);
         notifyContentTrigger(key, eventId, segmentation);
         return true;
+    }
+
+    /**
+     * Stores the queued events with one write.
+     */
+    public void storeEvents() {
+        eventQueue.store();
     }
 
     /**

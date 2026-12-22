@@ -705,6 +705,35 @@ public class ModuleAiTests {
     }
 
     /**
+     * The events of one call are stored with one write, however many there are. In backend mode they wait in memory, so
+     * no file is written.
+     */
+    @Test
+    public void theEventsOfOneCall_areStoredWithOneWrite() {
+        List<AiToolCall> tools = Arrays.asList(new AiToolCall("search").setArguments(map("a", 1, "b", 2)), new AiToolCall("fetch").setArguments(map("c", 3)));
+        for (boolean backend : new boolean[] { false, true }) {
+            Countly.instance().halt();
+            Config config = backend ? backendConfig() : config();
+            config.ai.setObservabilityLevel(2);
+            config.setLogListener((message, level) -> logLines.add(message));
+            init(config);
+            String device = backend ? "user-1" : null;
+            List<Runnable> calls = Arrays.asList(
+                () -> ai().recordInteraction(sampleInteraction().setTools(tools).setDeviceId(device)),
+                () -> ai().recordToolCalls(new AiToolRun("run-1", tools).setDeviceId(device)),
+                () -> ai().recordFeedback(new AiFeedback("run-1", AiRating.THUMBS_UP).setDeviceId(device)));
+            int[] recorded = { 6, 11, 12 };
+
+            for (int i = 0; i < calls.size(); i++) {
+                logLines.clear();
+                calls.get(i).run();
+                Assert.assertEquals(backend ? 0 : 1, linesContaining("Writing EQ to json file"));
+                Assert.assertEquals(recorded[i], backend ? AiTestAccess.backendEventKeys().get(device).size() : aiEvents().size());
+            }
+        }
+    }
+
+    /**
      * Two counts can each be a number while their sum or their cost is none. The event is recorded with the counts,
      * without that sum and without a price, in client and in backend mode.
      */
