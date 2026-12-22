@@ -454,6 +454,56 @@ public class ModuleAiTests {
     }
 
     /**
+     * The IDs that join the events of a run are never cut by the value size limit: the server joins ratings and tool
+     * calls to their model call by them.
+     */
+    @Test
+    public void theIdsThatJoinEvents_areNeverCut() {
+        Config config = config();
+        config.ai.setObservabilityLevel(2);
+        config.setSdkBehaviorSettings(AiTestAccess.limits(20, 100, 100));
+        init(config);
+        String runId = UUID.randomUUID().toString();
+        String parentId = UUID.randomUUID().toString();
+        List<AiToolCall> tools = Collections.singletonList(new AiToolCall("search").setArguments(map("q", "x")));
+
+        AiPromptInfo info = ai().recordInteraction(sampleInteraction().setRunId(runId).setParentRunId(parentId).setTools(tools));
+        ai().recordToolCalls(new AiToolRun(runId, tools));
+        ai().recordFeedback(new AiFeedback(runId, AiRating.THUMBS_UP));
+        ai().recordFeedback(new AiFeedback(info.getEventId(), AiRating.THUMBS_DOWN).setRunId(runId));
+
+        List<AiTestAccess.Event> events = aiEvents();
+        Assert.assertEquals(runId, info.getRunId());
+        Assert.assertEquals(Arrays.asList(INTERACTION, TOOL_USED, PARAM, TOOL_USED, PARAM, FEEDBACK, FEEDBACK), keys(events));
+        List<Object> runIds = new ArrayList<>();
+        List<Object> promptIds = new ArrayList<>();
+        for (AiTestAccess.Event event : events) {
+            runIds.add(event.segmentation.get("run_id"));
+            promptIds.add(event.segmentation.get("prompt_id"));
+        }
+        Assert.assertEquals(Collections.nCopies(7, runId), runIds);
+        Assert.assertEquals(Arrays.asList(info.getEventId(), info.getEventId(), info.getEventId(), runId, runId, runId, info.getEventId()), promptIds);
+        Assert.assertEquals(parentId, byKey(events, INTERACTION).get(0).get("parent_prompt_id"));
+    }
+
+    /**
+     * An ID from the run ID provider is not cut either.
+     */
+    @Test
+    public void anIdOfTheRunIdProvider_isNeverCut() {
+        String runId = UUID.randomUUID().toString();
+        Config config = config();
+        config.ai.setRunIdProvider(() -> runId);
+        config.setSdkBehaviorSettings(AiTestAccess.limits(20, 100, 100));
+        init(config);
+
+        AiPromptInfo info = ai().recordInteraction(sampleInteraction());
+
+        Assert.assertEquals(runId, info.getRunId());
+        Assert.assertEquals(runId, byKey(aiEvents(), INTERACTION).get(0).get("run_id"));
+    }
+
+    /**
      * Every event of one call gets the same time, and a given end time wins.
      */
     @Test
