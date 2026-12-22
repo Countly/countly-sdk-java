@@ -263,7 +263,8 @@ final class AiCost {
     }
 
     /**
-     * Prices a call from its split token counts: every token is billed in exactly one cost part.
+     * Prices a call from its split token counts: every token is billed in exactly one cost part. Without an input
+     * count there is no cost; without an output count only the input is priced.
      *
      * @param model the model name, {@code null} when unknown
      * @param usage the split counts
@@ -272,7 +273,7 @@ final class AiCost {
      */
     @Nonnull
     static Result calculate(@Nullable String model, @Nonnull AiValues.UsageSplit usage, @Nonnull Map<String, AiModelPrice> overrides) {
-        if (!usage.reported) {
+        if (usage.input == null) {
             return new Result(NO_USAGE);
         }
         Price price = model != null ? findPrice(model, overrides) : null;
@@ -281,8 +282,6 @@ final class AiCost {
         }
         double cacheReadRate = price.cacheRead != null ? price.cacheRead : price.input;
         double cacheWriteRate = price.cacheWrite != null ? price.cacheWrite : price.input;
-        boolean ownReasoningRate = price.reasoning != null && price.reasoning != 0;
-        double reasoning = ownReasoningRate ? usage.part("reasoning").doubleValue() : 0;
         double cacheRead = usage.part("cache_read").doubleValue();
         // the table has no audio or image rates, so those input tokens are billed at the text rate
         double textRateInput = usage.fresh.doubleValue() + usage.part("input_audio").doubleValue() + usage.part("input_image").doubleValue();
@@ -290,8 +289,12 @@ final class AiCost {
         result.parts.put("cost_input", textRateInput * price.input / PER_TOKEN);
         result.parts.put("cost_cache_read", cacheRead * cacheReadRate / PER_TOKEN);
         result.parts.put("cost_cache_write", usage.part("cache_write").doubleValue() * cacheWriteRate / PER_TOKEN);
-        result.parts.put("cost_output", Math.max(usage.output.doubleValue() - reasoning, 0) * price.output / PER_TOKEN);
-        result.parts.put("cost_reason", reasoning * (ownReasoningRate ? price.reasoning : 0) / PER_TOKEN);
+        if (usage.output != null) {
+            boolean ownReasoningRate = price.reasoning != null && price.reasoning != 0;
+            double reasoning = ownReasoningRate ? usage.part("reasoning").doubleValue() : 0;
+            result.parts.put("cost_output", (usage.output.doubleValue() - reasoning) * price.output / PER_TOKEN);
+            result.parts.put("cost_reason", reasoning * (ownReasoningRate ? price.reasoning : 0) / PER_TOKEN);
+        }
         result.parts.put("cost_cache_saved", cacheRead * Math.max(price.input - cacheReadRate, 0) / PER_TOKEN);
         double total = 0;
         for (Map.Entry<String, Double> part : result.parts.entrySet()) {
@@ -367,10 +370,13 @@ final class AiCost {
                 return fields;
             }
             fields.put("cost_input", parts.get("cost_input"));
-            fields.put("cost_output", parts.get("cost_output"));
+            if (parts.containsKey("cost_output")) {
+                fields.put("cost_output", parts.get("cost_output"));
+            }
             for (String name : new String[] { "cost_cache_read", "cost_cache_write", "cost_reason", "cost_cache_saved" }) {
-                if (parts.get(name) > 0) {
-                    fields.put(name, parts.get(name));
+                Double part = parts.get(name);
+                if (part != null && part > 0) {
+                    fields.put(name, part);
                 }
             }
             fields.put("cost_total", parts.get("cost_total"));

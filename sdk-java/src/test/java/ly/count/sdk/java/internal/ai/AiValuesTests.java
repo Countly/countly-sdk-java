@@ -507,6 +507,49 @@ public class AiValuesTests {
     }
 
     /**
+     * An output count nobody reported is left out with its parts and its cost, and the input is priced.
+     */
+    @Test
+    public void aMissingOutputCount_leavesItsPartsAndItsCostOut_andPricesTheInput() {
+        AiValues.UsageSplit split = AiValues.splitUsage(new AiUsage().setInput(1000).setCacheRead(400).setReasoning(7).setOutputAudio(3));
+
+        assertCounts(split, "usage_input", 1000, "usage_input_fresh", 600, "usage_cache_read", 400, "usage_total", 1000);
+        Assert.assertTrue(split.reported);
+        Assert.assertFalse(split.clamped);
+        AiCost.Result cost = AiCost.calculate("gpt-4o", split, Collections.emptyMap());
+        Assert.assertEquals("priced", cost.priced);
+        assertCosts(cost, "cost_input", 0.0015, "cost_cache_read", 0.0005, "cost_total", 0.002, "cost_cache_saved", 0.0005);
+    }
+
+    /**
+     * Without an input count there is no cost, and the input's parts are left out.
+     */
+    @Test
+    public void aMissingInputCount_leavesTheCallWithoutACost() {
+        AiValues.UsageSplit split = AiValues.splitUsage(new AiUsage().setOutput(50).setReasoning(20).setCacheRead(5).setInputAudio(4));
+
+        assertCounts(split, "usage_output", 50, "usage_reasoning", 20, "usage_output_text", 30, "usage_total", 50);
+        Assert.assertTrue(split.reported);
+        Assert.assertFalse(split.clamped);
+        for (String model : new String[] { "gpt-4o", "no-such-model" }) {
+            AiCost.Result cost = AiCost.calculate(model, split, Collections.emptyMap());
+            Assert.assertEquals(model, "no_usage", cost.priced);
+            Assert.assertTrue(model, cost.fields().isEmpty());
+        }
+    }
+
+    /**
+     * A reported count of 0 is a count.
+     */
+    @Test
+    public void aReportedCountOf0_isACount() {
+        AiValues.UsageSplit split = AiValues.splitUsage(new AiUsage().setInput(10).setOutput(0));
+
+        assertCounts(split, "usage_input", 10, "usage_input_fresh", 10, "usage_output", 0, "usage_total", 10);
+        assertCosts(AiCost.calculate("gpt-4o", split, Collections.emptyMap()), "cost_input", 0.000_025, "cost_output", 0.0, "cost_total", 0.000_025);
+    }
+
+    /**
      * Every token is billed in exactly one cost part.
      */
     @Test
@@ -598,6 +641,24 @@ public class AiValuesTests {
      */
     private static AiCost.Result cost(String model, AiUsage usage) {
         return AiCost.calculate(model, AiValues.splitUsage(usage), Collections.emptyMap());
+    }
+
+    /**
+     * Asserts the exact set of usage fields and their values.
+     *
+     * @param split the split counts
+     * @param expected names and values, in pairs
+     */
+    private static void assertCounts(AiValues.UsageSplit split, Object... expected) {
+        Map<String, Object> counts = new LinkedHashMap<>();
+        for (int i = 0; i < expected.length; i += 2) {
+            counts.put((String) expected[i], ((Integer) expected[i + 1]).longValue());
+        }
+        Map<String, Object> actual = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> field : split.fields().entrySet()) {
+            actual.put(field.getKey(), ((Number) field.getValue()).longValue());
+        }
+        Assert.assertEquals(counts, actual);
     }
 
     /**

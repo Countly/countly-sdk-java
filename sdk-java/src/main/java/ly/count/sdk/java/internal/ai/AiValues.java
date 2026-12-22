@@ -555,7 +555,7 @@ final class AiValues {
 
     /**
      * Splits reported token counts into parts that never add up to more than their total: each part is cut to what
-     * the earlier ones left.
+     * the earlier ones left. When only one total was reported, the parts of the other one are left out.
      *
      * @param usage the counts, {@code null} for none
      * @return the split counts
@@ -571,13 +571,18 @@ final class AiValues {
             return new UsageSplit(false);
         }
         UsageSplit split = new UsageSplit(true);
-        split.input = totalIn == null ? Integer.valueOf(0) : totalIn;
-        split.output = totalOut == null ? Integer.valueOf(0) : totalOut;
-        Number[] in = take(split.input, INPUT_PARTS, usage, split.parts);
-        Number[] out = take(split.output, OUTPUT_PARTS, usage, split.parts);
-        split.fresh = in[0];
-        split.outputText = out[0];
-        split.clamped = in[1].doubleValue() > split.input.doubleValue() || out[1].doubleValue() > split.output.doubleValue();
+        if (totalIn != null) {
+            Number[] in = take(totalIn, INPUT_PARTS, usage, split.parts);
+            split.input = totalIn;
+            split.fresh = in[0];
+            split.clamped = in[1].doubleValue() > totalIn.doubleValue();
+        }
+        if (totalOut != null) {
+            Number[] out = take(totalOut, OUTPUT_PARTS, usage, split.parts);
+            split.output = totalOut;
+            split.outputText = out[0];
+            split.clamped = split.clamped || out[1].doubleValue() > totalOut.doubleValue();
+        }
         return split;
     }
 
@@ -657,12 +662,13 @@ final class AiValues {
     }
 
     /**
-     * Token counts split into parts that never overlap.
+     * Token counts split into parts that never overlap. A total that was not reported is {@code null}, and its parts
+     * are left out.
      */
     static final class UsageSplit {
         final boolean reported;
-        Number input = 0;
-        Number output = 0;
+        Number input;
+        Number output;
         final Map<String, Number> parts = new LinkedHashMap<>();
         Number fresh = 0;
         Number outputText = 0;
@@ -700,24 +706,34 @@ final class AiValues {
             if (!reported) {
                 return fields;
             }
-            fields.put("usage_input", input);
-            fields.put("usage_input_fresh", fresh);
-            for (String name : INPUT_PARTS) {
-                if (parts.containsKey(name)) {
-                    fields.put("usage_" + name, parts.get(name));
+            if (input != null) {
+                fields.put("usage_input", input);
+                fields.put("usage_input_fresh", fresh);
+                putParts(fields, INPUT_PARTS);
+            }
+            if (output != null) {
+                fields.put("usage_output", output);
+                putParts(fields, OUTPUT_PARTS);
+                if (outputText.doubleValue() != output.doubleValue()) {
+                    fields.put("usage_output_text", outputText);
                 }
             }
-            fields.put("usage_output", output);
-            for (String name : OUTPUT_PARTS) {
-                if (parts.containsKey(name)) {
-                    fields.put("usage_" + name, parts.get(name));
-                }
-            }
-            if (outputText.doubleValue() != output.doubleValue()) {
-                fields.put("usage_output_text", outputText);
-            }
-            fields.put("usage_total", plus(input, output));
+            fields.put("usage_total", plus(input == null ? Integer.valueOf(0) : input, output == null ? Integer.valueOf(0) : output));
             return fields;
+        }
+
+        /**
+         * Adds the parts of one total that were reported.
+         *
+         * @param fields the fields to add to
+         * @param names the names of the parts, in order
+         */
+        private void putParts(@Nonnull Map<String, Object> fields, @Nonnull List<String> names) {
+            for (String name : names) {
+                if (parts.containsKey(name)) {
+                    fields.put("usage_" + name, parts.get(name));
+                }
+            }
         }
     }
 }

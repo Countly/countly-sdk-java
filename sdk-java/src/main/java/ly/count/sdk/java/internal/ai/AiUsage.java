@@ -1,7 +1,8 @@
 package ly.count.sdk.java.internal.ai;
 
 /**
- * Token counts of one model call, as the provider reported them. A count left unset was not reported and is not sent.
+ * Token counts of one model call, as the provider reported them. A count left unset was not reported and is not sent:
+ * without an output count only the input is priced, without an input count the call has no cost.
  * <p>
  * The input count holds every input token, cache reads and cache writes included; the output count holds every output
  * token, reasoning included. The other counts are parts of those two.
