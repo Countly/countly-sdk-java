@@ -102,9 +102,25 @@ public class EventQueue {
         return joinedEventsStr.isEmpty() ? new String[0] : joinedEventsStr.split(DELIMITER);
     }
 
-    public void clear() {
-        SDKCore.instance.sdkStorage.storeEventQueue("");
+    /**
+     * Takes every event out of the queue, in one step with emptying it, so an event that another thread adds
+     * meanwhile is either among them or stays queued.
+     *
+     * @return the events, empty when none was queued
+     */
+    @Nonnull List<EventImpl> takeAll() {
         synchronized (lockEQ) {
+            List<EventImpl> events = getEQ();
+            if (!events.isEmpty()) {
+                clear();
+            }
+            return events;
+        }
+    }
+
+    public void clear() {
+        synchronized (lockEQ) {
+            SDKCore.instance.sdkStorage.storeEventQueue("");
             eventQueueMemoryCache.clear();
         }
     }
