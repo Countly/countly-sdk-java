@@ -67,9 +67,7 @@ public class ModuleBackendMode extends ModuleBase {
     private void recordEventInternal(String deviceID, String key, int count, Double sum, Double dur, Map<String, Object> segmentation, Long timestamp) {
         L.d(String.format("recordEventInternal: deviceID = %s, key = %s,, count = %d, sum = %f, dur = %f, segmentation = %s, timestamp = %d", deviceID, key, count, sum, dur, segmentation, timestamp));
 
-        if (timestamp == null || timestamp < 1) {
-            timestamp = TimeUtils.uniqueTimestampMs();
-        }
+        timestamp = validTimestamp(timestamp);
 
         removeInvalidDataFromSegments(segmentation);
 
@@ -109,9 +107,7 @@ public class ModuleBackendMode extends ModuleBase {
     private void sessionBeginInternal(String deviceID, Map<String, String> metrics, Map<String, String> location, Long timestamp) {
         L.d(String.format("sessionBeginInternal: deviceID = %s, timestamp = %d", deviceID, timestamp));
 
-        if (timestamp == null || timestamp < 1) {
-            timestamp = TimeUtils.uniqueTimestampMs();
-        }
+        timestamp = validTimestamp(timestamp);
 
         Request request = new Request();
         request.params.add("device_id", deviceID);
@@ -135,9 +131,7 @@ public class ModuleBackendMode extends ModuleBase {
     private void sessionUpdateInternal(String deviceID, Double duration, Long timestamp) {
         L.d(String.format("sessionUpdateInternal: deviceID = %s, duration = %f, timestamp = %d", deviceID, duration, timestamp));
 
-        if (timestamp == null || timestamp < 1) {
-            timestamp = TimeUtils.uniqueTimestampMs();
-        }
+        timestamp = validTimestamp(timestamp);
 
         Request request = new Request();
         request.params.add("device_id", deviceID);
@@ -151,9 +145,7 @@ public class ModuleBackendMode extends ModuleBase {
     private void sessionEndInternal(String deviceID, double duration, Long timestamp) {
         L.d(String.format("sessionEndInternal: deviceID = %s, duration = %f, timestamp = %d", deviceID, duration, timestamp));
 
-        if (timestamp == null || timestamp < 1) {
-            timestamp = TimeUtils.uniqueTimestampMs();
-        }
+        timestamp = validTimestamp(timestamp);
 
         //Add events against device ID to request Q
         addEventsAgainstDeviceIdToRequestQ(deviceID);
@@ -172,9 +164,7 @@ public class ModuleBackendMode extends ModuleBase {
     public void recordExceptionInternal(String deviceID, String message, String stacktrace, Map<String, Object> segmentation, Map<String, String> crashDetails, Long timestamp) {
         L.d(String.format("recordExceptionInternal: deviceID = %s, message = %s, stacktrace = %s, segmentation = %s, timestamp = %d", deviceID, message, stacktrace, segmentation, timestamp));
 
-        if (timestamp == null || timestamp < 1) {
-            timestamp = TimeUtils.uniqueTimestampMs();
-        }
+        timestamp = validTimestamp(timestamp);
 
         removeInvalidDataFromSegments(segmentation);
 
@@ -203,9 +193,7 @@ public class ModuleBackendMode extends ModuleBase {
     private void recordUserPropertiesInternal(String deviceID, Map<String, Object> userProperties, Long timestamp) {
         L.d(String.format("recordUserPropertiesInternal: deviceID = %s, userProperties = %s, timestamp = %d", deviceID, userProperties, timestamp));
 
-        if (timestamp == null || timestamp < 1) {
-            timestamp = TimeUtils.uniqueTimestampMs();
-        }
+        timestamp = validTimestamp(timestamp);
 
         removeInvalidDataFromSegments(userProperties);
 
@@ -245,9 +233,7 @@ public class ModuleBackendMode extends ModuleBase {
     void recordDirectRequestInternal(String deviceID, Map<String, String> requestData, Long timestamp) {
         L.d(String.format("recordDirectRequestInternal: deviceID = %s, requestJson = %s, timestamp = %d", deviceID, requestData, timestamp));
 
-        if (timestamp == null || timestamp < 1) {
-            timestamp = TimeUtils.uniqueTimestampMs();
-        }
+        timestamp = validTimestamp(timestamp);
 
         Request request = new Request();
         request.params.add("device_id", deviceID);
@@ -263,6 +249,25 @@ public class ModuleBackendMode extends ModuleBase {
         }
 
         addRequestToRequestQ(request);
+    }
+
+    /**
+     * The time of a record: the one the app gave, or the current time when it gave none or one that names no date, as
+     * a time in nanoseconds does not.
+     *
+     * @param given the time the app gave in milliseconds, {@code null} for none
+     * @return the time in milliseconds
+     */
+    private long validTimestamp(Long given) {
+        if (given == null) {
+            return TimeUtils.uniqueTimestampMs();
+        }
+        if (given < 1 || given > TimeUtils.LAST_DATE_MS) {
+            L.w("[BackendMode] the timestamp [" + given + "] is not valid, the current time is used");
+            L.recordLogCode("w750");
+            return TimeUtils.uniqueTimestampMs();
+        }
+        return given;
     }
 
     private JSONObject buildEventJSONObject(String key, int count, Double sum, Double dur, Map<String, Object> segmentation, Long timestamp) {

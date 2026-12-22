@@ -705,6 +705,31 @@ public class ModuleAiTests {
     }
 
     /**
+     * An end time that names no date, one in nanoseconds for example, is replaced by the current time with a warning,
+     * in client and in backend mode.
+     */
+    @Test
+    public void anEndTimeThatIsNoDate_isReplacedByTheCurrentTime() {
+        for (boolean backend : new boolean[] { false, true }) {
+            for (long endedAt : new long[] { 1_767_225_600_000_000_000L, Long.MAX_VALUE, 253_402_300_800_000L }) {
+                Countly.instance().halt();
+                logLines.clear();
+                Config config = backend ? backendConfig() : config();
+                config.setLogListener((message, level) -> logLines.add(message));
+                init(config);
+                long earliest = System.currentTimeMillis();
+
+                ai().recordInteraction(sampleInteraction().setEndedAt(endedAt).setDeviceId(backend ? "user-1" : null));
+
+                Assert.assertEquals(1, linesContaining("ended_at is not a valid millisecond timestamp, the current time is used"));
+                JSONArray events = new JSONArray(backend ? AiTestAccess.sendBackendEventsAndReadRequest().get("events") : sentEvents());
+                long time = events.getJSONObject(0).getLong("timestamp");
+                Assert.assertTrue(endedAt + " became " + time, time >= earliest && time <= System.currentTimeMillis() + 1000);
+            }
+        }
+    }
+
+    /**
      * Every event of one call gets the same time, and a given end time wins.
      */
     @Test

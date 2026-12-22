@@ -4,9 +4,11 @@ import java.io.File;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import ly.count.sdk.java.Config;
@@ -113,6 +115,47 @@ public class BackendModeTests {
 
         segments = event.getJSONObject("segmentation");
         Assert.assertEquals(TestUtils.keysValues[1], segments.get("name"));
+    }
+
+    /**
+     * A time in nanoseconds names no date. Such a record gets the current time, as one without a time does, and the
+     * last millisecond of the year 9999 is still a date.
+     */
+    @Test
+    public void aTimeThatIsNoDate_isReplacedByTheCurrentTime() {
+        ModuleBackendMode.BackendMode backendMode = moduleBackendMode.new BackendMode();
+        Map<String, String> direct = Collections.singletonMap("key", "value");
+        Map<String, Object> properties = TestUtils.map("name", "A");
+        long lastDate = 253_402_300_799_999L;
+        for (long given : new long[] { 1_767_225_600_000_000_000L, Long.MAX_VALUE, lastDate + 1, 0, -5, lastDate }) {
+            end();
+            long earliest = System.currentTimeMillis();
+            backendMode.recordEvent("u1", "login", 1, null, null, null, given);
+            backendMode.recordView("u1", "home", null, given);
+            backendMode.sessionBegin("u1", Collections.emptyMap(), null, given);
+            backendMode.sessionUpdate("u1", 1, given);
+            backendMode.recordException("u1", "message", "stack", null, null, given);
+            backendMode.recordUserProperties("u1", new HashMap<>(properties), given);
+            backendMode.recordDirectRequest("u1", direct, given);
+            List<Long> times = new ArrayList<>();
+            for (Object event : moduleBackendMode.eventQueues.get("u1")) {
+                times.add(((JSONObject) event).getLong("timestamp"));
+            }
+            moduleBackendMode.eventQueues.clear();
+            backendMode.sessionEnd("u1", 1, given);
+            for (Request request : SDKCore.instance.requestQueueMemory) {
+                times.add(Long.parseLong(request.params.get("timestamp")));
+            }
+
+            Assert.assertEquals(8, times.size());
+            for (long time : times) {
+                if (given == lastDate) {
+                    Assert.assertEquals(lastDate, time);
+                } else {
+                    Assert.assertTrue(given + " became " + time, time >= earliest && time <= System.currentTimeMillis() + 1000);
+                }
+            }
+        }
     }
 
     /**
