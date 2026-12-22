@@ -59,12 +59,62 @@ public class AiValuesTests {
         String[][] cases = {
             { "gpt-4o-mini", "openai" }, { "o3-mini", "openai" }, { "openai/gpt-4.1", "openai" }, { "text-embedding-3-small", "openai" },
             { "claude-sonnet-4-5", "anthropic" }, { "us.anthropic.claude-3-5-sonnet-20240620-v1:0", "anthropic" },
-            { "models/gemini-2.5-flash", "google" }, { "command-r-plus", "cohere" }, { "mistral-large-latest", "mistral" },
+            { "models/gemini-2.5-flash", "google" }, { "gemini/gemini-2.5-flash", "google" }, { "command-r-plus", "cohere" }, { "mistral-large-latest", "mistral" },
             { "Meta-Llama-3.1-8B-Instruct", "meta" }, { "deepseek-chat", "deepseek" }, { "grok-3", "xai" }, { "qwen2.5-72b", "alibaba" },
             { "my-fine-tune", null }, { null, null },
         };
         for (String[] c : cases) {
             Assert.assertEquals(c[0], c[1], AiValues.providerFromModel(c[0]));
+        }
+    }
+
+    /**
+     * A Bedrock name is read without its region or its ARN: these regions have the vendor's own prices.
+     */
+    @Test
+    public void aBedrockName_isReadWithoutItsRegionOrArn() {
+        String[] prefixes = {
+            "us.", "eu.", "apac.", "global.",
+            "arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.",
+            "bedrock/arn:aws:bedrock:eu-west-1:123456789012:inference-profile/eu.",
+            "arn:aws:bedrock:us-east-1::foundation-model/",
+        };
+        for (String prefix : prefixes) {
+            String model = prefix + "anthropic.claude-sonnet-4-5-20250929-v1:0";
+            Assert.assertEquals(prefix, "claude-sonnet-4-5-20250929", AiValues.normalizeModelKey(model));
+            Assert.assertEquals(prefix, "anthropic", AiValues.providerFromModel(model));
+            Assert.assertSame(prefix, AiCost.PRICES.get("claude-sonnet-4-5"), AiCost.findPrice(model, Collections.emptyMap()));
+        }
+    }
+
+    /**
+     * A Bedrock region with higher prices names only the vendor: the call has no price until the developer sets one.
+     */
+    @Test
+    public void aBedrockRegionWithHigherPrices_namesOnlyTheVendor() {
+        String[] prefixes = {
+            "jp.", "au.", "in.", "ca.", "us-gov.", "bedrock/jp.",
+            "arn:aws-us-gov:bedrock:us-gov-west-1:123456789012:inference-profile/us-gov.",
+        };
+        for (String prefix : prefixes) {
+            String model = prefix + "anthropic.claude-sonnet-4-5-20250929-v1:0";
+            Assert.assertEquals(prefix, "anthropic", AiValues.providerFromModel(model));
+            Assert.assertEquals(prefix, "unpriced_model", cost(model, new AiUsage().setInput(5).setOutput(5)).priced);
+        }
+    }
+
+    /**
+     * An ARN that names no model has no vendor and no price.
+     */
+    @Test
+    public void anArnThatNamesNoModel_isUnknown() {
+        String[] models = {
+            "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/a1b2c3d4e5f6",
+            "arn:aws:sagemaker:us-east-1:123456789012:endpoint",
+        };
+        for (String model : models) {
+            Assert.assertNull(model, AiValues.providerFromModel(model));
+            Assert.assertNull(model, AiCost.findPrice(model, Collections.emptyMap()));
         }
     }
 
@@ -252,6 +302,7 @@ public class AiValuesTests {
         Assert.assertEquals("gpt-4o", AiValues.normalizeModelKey("openai/gpt-4o"));
         Assert.assertEquals("claude-3-5-sonnet-20240620", AiValues.normalizeModelKey("us.anthropic.claude-3-5-sonnet-20240620-v1:0"));
         Assert.assertEquals("gemini-2.5-flash", AiValues.normalizeModelKey("models/gemini-2.5-flash"));
+        Assert.assertEquals("gemini-2.5-flash", AiValues.normalizeModelKey("gemini/gemini-2.5-flash"));
         Assert.assertEquals("gpt-4o", AiValues.normalizeModelKey("Azure/GPT-4o"));
         Assert.assertEquals("llama3", AiValues.normalizeModelKey("llama3:8"));
     }
