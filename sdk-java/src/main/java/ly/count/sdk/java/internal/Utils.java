@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -374,20 +375,73 @@ public class Utils {
 
     /**
      * Whether JSON can hold a value as far as its numbers go: NaN, infinity and a number that a double reads as
-     * infinite cannot be sent, neither alone nor in an array.
+     * infinite cannot be sent, neither alone nor in a map, a collection or an array, however deep.
      *
      * @param value the value, {@code null} for none
      * @return {@code false} when it is or holds a number that is not finite
      */
     static boolean isFinite(@Nullable final Object value) {
+        if (value instanceof Number) {
+            double number = ((Number) value).doubleValue();
+            return !Double.isNaN(number) && !Double.isInfinite(number);
+        }
+        Collection<?> items = value instanceof Map ? ((Map<?, ?>) value).values() : itemsOf(value);
+        return items == null || items.stream().allMatch(Utils::isFinite);
+    }
+
+    /**
+     * A value without the numbers in it that are not finite. Everything next to them stays, and the given maps,
+     * collections and arrays are not changed.
+     *
+     * @param value the value, {@code null} for none
+     * @return the value itself when every number in it is finite, else a copy without the others, {@code null} for a
+     *     number that is not finite
+     */
+    @Nullable
+    static Object finite(@Nullable final Object value) {
+        if (isFinite(value)) {
+            return value;
+        }
+        if (value instanceof Number) {
+            return null;
+        }
+        if (value instanceof Map) {
+            Map<Object, Object> kept = new LinkedHashMap<>((Map<?, ?>) value);
+            kept.values().removeIf(item -> item instanceof Number && !isFinite(item));
+            kept.replaceAll((name, item) -> finite(item));
+            return kept;
+        }
+        List<Object> kept = new ArrayList<>(itemsOf(value));
+        kept.removeIf(item -> item instanceof Number && !isFinite(item));
+        kept.replaceAll(Utils::finite);
+        return value instanceof Object[] ? kept.toArray() : kept;
+    }
+
+    /**
+     * The items of a collection or an array.
+     *
+     * @param value the value
+     * @return the items, {@code null} for any other value
+     */
+    @Nullable
+    private static Collection<?> itemsOf(@Nullable final Object value) {
+        if (value instanceof Collection) {
+            return (Collection<?>) value;
+        }
         if (value instanceof Object[]) {
-            return Arrays.stream((Object[]) value).allMatch(Utils::isFinite);
+            return Arrays.asList((Object[]) value);
         }
-        if (!(value instanceof Number)) {
-            return true;
+        if (value instanceof double[]) {
+            return Arrays.stream((double[]) value).boxed().collect(Collectors.toList());
         }
-        double number = ((Number) value).doubleValue();
-        return !Double.isNaN(number) && !Double.isInfinite(number);
+        if (value instanceof float[]) {
+            List<Object> items = new ArrayList<>();
+            for (float item : (float[]) value) {
+                items.add(item);
+            }
+            return items;
+        }
+        return null;
     }
 
     /**
