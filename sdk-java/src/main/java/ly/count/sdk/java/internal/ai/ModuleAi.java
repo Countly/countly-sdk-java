@@ -51,6 +51,7 @@ public class ModuleAi extends ModuleBase {
     static final String PROCESS_DEVICE_ID = UUID.randomUUID().toString();
 
     private final AtomicBoolean warnedProcessId = new AtomicBoolean(false);
+    private final AiOpenCallList openCalls = new AiOpenCallList();
     Ai aiInterface = null;
     private volatile InternalConfig sdkConfig = null;
     // set once at init and read by whichever app thread records, so they are volatile for that thread to see them
@@ -96,6 +97,69 @@ public class ModuleAi extends ModuleBase {
     }
 
     /**
+     * Settles whose a call is that an adapter starts to observe: asks the providers for the IDs that are not given.
+     *
+     * @param adapter the name of the adapter
+     * @param adapterVersion the version of the adapter artifact
+     * @param deviceId the device ID the app gave, {@code null} for none
+     * @param runId the run ID that was given, {@code null} for none
+     * @return the started call
+     */
+    @Nonnull
+    AiStartedCall start(@Nonnull String adapter, @Nonnull String adapterVersion, @Nullable String deviceId, @Nullable String runId) {
+        return new AiStartedCall(this, adapter, adapterVersion, device(deviceId, adapter), runId(runId, adapter));
+    }
+
+    /**
+     * The calls of the adapters that are not recorded yet.
+     *
+     * @return the list
+     */
+    @Nonnull
+    AiOpenCallList openCalls() {
+        return openCalls;
+    }
+
+    /**
+     * Records the calls whose answer the app dropped. This is left to the timer, because the prompt callback of the app
+     * must not run in the middle of another call.
+     */
+    @Override
+    protected void onTimer() {
+        for (AiOpenCalls calls = openCalls.takeDropped(); calls != null; calls = openCalls.takeDropped()) {
+            finish(calls, true);
+        }
+    }
+
+    /**
+     * Records the calls that are still open.
+     */
+    @Override
+    protected void finishOpen() {
+        onTimer();
+        for (int left = openCalls.size(); left > 0; left--) {
+            AiOpenCalls calls = openCalls.takeOldest();
+            if (calls != null) {
+                finish(calls, false);
+            }
+        }
+    }
+
+    /**
+     * Has open calls recorded. One that fails keeps no other back.
+     *
+     * @param calls the calls
+     * @param dropped whether the app dropped their answer
+     */
+    private void finish(@Nonnull AiOpenCalls calls, boolean dropped) {
+        try {
+            calls.finishOpen(dropped);
+        } catch (Throwable e) {
+            L.e(TAG + "finish, an open call can't be recorded, [" + e + "]");
+        }
+    }
+
+    /**
      * Records one generation and the tool events its level allows.
      *
      * @param interaction the generation
@@ -110,14 +174,7 @@ public class ModuleAi extends ModuleBase {
             warn(method, "the interaction is missing, the call is ignored", "w700");
             return null;
         }
-        String runId = text(interaction.runId, method, false);
-        if (runId == null) {
-            runId = providedRunId(method);
-        }
-        if (runId == null) {
-            runId = newId();
-        }
-        Call call = call(method, adapter, adapterVersion, interaction.deviceId, interaction.endedAt, runId, interaction.threadId);
+        Call call = call(method, adapter, adapterVersion, interaction.deviceId, interaction.endedAt, runId(interaction.runId, method), interaction.threadId);
         List<AiToolCall> tools = tools(interaction.tools, method);
         Map<String, Object> fields = interactionFields(interaction, call, tools);
         String eventId = (String) fields.get("event_id");
@@ -471,7 +528,8 @@ public class ModuleAi extends ModuleBase {
      */
     private boolean record(@Nonnull List<AiEvent> aiEvents, @Nonnull Call call) {
         SDKCore core = sdkConfig.sdk;
-        if (core == null) {
+        if (core == null || core.module(ModuleAi.class) != this) {
+            L.d(TAG + call.method + ", the SDK was stopped before the call ended, the call is not recorded");
             return false;
         }
         if (sdkConfig.isBackendModeEnabled()) {
@@ -583,6 +641,22 @@ public class ModuleAi extends ModuleBase {
             return TimeUtils.uniqueTimestampMs();
         }
         return endedAt;
+    }
+
+    /**
+     * The ID of a run: the given one, the run ID provider's, or a new one.
+     *
+     * @param given the run ID that was given
+     * @param method the public method or the adapter, for the log
+     * @return the run ID
+     */
+    @Nonnull
+    private String runId(@Nullable String given, @Nonnull String method) {
+        String runId = text(given, method, false);
+        if (runId == null) {
+            runId = providedRunId(method);
+        }
+        return runId != null ? runId : newId();
     }
 
     /**

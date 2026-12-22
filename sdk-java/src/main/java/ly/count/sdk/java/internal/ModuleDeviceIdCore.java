@@ -144,16 +144,19 @@ public class ModuleDeviceIdCore extends ModuleBase {
             L.recordLogCode("w601");
             return;
         }
-        final Config.DID old = internalConfig.getDeviceId();
-        if (old.id.equals(id)) {
+        if (internalConfig.getDeviceId().id.equals(id)) {
             L.d("[ModuleDeviceIdCore] changeDeviceId, Same id passed to changeDeviceId method, ignoring");
             return;
         }
 
         if (!withMerge) {
+            if (!internalConfig.isBackendModeEnabled()) {
+                SDKCore.instance.finishOpen();
+            }
             stopLogGatheringForDeviceIdChange();
         }
 
+        final Config.DID old = internalConfig.getDeviceId();
         internalConfig.storageProvider.setDeviceIdType(type.name());
         internalConfig.storageProvider.setDeviceID(id);
         internalConfig.setDeviceId(new Config.DID(type.index, id));

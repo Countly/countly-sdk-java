@@ -21,6 +21,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
+import ly.count.sdk.java.internal.ai.AiAdapterCalls;
+import ly.count.sdk.java.internal.ai.AiInteraction;
+import ly.count.sdk.java.internal.ai.AiStartedCall;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.After;
@@ -84,6 +87,25 @@ public class BackendModeStopTests {
         Collections.sort(sorted);
         Assert.assertEquals(Arrays.asList("user-1 purchase,login", "user-2 search", "user-3 begin_session", "user-3 end_session"), sorted);
         Assert.assertFalse(Countly.isInitialized());
+    }
+
+    /**
+     * A model call that is still open is recorded and sent for the user who started it.
+     */
+    @Test(timeout = 60_000)
+    public void stop_sendsTheModelCallsThatAreStillOpen() {
+        AtomicInteger users = new AtomicInteger();
+        Config config = config();
+        config.ai.setDeviceIdProvider(() -> "user-" + users.incrementAndGet());
+        Countly.instance().init(config);
+        for (int i = 0; i < 2; i++) {
+            AiStartedCall started = AiAdapterCalls.start("openai", "1.0.0", null, null);
+            started.keep(dropped -> started.recordInteraction(new AiInteraction().setModel("gpt-4o")), null);
+        }
+
+        Countly.instance().stop();
+
+        Assert.assertEquals(Arrays.asList("user-1 [CLY]_llm_interaction", "user-2 [CLY]_llm_interaction"), received);
     }
 
     /**
