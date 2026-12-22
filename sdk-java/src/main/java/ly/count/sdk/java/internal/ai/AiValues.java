@@ -122,17 +122,18 @@ final class AiValues {
     @Nonnull
     static String normalizeModelKey(@Nonnull String model) {
         String key = model.trim().toLowerCase(Locale.ROOT);
+        Matcher prefixEnd = MODEL_PREFIX_END.matcher(key);
+        int start = 0;
         while (true) {
-            if (key.startsWith("arn:")) {
-                key = key.substring(key.lastIndexOf('/') + 1);
+            if (key.startsWith("arn:", start)) {
+                start = Math.max(start, key.lastIndexOf('/') + 1);
             }
-            Matcher matcher = MODEL_PREFIX_END.matcher(key);
-            if (!matcher.find() || matcher.start() <= 0 || !MODEL_ID_PREFIXES.contains(key.substring(0, matcher.start()))) {
+            if (!prefixEnd.find(start) || !MODEL_ID_PREFIXES.contains(key.substring(start, prefixEnd.start()))) {
                 break;
             }
-            key = key.substring(matcher.start() + 1);
+            start = prefixEnd.end();
         }
-        key = MODEL_VERSION_SUFFIX.matcher(key).replaceFirst("");
+        key = MODEL_VERSION_SUFFIX.matcher(key.substring(start)).replaceFirst("");
         return MODEL_TAG_SUFFIX.matcher(key).replaceFirst("");
     }
 
@@ -491,8 +492,8 @@ final class AiValues {
         if (value instanceof Short || value instanceof Byte) {
             return value.intValue();
         }
-        if (value instanceof BigInteger) {
-            return ((BigInteger) value).bitLength() < 64 ? (Number) value.longValue() : (Number) value.doubleValue();
+        if (value instanceof BigInteger && ((BigInteger) value).bitLength() < 64) {
+            return value.longValue();
         }
         double number = value.doubleValue();
         if (Double.isNaN(number) || Double.isInfinite(number)) {
@@ -539,7 +540,7 @@ final class AiValues {
     }
 
     /**
-     * The sum of two counts: a long when both are whole numbers, a double otherwise.
+     * The sum of two counts: a long when both are whole numbers and a long can hold it, a double otherwise.
      *
      * @param a a count
      * @param b a count
@@ -547,8 +548,9 @@ final class AiValues {
      */
     @Nonnull
     static Number plus(@Nonnull Number a, @Nonnull Number b) {
-        if (isWhole(a) && isWhole(b)) {
-            return a.longValue() + b.longValue();
+        long sum = a.longValue() + b.longValue();
+        if (isWhole(a) && isWhole(b) && sum >= 0) {
+            return sum;
         }
         return a.doubleValue() + b.doubleValue();
     }

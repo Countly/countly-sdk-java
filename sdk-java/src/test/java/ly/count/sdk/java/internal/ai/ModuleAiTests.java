@@ -1,6 +1,7 @@
 package ly.count.sdk.java.internal.ai;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -579,6 +580,63 @@ public class ModuleAiTests {
     }
 
     /**
+     * No prompt, answer or argument text loses its call: what is nested too deep or has too many digits is plain text.
+     */
+    @Test(timeout = 60_000)
+    public void noPromptOrAnswer_canLoseItsCall() {
+        String[] texts = {
+            repeat("[", 100_000), repeat("[", 5000) + repeat("]", 5000), "[" + repeat("7", 3_000_000) + "]", "{\"a\": \"[[[\"" + repeat(", \"b\": {", 50_000),
+        };
+        for (String text : texts) {
+            Countly.instance().halt();
+            Config config = config();
+            config.ai.setObservabilityLevel(2).ai.setTextPreviewLength(10);
+            init(config);
+
+            AiPromptInfo info = ai().recordInteraction(new AiInteraction().setModel("gpt-4o").setTextInput(text).setTextOutput(text)
+                .setTools(Collections.singletonList(new AiToolCall("search").setArguments(map("q", text)))));
+
+            List<AiTestAccess.Event> events = aiEvents();
+            Map<String, Object> row = byKey(events, INTERACTION).get(0);
+            Assert.assertEquals(info.getEventId(), row.get("event_id"));
+            Assert.assertEquals(text.substring(0, 9) + "\u2026", row.get("text_input_preview"));
+            Assert.assertEquals(text.substring(0, 9) + "\u2026", row.get("text_output_preview"));
+            assertNumber("param_value_length", text.length(), byKey(events, PARAM).get(0).get("param_value_length"));
+        }
+    }
+
+    /**
+     * Values nested too deep or with too many digits are left out, and the call is recorded with the rest.
+     */
+    @Test(timeout = 60_000)
+    public void valuesTooDeepOrTooLongToBeJson_areLeftOut_andTheCallIsRecorded() {
+        Config config = config();
+        config.ai.setObservabilityLevel(2);
+        init(config);
+        Map<String, Object> metadata = new LinkedHashMap<>();
+        metadata.put("whole", nested(100));
+        metadata.put("deep", nested(101));
+        metadata.put("deeper", nested(100_000));
+        metadata.put("digits", BigInteger.TEN.pow(100));
+        Map<String, Object> arguments = new LinkedHashMap<>();
+        arguments.put("deep", nested(100_000));
+        arguments.put("q", "x");
+
+        AiPromptInfo info = ai().recordInteraction(new AiInteraction().setModel("gpt-4o").setUsage(new AiUsage().setInput(BigInteger.TEN.pow(400)).setOutput(5))
+            .setLatencyMs(BigInteger.TEN.pow(400)).setProviderMetadata(metadata).setTools(Collections.singletonList(new AiToolCall("search").setArguments(arguments))));
+
+        List<AiTestAccess.Event> events = aiEvents();
+        Map<String, Object> row = byKey(events, INTERACTION).get(0);
+        Assert.assertEquals(info.getEventId(), row.get("event_id"));
+        Assert.assertEquals(Collections.singleton("whole"), ((JSONObject) row.get("provider_metadata")).keySet());
+        assertFields(fields("usage_state", "reported", "usage_output", 5, "usage_total", 5), usage(row));
+        Assert.assertFalse(row.containsKey("latency_total"));
+        Assert.assertEquals(Collections.singletonList("q"), values(byKey(events, PARAM), "param_name"));
+        Assert.assertEquals(3, logCode("w206"));
+        Assert.assertEquals(2, logCode("w750"));
+    }
+
+    /**
      * Every event of one call gets the same time, and a given end time wins.
      */
     @Test
@@ -998,6 +1056,10 @@ public class ModuleAiTests {
         Assert.assertEquals("{\"b\":1,\"a\":[1,2]}", AiValues.paramText(AiAdapterCalls.jsonArguments("{\"b\": 1, \"a\": [1, 2]}")));
         Assert.assertEquals("[1, 2]", AiAdapterCalls.jsonArguments("[1, 2]"));
         Assert.assertEquals("not json", AiAdapterCalls.jsonArguments("not json"));
+        String deep = repeat("{\"a\":", 5000) + "1" + repeat("}", 5000);
+        Assert.assertSame(deep, AiAdapterCalls.jsonArguments(deep));
+        String digits = "{\"a\":" + repeat("7", 300) + "}";
+        Assert.assertSame(digits, AiAdapterCalls.jsonArguments(digits));
     }
 
     /**
@@ -1153,6 +1215,35 @@ public class ModuleAiTests {
         Map<String, Object> rest = new LinkedHashMap<>(segmentation);
         rest.keySet().removeAll(ENVELOPE);
         return rest;
+    }
+
+    /**
+     * Lists inside lists.
+     *
+     * @param levels how many
+     * @return the outer list
+     */
+    private static Object nested(int levels) {
+        List<Object> value = Collections.emptyList();
+        for (int i = 1; i < levels; i++) {
+            value = Collections.singletonList(value);
+        }
+        return value;
+    }
+
+    /**
+     * A text repeated.
+     *
+     * @param text the text
+     * @param times how often
+     * @return the repeated text
+     */
+    private static String repeat(String text, int times) {
+        StringBuilder out = new StringBuilder(text.length() * times);
+        for (int i = 0; i < times; i++) {
+            out.append(text);
+        }
+        return out.toString();
     }
 
     /**

@@ -21,6 +21,10 @@ import org.json.JSONObject;
  */
 final class AiJson {
 
+    private static final int MAX_LEVELS = 100;
+    private static final int MAX_DIGITS = 100;
+    private static final BigInteger TOO_LONG = BigInteger.TEN.pow(MAX_DIGITS);
+
     private AiJson() {
     }
 
@@ -29,12 +33,17 @@ final class AiJson {
      * the shortest text that reads back the same.
      *
      * @param value a string, number, boolean, map, collection, array or {@code null}
-     * @return the text, {@code null} when JSON cannot hold the value (a non-finite number or another type)
+     * @return the text, {@code null} when JSON cannot hold the value: a non-finite number, one of more than 100
+     *     digits, more than 100 levels, another type, or a container that throws while it is read
      */
     @Nullable
     static String write(@Nullable Object value) {
         StringBuilder out = new StringBuilder();
-        return write(value, out, new IdentityHashMap<>()) ? out.toString() : null;
+        try {
+            return write(value, out, new IdentityHashMap<>()) ? out.toString() : null;
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     /**
@@ -42,7 +51,7 @@ final class AiJson {
      *
      * @param value the value
      * @param out the text so far
-     * @param open the containers being written, to refuse a container that holds itself
+     * @param open the containers being written, to refuse one that holds itself and too many levels
      * @return {@code false} when JSON cannot hold the value
      */
     private static boolean write(@Nullable Object value, @Nonnull StringBuilder out, @Nonnull Map<Object, Boolean> open) {
@@ -52,9 +61,13 @@ final class AiJson {
             quote(value.toString(), out);
         } else if (value instanceof Boolean) {
             out.append(value);
-        } else if (value instanceof Integer || value instanceof Long || value instanceof Short || value instanceof Byte || value instanceof BigInteger) {
+        } else if (value instanceof Integer || value instanceof Long || value instanceof Short || value instanceof Byte) {
             out.append(value);
-        } else if (value instanceof BigDecimal) {
+        } else if (value instanceof BigInteger || value instanceof BigDecimal) {
+            BigInteger digits = value instanceof BigDecimal ? ((BigDecimal) value).unscaledValue() : (BigInteger) value;
+            if (digits.abs().compareTo(TOO_LONG) >= 0) {
+                return false;
+            }
             out.append(value);
         } else if (value instanceof Double || value instanceof Float) {
             double number = value instanceof Float ? Double.parseDouble(value.toString()) : (Double) value;
@@ -62,20 +75,47 @@ final class AiJson {
                 return false;
             }
             out.append(fraction(number));
-        } else if (value instanceof Map || value instanceof JSONObject) {
-            return writeObject(value instanceof JSONObject ? ((JSONObject) value).toMap() : (Map<?, ?>) value, out, open);
-        } else if (value instanceof Collection || value instanceof JSONArray) {
-            return writeArray(value instanceof JSONArray ? ((JSONArray) value).toList() : (Collection<?>) value, out, open);
-        } else if (value.getClass().isArray()) {
-            List<Object> items = new ArrayList<>();
-            for (int i = 0; i < Array.getLength(value); i++) {
-                items.add(Array.get(value, i));
-            }
-            return writeArray(items, out, open);
+        } else if (value instanceof Map || value instanceof JSONObject || value instanceof Collection || value instanceof JSONArray || value.getClass().isArray()) {
+            return writeContainer(value, out, open);
         } else {
             return false;
         }
         return true;
+    }
+
+    /**
+     * Writes a container, unless it holds itself or is nested too deep.
+     *
+     * @param container a map, a collection, an array or a JSON object or array
+     * @param out the text so far
+     * @param open the containers being written
+     * @return {@code false} when JSON cannot hold the container
+     */
+    private static boolean writeContainer(@Nonnull Object container, @Nonnull StringBuilder out, @Nonnull Map<Object, Boolean> open) {
+        if (open.size() >= MAX_LEVELS || open.put(container, Boolean.TRUE) != null) {
+            return false;
+        }
+        boolean written;
+        if (container instanceof Map) {
+            written = writeObject((Map<?, ?>) container, out, open);
+        } else if (container instanceof JSONObject) {
+            JSONObject object = (JSONObject) container;
+            Map<String, Object> map = new LinkedHashMap<>();
+            for (String key : object.keySet()) {
+                map.put(key, object.opt(key));
+            }
+            written = writeObject(map, out, open);
+        } else if (container.getClass().isArray()) {
+            List<Object> items = new ArrayList<>();
+            for (int i = 0; i < Array.getLength(container); i++) {
+                items.add(Array.get(container, i));
+            }
+            written = writeArray(items, out, open);
+        } else {
+            written = writeArray((Iterable<?>) container, out, open);
+        }
+        open.remove(container);
+        return written;
     }
 
     /**
@@ -87,9 +127,6 @@ final class AiJson {
      * @return {@code false} when JSON cannot hold a value of the map
      */
     private static boolean writeObject(@Nonnull Map<?, ?> map, @Nonnull StringBuilder out, @Nonnull Map<Object, Boolean> open) {
-        if (open.put(map, Boolean.TRUE) != null) {
-            return false;
-        }
         out.append('{');
         boolean first = true;
         for (Map.Entry<?, ?> entry : map.entrySet()) {
@@ -104,7 +141,6 @@ final class AiJson {
             }
         }
         out.append('}');
-        open.remove(map);
         return true;
     }
 
@@ -116,10 +152,7 @@ final class AiJson {
      * @param open the containers being written
      * @return {@code false} when JSON cannot hold an item
      */
-    private static boolean writeArray(@Nonnull Collection<?> items, @Nonnull StringBuilder out, @Nonnull Map<Object, Boolean> open) {
-        if (open.put(items, Boolean.TRUE) != null) {
-            return false;
-        }
+    private static boolean writeArray(@Nonnull Iterable<?> items, @Nonnull StringBuilder out, @Nonnull Map<Object, Boolean> open) {
         out.append('[');
         boolean first = true;
         for (Object item : items) {
@@ -132,7 +165,6 @@ final class AiJson {
             }
         }
         out.append(']');
-        open.remove(items);
         return true;
     }
 
@@ -205,12 +237,13 @@ final class AiJson {
     }
 
     /**
-     * Reads JSON text, keeping the order of object keys: an object as a map, an array as a list, a whole number as a
-     * long (or a big integer), any other number as a double.
+     * Reads JSON text that an end user or a model may have written, keeping the order of object keys: an object as a
+     * map, an array as a list, a whole number as a long (or a big integer), any other number as a double.
      *
      * @param text the text
      * @return the value, {@code null} for JSON null
-     * @throws IllegalArgumentException when the text is not JSON
+     * @throws IllegalArgumentException when the text is not JSON, and when it is nested deeper than 100 levels or
+     *     holds a number of more than 100 digits: reading it could exhaust the stack or block the app
      */
     @Nullable
     static Object parse(@Nonnull String text) {
@@ -243,6 +276,7 @@ final class AiJson {
     private static final class Reader {
         private final String text;
         int pos = 0;
+        int level = 0;
 
         /**
          * Starts reading a text.
@@ -293,9 +327,8 @@ final class AiJson {
             char c = text.charAt(pos);
             switch (c) {
                 case '{':
-                    return object();
                 case '[':
-                    return array();
+                    return container(c);
                 case '"':
                     return string();
                 case 't':
@@ -314,6 +347,22 @@ final class AiJson {
                     }
                     return number(pos);
             }
+        }
+
+        /**
+         * Reads the object or array that starts here.
+         *
+         * @param opening its first character
+         * @return the object or array
+         */
+        Object container(char opening) {
+            if (level == MAX_LEVELS) {
+                throw error("no more than " + MAX_LEVELS + " levels");
+            }
+            level++;
+            Object container = opening == '{' ? object() : array();
+            level--;
+            return container;
         }
 
         /**
@@ -445,25 +494,17 @@ final class AiJson {
             if (peek('-')) {
                 pos++;
             }
+            int digits = 1;
             if (peek('0')) {
                 pos++;
-            } else if (digit()) {
-                while (digit()) {
-                    pos++;
-                }
             } else {
-                throw error("a number");
+                digits = digits();
             }
             boolean fraction = false;
             if (peek('.')) {
                 fraction = true;
                 pos++;
-                if (!digit()) {
-                    throw error("a digit");
-                }
-                while (digit()) {
-                    pos++;
-                }
+                digits += digits();
             }
             if (peek('e') || peek('E')) {
                 fraction = true;
@@ -471,12 +512,10 @@ final class AiJson {
                 if (peek('+') || peek('-')) {
                     pos++;
                 }
-                if (!digit()) {
-                    throw error("a digit");
-                }
-                while (digit()) {
-                    pos++;
-                }
+                digits += digits();
+            }
+            if (digits > MAX_DIGITS) {
+                throw error("no more than " + MAX_DIGITS + " digits in a number");
             }
             String literal = text.substring(start, pos);
             if (fraction) {
@@ -525,12 +564,19 @@ final class AiJson {
         }
 
         /**
-         * Whether the next character is a digit.
+         * Moves past the digits that start here, at least one.
          *
-         * @return {@code true} when it is
+         * @return how many there are
          */
-        boolean digit() {
-            return pos < text.length() && text.charAt(pos) >= '0' && text.charAt(pos) <= '9';
+        int digits() {
+            int start = pos;
+            while (pos < text.length() && text.charAt(pos) >= '0' && text.charAt(pos) <= '9') {
+                pos++;
+            }
+            if (pos == start) {
+                throw error("a digit");
+            }
+            return pos - start;
         }
 
         /**
