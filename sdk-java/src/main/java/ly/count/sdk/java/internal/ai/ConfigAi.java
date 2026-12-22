@@ -144,7 +144,7 @@ public class ConfigAi {
     /**
      * Add or change the price of a model in US dollars per 1,000,000 tokens. The name also covers every longer name,
      * such as a dated version of the model. For a model in the SDK's price table the rates given replace the table's;
-     * for another model a rate not given is 0.
+     * for another model a rate not given is 0. A later change of the price object has no effect.
      *
      * @param model the model, not empty
      * @param price the price, with at least one rate of at least 0
@@ -159,7 +159,7 @@ public class ConfigAi {
             warn("setModelPrice", "the price needs at least one rate, each a number of at least 0, it is ignored");
             return config;
         }
-        modelPrices.put(model, price);
+        modelPrices.put(model, price.copy());
         return config;
     }
 
