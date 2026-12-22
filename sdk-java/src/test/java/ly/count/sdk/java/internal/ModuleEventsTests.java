@@ -59,6 +59,25 @@ public class ModuleEventsTests {
     }
 
     /**
+     * The events of an AI call are stored once the call is complete, and by a stop that comes before that.
+     */
+    @Test
+    public void recordAiEvent_isStoredByTheEndOfItsCallAndByAStop() {
+        init(TestUtils.getConfigEvents(1000));
+        Assert.assertTrue(moduleEvents.recordAiEvent("[CLY]_llm_interaction", TestUtils.map("run_id", "run-1"), 1_700_000_000_000L));
+        Assert.assertEquals(0, TestUtils.getCurrentEQ().size());
+        moduleEvents.storeEvents();
+        Assert.assertEquals(1, TestUtils.getCurrentEQ().size());
+
+        Assert.assertTrue(moduleEvents.recordAiEvent("[CLY]_llm_tool_used", TestUtils.map("run_id", "run-1"), 1_700_000_000_000L));
+        Countly.instance().stop();
+        Assert.assertEquals(Arrays.asList("[CLY]_llm_interaction", "[CLY]_llm_tool_used"), TestUtils.keysInEQ());
+
+        init(TestUtils.getConfigEvents(1000));
+        Assert.assertEquals(2, moduleEvents.eventQueue.eqSize());
+    }
+
+    /**
      * An event recorded on another thread while the queued events are moved into a request is not lost: it is in that
      * request or stays queued. The two ways the queue is moved are the size and timer check and a content trigger.
      */

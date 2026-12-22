@@ -41,9 +41,29 @@ public class EventQueue {
             L.w("[EventQueue] Event is null, skipping");
             return;
         }
+        synchronized (lockEQ) {
+            addUnstored(event);
+            writeEventQueueToStorage();
+        }
+    }
+
+    /**
+     * Adds an event that {@link #store()} writes to the storage later, for a caller that adds several at once.
+     *
+     * @param event the event
+     */
+    void addUnstored(@Nonnull final EventImpl event) {
         L.d("[EventQueue] Adding event: " + event.key);
         synchronized (lockEQ) {
             eventQueueMemoryCache.add(event);
+        }
+    }
+
+    /**
+     * Writes the queued events to the storage.
+     */
+    void store() {
+        synchronized (lockEQ) {
             writeEventQueueToStorage();
         }
     }

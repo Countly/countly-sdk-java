@@ -125,6 +125,7 @@ public class ModuleAi extends ModuleBase {
         String eventId = (String) fields.get("event_id");
         Map<String, Object> context = context(interaction.agentName, interaction.workflowName, interaction.traceId, method);
         toolEvents(tools, call, eventId, INTERACTION, context);
+        store();
         AiPromptInfo info = new AiPromptInfo(call.runId, eventId, (Integer) fields.get("generation_index"), (String) fields.get("provider"),
             (String) fields.get("model"), (String) fields.get("status"), call.threadId);
         notifyPromptCallback(info, method);
@@ -157,6 +158,7 @@ public class ModuleAi extends ModuleBase {
         Call call = call(method, adapter, adapterVersion, run.deviceId, run.endedAt, runId, run.threadId);
         Map<String, Object> context = context(run.agentName, run.workflowName, run.traceId, method);
         toolEvents(tools, call, runId, RUN, context);
+        store();
     }
 
     /**
@@ -206,6 +208,7 @@ public class ModuleAi extends ModuleBase {
         put(fields, "provider", AiValues.normalizeProvider(text(feedback.provider, method, true)));
         fields.putAll(context(feedback.agentName, feedback.workflowName, feedback.traceId, method));
         emit(FEEDBACK, fields, call);
+        store();
     }
 
     /**
@@ -480,6 +483,17 @@ public class ModuleAi extends ModuleBase {
             return false;
         }
         return events.recordAiEvent(key, fields, call.timestamp);
+    }
+
+    /**
+     * Stores the events of one call with one write. In backend mode they wait in memory, so there is nothing to store.
+     */
+    private void store() {
+        SDKCore core = sdkConfig.sdk;
+        ModuleEvents events = core == null || sdkConfig.isBackendModeEnabled() ? null : core.module(ModuleEvents.class);
+        if (events != null) {
+            events.storeEvents();
+        }
     }
 
     /**
