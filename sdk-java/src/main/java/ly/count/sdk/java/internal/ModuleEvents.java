@@ -4,6 +4,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -102,14 +103,13 @@ public class ModuleEvents extends ModuleBase {
     private synchronized void addEventsToRequestQ(@Nullable String deviceId) {
         L.d("[ModuleEvents] addEventsToRequestQ");
 
-        if (eventQueue.getEQ().isEmpty()) {
+        List<EventImpl> events = eventQueue.takeAll();
+        if (events.isEmpty()) {
             L.d("[ModuleEvents] addEventsToRequestQ, eventQueueMemoryCache is empty, skipping");
             return;
         }
 
-        Request request = eventsRequest(deviceId);
-        eventQueue.clear();
-        ModuleRequests.pushAsync(internalConfig, request);
+        ModuleRequests.pushAsync(internalConfig, eventsRequest(events, deviceId));
     }
 
     /**
@@ -119,27 +119,27 @@ public class ModuleEvents extends ModuleBase {
      * @param onStored called once the request is stored, or right away when no event is queued
      */
     synchronized void moveEventsToRequestQueue(@Nonnull Runnable onStored) {
-        if (eventQueue.getEQ().isEmpty()) {
+        List<EventImpl> events = eventQueue.takeAll();
+        if (events.isEmpty()) {
             onStored.run();
             return;
         }
 
-        Request request = eventsRequest(null);
-        eventQueue.clear();
-        ModuleRequests.pushAsync(internalConfig, request, false, stored -> onStored.run());
+        ModuleRequests.pushAsync(internalConfig, eventsRequest(events, null), false, stored -> onStored.run());
     }
 
     /**
+     * @param events the events, taken from the queue
      * @param deviceId the device ID the events belong to, {@code null} for the current one
-     * @return a request with every queued event
+     * @return a request with the events
      */
     @Nonnull
-    private Request eventsRequest(@Nullable String deviceId) {
+    private Request eventsRequest(@Nonnull List<EventImpl> events, @Nullable String deviceId) {
         Request request = new Request();
         if (deviceId != null) {
             request.params.add("device_id", deviceId);
         }
-        request.params.arr("events").put(eventQueue.getEQ()).add();
+        request.params.arr("events").put(events).add();
         request.own(ModuleEvents.class);
         return request;
     }

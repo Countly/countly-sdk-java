@@ -2,9 +2,11 @@ package ly.count.sdk.java.internal;
 
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
 import org.json.JSONObject;
@@ -54,6 +56,47 @@ public class ModuleEventsTests {
 
         //check if event was recorded correctly and size of event queue is equal to size of events in queue
         TestUtils.validateEventInEQ(eKeys[0], segmentation, 1, 45.9, 32.0, 0, 1, "_CLY_", null, "", null);
+    }
+
+    /**
+     * An event recorded on another thread while the queued events are moved into a request is not lost: it is in that
+     * request or stays queued. The two ways the queue is moved are the size and timer check and a content trigger.
+     */
+    @Test(timeout = 30_000)
+    public void anEventRecordedWhileTheQueueIsMoved_isKept() throws InterruptedException {
+        for (boolean contentTrigger : new boolean[] { false, true }) {
+            Countly.instance().halt();
+            AtomicBoolean armed = new AtomicBoolean(false);
+            Thread late = new Thread(() -> Countly.instance().events().recordEvent("late"));
+            Config config = TestUtils.getConfigEvents(1000);
+            config.setLogListener((message, level) -> {
+                if (message.contains("Writing EQ to json file") && armed.compareAndSet(true, false)) {
+                    late.start();
+                    // it either finishes here or waits for the queue to be moved
+                    while (late.isAlive() && late.getState() != Thread.State.BLOCKED) {
+                        Thread.yield();
+                    }
+                }
+            });
+            init(config);
+            Countly.instance().events().recordEvent("early");
+            armed.set(true);
+
+            if (contentTrigger) {
+                moduleEvents.moveEventsToRequestQueue(() -> {
+                });
+            } else {
+                moduleEvents.checkEventQueueToSend(true);
+            }
+            late.join();
+
+            List<String> kept = TestUtils.keysInEQ();
+            for (EventImpl event : TestUtils.readEventsFromRequest()) {
+                kept.add(event.key);
+            }
+            Assert.assertEquals(Arrays.asList("late", "early"), kept);
+            Assert.assertEquals(1, moduleEvents.eventQueue.eqSize());
+        }
     }
 
     /**
