@@ -3,6 +3,7 @@ the changelogs."""
 
 import re
 from pathlib import Path
+from urllib.parse import urljoin
 
 PLACEHOLDER = "XX.XX.XX"
 
@@ -40,8 +41,8 @@ def check_version_sources(repo_root, plan, config):
 
 def release_notes(repo_root, plan, config):
     """The notes of the plan's GitHub release, the changelog section of its version for each of its artifacts; a
-    pre-release takes the '## XX.XX.XX' section when there is one. Returns the notes and the problems that leave a
-    changelog without them."""
+    pre-release takes the '## XX.XX.XX' section when there is one. Their relative links are made absolute, as the notes
+    are read outside the repository. Returns the notes and the problems that leave a changelog without them."""
     notes = ""
     problems = []
     for artifact in plan.artifacts:
@@ -56,8 +57,18 @@ def release_notes(repo_root, plan, config):
         section = (changelog_section(text, PLACEHOLDER) if plan.prerelease else None) or changelog_section(text, plan.version)
         if section is None:
             problems.append(f"{changelog}: no '## {plan.version}' heading")
-        notes += section or ""
+        notes += absolute_links(section or "", changelog_url(plan, config, changelog))
     return notes, problems
+
+
+def changelog_url(plan, config, changelog):
+    """The address of a changelog file as it is at the plan's tag."""
+    return f"https://github.com/{config['repository']}/blob/{plan.tag}/{changelog}"
+
+
+def absolute_links(text, page):
+    """The Markdown text with the target of every link resolved against the address of the page it stands on."""
+    return re.sub(r"(?<=\]\()[^)\s]+", lambda target: urljoin(page, target.group()), text)
 
 
 def clip_notes(notes, limit, tail):

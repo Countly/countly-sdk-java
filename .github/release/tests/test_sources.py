@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from plan import plan_for_tag
-from sources import changelog_section, check_version_sources, clip_notes
+from sources import changelog_section, check_version_sources, clip_notes, release_notes
 from tests.support import repository_config, write_core, write_file
 
 
@@ -65,6 +65,16 @@ class SourcesTest(unittest.TestCase):
         self.assertIsNone(changelog_section(text, "26.9.0"))
         fenced = "## 26.9.0\r\n* Add the repository:\r\n```markdown\r\n## Not a release\r\n```\r\n## 26.8.0\r\n"
         self.assertEqual(changelog_section(fenced, "26.9.0"), "* Add the repository:\n```markdown\n## Not a release\n```\n")
+
+    def test_relative_links_of_the_notes_point_to_the_files_at_the_tag(self):
+        """The announcement and the release page are read outside the repository, where a relative link leads nowhere."""
+        self.write("CHANGELOG.md", "## 26.8.1\n* See the [UI](sdk-java-ui/CHANGELOG.md).\n")
+        self.write("sdk-java-ui/CHANGELOG.md", "## 26.8.1\n* See the [SDK](../CHANGELOG.md#2681), the [docs](https://support.countly.com/a#b) and `a(b)`.\n")
+        blob = f"https://github.com/{self.config['repository']}/blob"
+        self.assertEqual(release_notes(self.root, plan_for_tag(self.config, "26.8.1"), self.config),
+                         (f"* See the [UI]({blob}/26.8.1/sdk-java-ui/CHANGELOG.md).\n", []))
+        self.assertEqual(release_notes(self.root, plan_for_tag(self.config, "ui-26.8.1"), self.config),
+                         (f"* See the [SDK]({blob}/ui-26.8.1/CHANGELOG.md#2681), the [docs](https://support.countly.com/a#b) and `a(b)`.\n", []))
 
     def test_notes_that_fit_are_not_clipped(self):
         """Notes exactly as long as the limit come back unchanged, without the tail."""
