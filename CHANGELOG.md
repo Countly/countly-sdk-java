@@ -32,6 +32,7 @@
 * Mitigated an issue where the result of a feedback widget that the app reports itself threw an exception into the app when it had an empty entry and its map can not be changed.
 * Mitigated an issue where a null value given to "Config.setMetricOverride" threw an exception into the app, and a null platform given to "Config.setSdkPlatform" threw one when a view was recorded.
 * Mitigated an issue where the deprecated "addCrashReport" swapped its fatal flag, so a crash given as fatal was sent as nonfatal and the other way round.
+* Mitigated an issue where "getQueueSize" of backend mode threw an exception into the app after the SDK had stopped.
 
 ## 26.12.0
 * !! Major breaking change !! New versions of `ly.count.sdk:java` and `ly.count.sdk:java-ui` are published at `https://maven.countly.com` instead of Maven Central. Add the repository once.
