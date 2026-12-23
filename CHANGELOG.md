@@ -1,4 +1,5 @@
 ## XX.XX.XX
+* Added the artifacts "ly.count.sdk:java-ai-openai", "ly.count.sdk:java-ai-anthropic" and "ly.count.sdk:java-ai-langchain4j", which record the model calls of those libraries through "Countly.instance().ai()"
 * Added AI observability for AI Analytics through "Countly.instance().ai()". It needs the events consent and works in backend mode too, where each call can name its device ID:
   * "recordInteraction(AiInteraction)" records a model call, its usage, cost and tool calls, and returns its IDs as "AiPromptInfo"
   * "recordToolCalls(AiToolRun)" records the tool calls of a run that called no model
@@ -8,7 +9,6 @@
   * the observability level, 0 by default, so no prompt, answer or tool argument leaves the app
   * the text preview and tool argument lengths, and the environment, source and tags of every AI event
   * model prices, a run ID provider, a prompt callback and, for backend mode, a device ID provider
-* Added the artifacts "ly.count.sdk:java-ai-openai", "ly.count.sdk:java-ai-anthropic" and "ly.count.sdk:java-ai-langchain4j", which record the model calls of those libraries through "Countly.instance().ai()"
 
 * Mitigated an issue where events sent by content were recorded without their duration, which left the average visible time of in-app messages and the average completion time of surveys empty.
 * Mitigated an issue where, when the default charset of the JVM was not UTF-8 (as on Windows before Java 18), text outside that charset in events that were waiting to be sent was stored as question marks.
