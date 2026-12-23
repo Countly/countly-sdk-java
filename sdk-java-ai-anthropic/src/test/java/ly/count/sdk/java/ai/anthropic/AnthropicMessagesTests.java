@@ -91,6 +91,23 @@ public class AnthropicMessagesTests {
     }
 
     /**
+     * The thinking tokens are the reasoning part of the output, whole or streamed.
+     */
+    @Test
+    public void thinkingTokens_areTheReasoningPartOfTheOutput() {
+        String output = "'output_tokens':100,'output_tokens_details':{'thinking_tokens':60}}";
+        api.answer(FakeAnthropic.message("[]", "{'input_tokens':20," + output));
+        api.client().messages().create(FakeAnthropic.message());
+        String[] whole = FakeAnthropic.whole("Hello");
+        whole[4] = whole[4].replace("{\"output_tokens\":2}", FakeAnthropic.json("{" + output));
+        api.stream(whole);
+        read(api.client().messages().createStreaming(FakeAnthropic.message()));
+
+        Assert.assertEquals(Collections.nCopies(2, "20 100 40 60 120"),
+            FakeAnthropic.calls("usage_input", "usage_output", "usage_output_text", "usage_reasoning", "usage_total"));
+    }
+
+    /**
      * Reads a stream to its end.
      *
      * @param stream the stream
