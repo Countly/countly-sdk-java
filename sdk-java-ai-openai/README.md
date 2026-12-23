@@ -12,10 +12,10 @@ Config config = new Config(serverUrl, appKey, storageFolder).enableFeatures(Conf
 config.ai.setObservabilityLevel(1);
 Countly.instance().init(config);
 
-OpenAIClient client = CountlyOpenAI.observe(OpenAIOkHttpClient.fromEnv(), "https://api.openai.com/v1");
+OpenAIClient client = CountlyOpenAI.observe(OpenAIOkHttpClient.fromEnv());
 ```
 
 Chat completions and responses made through the returned client are recorded in every form: streamed or not, with a class for the answer, of the beta service and through `withRawResponse()`.
-The client does not tell its base URL, so pass it to get the endpoint class; only its host is sent.
+The endpoint class of a call comes from the base URL of the client; only its host is sent. An app that calls the API through a server of its own can pass the URL to record: `CountlyOpenAI.observe(client, "https://api.openai.com/v1")`.
 The async client and the other services are not recorded.
 In backend mode, set `config.ai.setDeviceIdProvider(...)` so each call goes under the user it serves.

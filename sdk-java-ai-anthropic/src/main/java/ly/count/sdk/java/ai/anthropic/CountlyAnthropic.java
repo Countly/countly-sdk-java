@@ -36,13 +36,8 @@ public final class CountlyAnthropic {
         if (client == null || Forwarder.isObserved(client)) {
             return client;
         }
-        String baseUrl = null;
         try {
-            baseUrl = client.options().baseUrl();
-        } catch (RuntimeException ignored) {
-            // the endpoint class is then "unknown"
-        }
-        try {
+            String baseUrl = Navigator.readBaseUrl(AnthropicClient.class, client);
             return Forwarder.proxy(AnthropicClient.class, navigator(AnthropicClient.class, client, baseUrl));
         } catch (RuntimeException | LinkageError e) {
             AiAdapterCalls.warn(ADAPTER, "the client can't be observed: " + e);

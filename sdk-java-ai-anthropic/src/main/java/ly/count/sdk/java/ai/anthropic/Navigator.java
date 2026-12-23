@@ -1,8 +1,10 @@
 package ly.count.sdk.java.ai.anthropic;
 
+import com.anthropic.core.ClientOptions;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.lang.invoke.MethodHandle;
 import java.lang.reflect.Method;
+import java.util.function.Consumer;
 import ly.count.sdk.java.internal.ai.AiAdapterCalls;
 import ly.count.sdk.java.internal.ai.AiStartedCall;
 
@@ -79,7 +81,40 @@ class Navigator extends Forwarder {
                 return record(method, args, true);
             }
         }
-        return observed(method.getReturnType(), forward(method, args));
+        Object result = forward(method, args);
+        String url = "withOptions".equals(method.getName()) ? changedBaseUrl(method, result) : baseUrl;
+        return observed(method.getReturnType(), result, url);
+    }
+
+    /**
+     * The base URL that a client or a service calls. The library shows it only to code that changes the options.
+     *
+     * @param type its interface
+     * @param target the library's client or service
+     * @return the URL, {@code null} when it can't be read
+     */
+    static String readBaseUrl(Class<?> type, Object target) {
+        String[] url = new String[1];
+        Consumer<ClientOptions.Builder> read = options -> url[0] = options.build().baseUrl();
+        try {
+            type.getMethod("withOptions", Consumer.class).invoke(target, read);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+            // the endpoint class is "unknown" then
+        }
+        return url[0];
+    }
+
+    /**
+     * The base URL of a client or a service with other options. A URL that the app gave for the calls holds until these
+     * options change the client's own one.
+     *
+     * @param withOptions the method that made it
+     * @param result the client or service with the other options
+     * @return the URL, {@code null} when it is unknown
+     */
+    private String changedBaseUrl(Method withOptions, Object result) {
+        String url = readBaseUrl(withOptions.getReturnType(), result);
+        return url == null || url.equals(readBaseUrl(withOptions.getDeclaringClass(), target)) ? baseUrl : url;
     }
 
     /**
@@ -87,14 +122,15 @@ class Navigator extends Forwarder {
      *
      * @param type the type that the library's method returns
      * @param result what it returned
+     * @param url the base URL of the calls, {@code null} when it is unknown
      * @return the observed form, or the result as it is when it leads to no model call
      */
-    private Object observed(Class<?> type, Object result) {
+    private static Object observed(Class<?> type, Object result, String url) {
         if (result == null || isObserved(result)) {
             return result;
         }
         try {
-            Navigator next = CountlyAnthropic.navigator(type, result, baseUrl);
+            Navigator next = CountlyAnthropic.navigator(type, result, url);
             return next == null ? result : proxy(type, next);
         } catch (RuntimeException | LinkageError e) {
             AiAdapterCalls.warn(CountlyAnthropic.ADAPTER, "the calls of a service can't be observed: " + e);

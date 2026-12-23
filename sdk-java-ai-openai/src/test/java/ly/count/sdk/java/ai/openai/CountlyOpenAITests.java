@@ -122,7 +122,7 @@ public class CountlyOpenAITests {
         Assert.assertEquals(Arrays.asList("", "Hel", "lo", null), texts);
         Map<String, Object> row = AiTestSdk.events(INTERACTION).get(0);
         assertFields(row, "status", "success", "finish_reason", "stop", "text_output_preview", "Hello", "usage_input", 20L, "usage_output", 2L,
-            "config_stream", true, "api_host_type", "unknown");
+            "config_stream", true, "api_host_type", "local_infra");
         Assert.assertTrue(((Number) row.get("latency_ttft")).doubleValue() <= ((Number) row.get("latency_total")).doubleValue());
         Assert.assertEquals(1, AiTestSdk.events(INTERACTION).size());
     }
