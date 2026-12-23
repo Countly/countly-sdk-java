@@ -12,7 +12,6 @@ import java.util.UUID;
 import ly.count.sdk.java.internal.ai.AiAdapterCalls;
 import ly.count.sdk.java.internal.ai.AiStartedCall;
 import ly.count.sdk.java.internal.ai.AiStatus;
-import ly.count.sdk.java.internal.ai.AiToolCall;
 import ly.count.sdk.java.internal.ai.AiToolRun;
 import ly.count.sdk.java.internal.ai.AiToolStatus;
 
@@ -205,7 +204,7 @@ final class Runs {
                 ready = run.unmatched.remove(0);
             }
         }
-        recordTools(run, Collections.singletonList(ready));
+        recordTool(run, ready);
     }
 
     /**
@@ -296,8 +295,8 @@ final class Runs {
             call.interaction.setRunLatencyMs(latencyMs);
             call.record();
         }
-        if (!run.unmatched.isEmpty()) {
-            recordTools(run, run.unmatched);
+        for (Tool tool : run.unmatched) {
+            recordTool(run, tool);
         }
     }
 
@@ -317,16 +316,13 @@ final class Runs {
     }
 
     /**
-     * Records tools that no model asked for under their run.
+     * Records a tool that no model asked for under its run.
      *
      * @param run the run
-     * @param tools the tools
+     * @param tool the tool, which ended
      */
-    private static void recordTools(Run run, List<Tool> tools) {
-        List<AiToolCall> calls = new ArrayList<>();
-        for (Tool tool : tools) {
-            calls.add(tool.call);
-        }
-        run.start.recordToolCalls(new AiToolRun(run.start.runId(), calls).setThreadId(run.threadId).setTraceId(run.start.runId()));
+    private static void recordTool(Run run, Tool tool) {
+        run.start.recordToolCalls(new AiToolRun(run.start.runId(), Collections.singletonList(tool.call)).setThreadId(run.threadId)
+            .setTraceId(run.start.runId()).setEndedAt(tool.endedAt()));
     }
 }

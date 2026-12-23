@@ -3,6 +3,7 @@ package ly.count.sdk.java.ai.langchain4j;
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
 import java.util.List;
 import java.util.Objects;
+import ly.count.sdk.java.internal.TimeUtils;
 import ly.count.sdk.java.internal.ai.AiAdapterCalls;
 import ly.count.sdk.java.internal.ai.AiToolCall;
 import ly.count.sdk.java.internal.ai.AiToolStatus;
@@ -16,7 +17,7 @@ final class Tool {
     final String id;
     private final String name;
     private final Object arguments;
-    private boolean ended = false;
+    private Long endedAt = null;
 
     /**
      * Reads the request of a model.
@@ -64,11 +65,11 @@ final class Tool {
         Tool sameName = null;
         for (Tool tool : asked) {
             boolean same = name.equals(tool.name) && Objects.equals(arguments, tool.arguments);
-            if (same && !tool.ended) {
+            if (same && tool.endedAt == null) {
                 return tool;
             }
             found = same ? tool : found;
-            sameName = sameName == null && !tool.ended && name.equals(tool.name) ? tool : sameName;
+            sameName = sameName == null && tool.endedAt == null && name.equals(tool.name) ? tool : sameName;
         }
         return found != null ? found : sameName;
     }
@@ -81,6 +82,15 @@ final class Tool {
      */
     void end(AiToolStatus status, String error) {
         call.setStatus(status).setError(error);
-        ended = true;
+        endedAt = TimeUtils.uniqueTimestampMs();
+    }
+
+    /**
+     * When the tool ended.
+     *
+     * @return the time in milliseconds, {@code null} while it has no outcome
+     */
+    Long endedAt() {
+        return endedAt;
     }
 }

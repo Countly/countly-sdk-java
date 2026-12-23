@@ -16,6 +16,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import ly.count.sdk.java.internal.TimeUtils;
 import ly.count.sdk.java.internal.ai.AiAdapterCalls;
 import ly.count.sdk.java.internal.ai.AiInteraction;
 import ly.count.sdk.java.internal.ai.AiOpenCalls;
@@ -113,7 +114,7 @@ final class ModelCall implements AiOpenCalls {
      */
     void end(ChatResponse response, AiStatus status, String error) {
         latencyMs = (System.nanoTime() - started) / 1_000_000.0;
-        interaction.setLatencyMs(latencyMs).setStatus(status).setError(error);
+        interaction.setLatencyMs(latencyMs).setStatus(status).setError(error).setEndedAt(TimeUtils.uniqueTimestampMs());
         String model = response != null && response.modelName() != null ? response.modelName() : requestedModel;
         interaction.setModel(model).setProvider(AiAdapterCalls.providerFromModel(model) == null && library != null ? PROVIDERS.get(library) : null);
         if (response == null) {

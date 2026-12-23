@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import ly.count.sdk.java.Countly;
 import ly.count.sdk.java.internal.AiTestSdk;
+import ly.count.sdk.java.internal.TimeUtils;
 import ly.count.sdk.java.internal.ai.AiInteraction;
 import org.junit.After;
 import org.junit.Assert;
@@ -138,6 +139,35 @@ public class LangChain4jRunTests {
         Assert.assertTrue(number(events.get(0), "run_latency_total") >= 5);
         Assert.assertTrue(number(events.get(1), "run_latency_total") >= 25);
         Assert.assertEquals(number(events.get(1), "latency_total"), number(events.get(1), "run_latency_total"), 0);
+    }
+
+    /**
+     * The calls and tools of a run are recorded when it ends, but each has the time it ended at itself. The clock of the SDK
+     * gives every time once, so the times that the test takes in between tell their order.
+     */
+    @Test
+    public void whatWaitsForTheEndOfARun_keepsItsOwnTime() {
+        InvocationContext run = library.started(FakeLangChain4j.invocation());
+        List<Long> between = new ArrayList<>();
+        between.add(TimeUtils.uniqueTimestampMs());
+        library.call(run).answered(FakeLangChain4j.answer("one"));
+        between.add(TimeUtils.uniqueTimestampMs());
+        library.ran(run, FakeLangChain4j.request("call_8", "look", "A-7"), null);
+        between.add(TimeUtils.uniqueTimestampMs());
+        library.call(run).failed(new IllegalStateException("two"));
+        between.add(TimeUtils.uniqueTimestampMs());
+        library.ran(run, FakeLangChain4j.request("call_9", "look", "B-1"), null);
+        between.add(TimeUtils.uniqueTimestampMs());
+        library.completed(run);
+
+        List<Long> calls = AiTestSdk.times(FakeLangChain4j.INTERACTION);
+        List<Long> tools = AiTestSdk.times(FakeLangChain4j.TOOL_USED);
+        List<Long> all = new ArrayList<>(between);
+        all.addAll(calls);
+        all.addAll(tools);
+        Collections.sort(all);
+        Assert.assertEquals(Arrays.asList(between.get(0), calls.get(0), between.get(1), tools.get(0), between.get(2), calls.get(1), between.get(3),
+            tools.get(1), between.get(4)), all);
     }
 
     /**

@@ -94,6 +94,22 @@ public final class AiTestSdk {
     }
 
     /**
+     * The time of the queued events with a key, in order.
+     *
+     * @param key the event key
+     * @return the time of each, in milliseconds
+     */
+    public static List<Long> times(String key) {
+        List<Long> found = new ArrayList<>();
+        for (EventImpl event : queue()) {
+            if (key.equals(event.key)) {
+                found.add(event.timestamp);
+            }
+        }
+        return found;
+    }
+
+    /**
      * The segmentation of the events in the queues of backend mode, by device ID.
      *
      * @return the segmentation of each event, by device ID

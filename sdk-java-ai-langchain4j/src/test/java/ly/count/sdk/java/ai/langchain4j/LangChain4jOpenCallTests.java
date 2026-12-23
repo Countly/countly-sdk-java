@@ -185,8 +185,13 @@ public class LangChain4jOpenCallTests {
     @Test(timeout = 60_000)
     public void aCancelledCallOnItsOwn_isRecordedByTheTimer() {
         ChatModel model = library.model(() -> null);
+        long before = System.currentTimeMillis();
         model.chatAsync(ChatRequest.builder().messages(UserMessage.from("Hi")).build()).cancel(true);
+        long after = System.currentTimeMillis();
         Assert.assertEquals(Collections.emptyList(), AiTestSdk.keys());
+        while (System.currentTimeMillis() == after) {
+            Thread.onSpinWait();
+        }
 
         while (AiTestSdk.keys().isEmpty()) {
             System.gc();
@@ -195,6 +200,8 @@ public class LangChain4jOpenCallTests {
 
         Assert.assertEquals(Collections.singletonList("incomplete not_reported null null"),
             FakeLangChain4j.rows(FakeLangChain4j.INTERACTION, "status", "finish_reason", "error", "latency_total"));
+        long time = AiTestSdk.times(FakeLangChain4j.INTERACTION).get(0);
+        Assert.assertTrue(before <= time && time <= after);
     }
 
     /**
