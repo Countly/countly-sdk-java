@@ -104,7 +104,7 @@ public class SdkLogGatheringTests {
             init(localConfig(httpServer));
             assertGathering("gather_init", "wi", 10);
 
-            awaitSentBatches();
+            awaitSentBatches(requests);
             List<JSONObject> initBatches = receivedBatches(requests);
             Assert.assertFalse("init end queued nothing", initBatches.isEmpty());
             Assert.assertEquals("[SDKCore] Initializing Countly", initBatches.get(0).getJSONArray("l").getJSONObject(0).getString("m"));
@@ -117,7 +117,7 @@ public class SdkLogGatheringTests {
             Thread.sleep(200);
             Assert.assertTrue(linesStartingWith("[Test] partial line ", receivedBatches(requests)).isEmpty());
             logger().flushGatheredLogs();
-            awaitSentBatches();
+            awaitSentBatches(requests);
             Assert.assertEquals(partialLines, linesStartingWith("[Test] partial line ", receivedBatches(requests)));
 
             String padding = repeat('p', 80);
@@ -126,7 +126,7 @@ public class SdkLogGatheringTests {
                 armedLines.add("[Test] armed line " + i + " " + padding);
                 logger().w(armedLines.get(i));
             }
-            awaitSentBatches();
+            awaitSentBatches(requests);
             Assert.assertEquals(armedLines, linesStartingWith("[Test] armed line ", receivedBatches(requests)));
 
             int fullArmedBatches = 0;
@@ -197,7 +197,7 @@ public class SdkLogGatheringTests {
             push(new ServerConfigBuilder().tracking(true).logGatheringOn("gather_hold", "e", 25));
             assertGathering("gather_hold", "e", 25);
             logger.flushGatheredLogs();
-            awaitSentBatches();
+            awaitSentBatches(requests);
             Assert.assertEquals(0, logger.heldLogLineCount());
 
             List<JSONObject> batches = receivedBatches(requests);
@@ -223,7 +223,7 @@ public class SdkLogGatheringTests {
             }
             push(new ServerConfigBuilder().tracking(true).logGatheringOn("gather_hold", "e", 9999));
             logger.flushGatheredLogs();
-            awaitSentBatches();
+            awaitSentBatches(requests);
 
             List<JSONObject> later = receivedBatches(requests).subList(20, receivedBatches(requests).size());
             Assert.assertEquals(1, later.size());
@@ -473,7 +473,7 @@ public class SdkLogGatheringTests {
             server.respondWith(new ServerConfigBuilder().logGatheringOn("gather_tick", "e", 100));
             init(localConfig(httpServer).setLogListener(listener));
             Log logger = logger();
-            awaitSentBatches();
+            awaitSentBatches(requests);
 
             //the timer ticks through the modules, so it is sped up only after init built them
             CountlyTimer.TIMER_DELAY_MS = 50;
@@ -669,7 +669,7 @@ public class SdkLogGatheringTests {
                 }
                 Thread.sleep(5);
             }
-            awaitSentBatches();
+            awaitSentBatches(requests);
             Assert.assertEquals(1, mostStored);
             Assert.assertEquals(numbered("[Test] offline line ", 0, 30), linesStartingWith("[Test] offline line ", receivedBatches(requests)));
         } finally {
@@ -888,18 +888,21 @@ public class SdkLogGatheringTests {
 
     /**
      * Waits until every batch the logger queued was sent and no delivery is left to run, as each
-     * sent batch lets the next one go.
+     * sent batch lets the next one go. That is so once no batch arrived during a whole round of
+     * waiting: a batch can be stored, sent and removed again between two looks at the storage.
      *
+     * @param requests the requests a local server received
      * @throws Exception when the batches are not all sent in time
      */
-    private static void awaitSentBatches() throws Exception {
+    private static void awaitSentBatches(List<ReceivedRequest> requests) throws Exception {
         for (int round = 0; round < 200; round++) {
+            int before = receivedBatches(requests).size();
             awaitLogDelivery();
             Assert.assertTrue("a queued batch never reached the server", TestUtils.waitFor(30_000, () -> storedBatchCount() == 0));
             //the networking removes a sent batch before it lets the logger queue the next one
             awaitNetworking();
             awaitLogDelivery();
-            if (storedBatchCount() == 0) {
+            if (storedBatchCount() == 0 && receivedBatches(requests).size() == before) {
                 return;
             }
         }
