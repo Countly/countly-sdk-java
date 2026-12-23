@@ -30,7 +30,9 @@ final class Observed {
             call.returned(result);
             return result;
         }
-        return CountlyAnthropic.proxy(StreamResponse.class, result, new StreamForwarder((StreamResponse<?>) result, call));
+        StreamForwarder observed = new StreamForwarder((StreamResponse<?>) result, call);
+        call.keep(observed);
+        return CountlyAnthropic.proxy(StreamResponse.class, result, observed);
     }
 
     /**
@@ -42,7 +44,9 @@ final class Observed {
      * @return the observed raw answer
      */
     static Object rawResponse(HttpResponseFor<?> result, ObservedCall call) {
-        return CountlyAnthropic.proxy(HttpResponseFor.class, result, new RawForwarder(result, call));
+        RawForwarder observed = new RawForwarder(result, call);
+        call.keep(observed);
+        return CountlyAnthropic.proxy(HttpResponseFor.class, result, observed);
     }
 
     /**
@@ -74,7 +78,7 @@ final class Observed {
         Object handle(Method method, Object[] args) throws Throwable {
             if ("stream".equals(method.getName()) && args.length == 0) {
                 Stream<?> inner = (Stream<?>) forward(method, args);
-                return StreamSupport.stream(new ObservedItems<>(inner.spliterator(), call), false).onClose(inner::close);
+                return StreamSupport.stream(new ObservedItems<>(inner.spliterator(), this), false).onClose(inner::close);
             }
             if ("close".equals(method.getName()) && args.length == 0) {
                 try {
@@ -183,17 +187,17 @@ final class Observed {
      */
     static final class ObservedItems<T> implements Spliterator<T> {
         private final Spliterator<T> inner;
-        private final ObservedCall call;
+        private final StreamForwarder response;
 
         /**
          * Observes the items of a stream.
          *
          * @param inner the library's items
-         * @param call the observed call
+         * @param response the stream they belong to: whoever has the items has the stream
          */
-        ObservedItems(Spliterator<T> inner, ObservedCall call) {
+        ObservedItems(Spliterator<T> inner, StreamForwarder response) {
             this.inner = inner;
-            this.call = call;
+            this.response = response;
         }
 
         /**
@@ -208,21 +212,21 @@ final class Observed {
             boolean advanced;
             try {
                 advanced = inner.tryAdvance(item -> {
-                    call.onItem(item);
+                    response.call.onItem(item);
                     inApp[0] = true;
                     action.accept(item);
                     inApp[0] = false;
                 });
             } catch (RuntimeException | Error e) {
                 if (inApp[0]) {
-                    call.finish(AiStatus.INCOMPLETE, null);
+                    response.call.finish(AiStatus.INCOMPLETE, null);
                 } else {
-                    call.failed(e);
+                    response.call.failed(e);
                 }
                 throw e;
             }
             if (!advanced) {
-                call.finish(AiStatus.SUCCESS, null);
+                response.call.finish(AiStatus.SUCCESS, null);
             }
             return advanced;
         }

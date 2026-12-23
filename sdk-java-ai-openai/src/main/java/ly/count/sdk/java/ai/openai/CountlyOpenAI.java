@@ -254,6 +254,7 @@ public final class CountlyOpenAI {
                 return forward(method, args);
             }
             ObservedCall call = observe.apply(start);
+            call.keep(null);
             Object result;
             try {
                 result = forward(method, args);

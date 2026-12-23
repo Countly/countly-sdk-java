@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 import ly.count.sdk.java.internal.AiTestSdk;
 import okhttp3.mockwebserver.MockResponse;
@@ -100,12 +101,12 @@ final class FakeOpenAi {
     }
 
     /**
-     * An observed client whose chat completions return an answer that a test made, without a server.
+     * An observed client whose chat completions return an answer that a test makes, without a server.
      *
-     * @param answer the answer of every call
+     * @param answer makes the answer of each call
      * @return the client
      */
-    static OpenAIClient clientReturning(Object answer) {
+    static OpenAIClient clientReturning(Supplier<Object> answer) {
         return CountlyOpenAI.observe((OpenAIClient) returning(OpenAIClient.class, answer));
     }
 
@@ -113,12 +114,12 @@ final class FakeOpenAi {
      * A client or a service of the library, down to the model call.
      *
      * @param type its interface
-     * @param answer what the model call returns
+     * @param answer makes what the model call returns
      * @return the object
      */
-    private static Object returning(Class<?> type, Object answer) {
+    private static Object returning(Class<?> type, Supplier<Object> answer) {
         return Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] { type },
-            (proxy, method, args) -> method.getName().startsWith("create") ? answer : returning(method.getReturnType(), answer));
+            (proxy, method, args) -> method.getName().startsWith("create") ? answer.get() : returning(method.getReturnType(), answer));
     }
 
     /**

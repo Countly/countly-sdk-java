@@ -2,8 +2,8 @@ package ly.count.sdk.java.ai.anthropic;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.concurrent.CancellationException;
-import java.util.concurrent.atomic.AtomicBoolean;
 import ly.count.sdk.java.internal.ai.AiInteraction;
+import ly.count.sdk.java.internal.ai.AiOpenCalls;
 import ly.count.sdk.java.internal.ai.AiRequestConfig;
 import ly.count.sdk.java.internal.ai.AiStartedCall;
 import ly.count.sdk.java.internal.ai.AiStatus;
@@ -11,16 +11,24 @@ import ly.count.sdk.java.internal.ai.AiStatus;
 /**
  * One call of the library: it times the call, collects the answer or the stream, and records it once. A failure while
  * recording only drops the record; the app always gets what the library returned or threw.
+ * <p>
+ * The app reads an answer on one thread while another one can stop the SDK or change the user. So the state is guarded by a
+ * lock, and the lock is never held while the call is recorded: the prompt callback of the app runs then. The call must not
+ * refer to the object that the app reads the answer from, or the SDK never learns that the app dropped it.
  */
-abstract class ObservedCall {
+abstract class ObservedCall implements AiOpenCalls {
 
     final JsonNode request;
     final String baseUrl;
     final boolean stream;
     private final AiStartedCall start;
+    private final Object lock = new Object();
     private final long started = System.nanoTime();
-    private volatile long firstOutputAt = 0;
-    private final AtomicBoolean done = new AtomicBoolean(false);
+    private long firstOutputAt = 0;
+    private long lastReadAt = started;
+    private long lastReadTime = System.currentTimeMillis();
+    private long ended = started;
+    private boolean done = false;
 
     /**
      * Starts the timer of a call that is about to be made.
@@ -40,16 +48,16 @@ abstract class ObservedCall {
     /**
      * Reads a complete answer.
      *
-     * @param result the answer
+     * @param result the JSON of the answer, {@code null} when it can't be read
      */
-    abstract void collectResult(Object result);
+    abstract void collectResult(JsonNode result);
 
     /**
      * Reads one item of a stream.
      *
-     * @param item the item
+     * @param item the JSON of the item, {@code null} when it can't be read
      */
-    abstract void collectItem(Object item);
+    abstract void collectItem(JsonNode item);
 
     /**
      * Builds the interaction to record.
@@ -70,12 +78,12 @@ abstract class ObservedCall {
     }
 
     /**
-     * The milliseconds since the call started.
+     * The milliseconds from the start of the call to its end.
      *
      * @return the duration
      */
     final double latencyMs() {
-        return (System.nanoTime() - started) / 1_000_000.0;
+        return (ended - started) / 1_000_000.0;
     }
 
     /**
@@ -93,10 +101,18 @@ abstract class ObservedCall {
      * @param item the item
      */
     final void onItem(Object item) {
-        try {
-            collectItem(item);
-        } catch (RuntimeException e) {
-            return;
+        JsonNode read = Json.tree(item);
+        synchronized (lock) {
+            if (done) {
+                return;
+            }
+            lastReadAt = System.nanoTime();
+            lastReadTime = System.currentTimeMillis();
+            try {
+                collectItem(read);
+            } catch (RuntimeException ignored) {
+                // an item that cannot be read still reaches the app
+            }
         }
     }
 
@@ -106,12 +122,19 @@ abstract class ObservedCall {
      * @param result the answer
      */
     final void returned(Object result) {
-        try {
-            collectResult(result);
-        } catch (RuntimeException ignored) {
-            // an answer that cannot be read is still a successful call
+        JsonNode read = Json.tree(result);
+        synchronized (lock) {
+            if (done) {
+                return;
+            }
+            try {
+                collectResult(read);
+            } catch (RuntimeException ignored) {
+                // an answer that cannot be read is still a successful call
+            }
+            end(System.nanoTime());
         }
-        finish(AiStatus.SUCCESS, null);
+        record(AiStatus.SUCCESS, null, null);
     }
 
     /**
@@ -135,12 +158,64 @@ abstract class ObservedCall {
      * @param error the error message, {@code null} for none
      */
     final void finish(AiStatus status, String error) {
-        if (!done.compareAndSet(false, true)) {
-            return;
+        synchronized (lock) {
+            if (done) {
+                return;
+            }
+            end(System.nanoTime());
         }
+        record(status, error, null);
+    }
+
+    /**
+     * Has the SDK record the call when it stops, when its user changes or when the app dropped the answer.
+     *
+     * @param readByApp the object the app reads the answer from, {@code null} while the library waits for the answer
+     */
+    final void keep(Object readByApp) {
+        start.keep(this, readByApp);
+    }
+
+    /**
+     * Records a call that is still open. The app did not read a dropped answer any more, so its call ended with the last
+     * item that was read.
+     *
+     * @param dropped whether the app dropped the answer
+     */
+    @Override
+    public final void finishOpen(boolean dropped) {
+        synchronized (lock) {
+            if (done) {
+                return;
+            }
+            end(dropped ? lastReadAt : System.nanoTime());
+        }
+        record(AiStatus.INCOMPLETE, null, dropped ? lastReadTime : null);
+    }
+
+    /**
+     * Marks the call as done, with the lock held. Whoever does it records the call after leaving the lock.
+     *
+     * @param at when the call ended
+     */
+    private void end(long at) {
+        done = true;
+        ended = at;
+    }
+
+    /**
+     * Records a call that is done. Nothing changes its state any more, so this needs no lock.
+     *
+     * @param status the outcome
+     * @param error the error message, {@code null} for none
+     * @param endedAt when the call ended, {@code null} for now
+     */
+    private void record(AiStatus status, String error, Long endedAt) {
+        start.forget(this);
         try {
             AiInteraction interaction = build(status, error);
             if (interaction != null) {
+                interaction.setEndedAt(endedAt);
                 start.recordInteraction(interaction);
             }
         } catch (RuntimeException ignored) {
@@ -154,7 +229,9 @@ abstract class ObservedCall {
      * @return {@code true} once recorded
      */
     final boolean isDone() {
-        return done.get();
+        synchronized (lock) {
+            return done;
+        }
     }
 
     /**

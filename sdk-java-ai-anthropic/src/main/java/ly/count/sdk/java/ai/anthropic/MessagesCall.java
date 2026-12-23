@@ -55,11 +55,10 @@ final class MessagesCall extends ObservedCall {
     /**
      * Reads a complete message: its model, stop reason, usage, text, thinking and tool calls.
      *
-     * @param result the message
+     * @param message the JSON of the message
      */
     @Override
-    void collectResult(Object result) {
-        JsonNode message = Json.tree(result);
+    void collectResult(JsonNode message) {
         String messageModel = Json.text(message, "model");
         model = messageModel != null ? messageModel : model;
         String id = Json.text(message, "id");
@@ -84,11 +83,10 @@ final class MessagesCall extends ObservedCall {
     /**
      * Reads one stream event; the input of a tool call is put together from its pieces.
      *
-     * @param item the event
+     * @param event the JSON of the event
      */
     @Override
-    void collectItem(Object item) {
-        JsonNode event = Json.tree(item);
+    void collectItem(JsonNode event) {
         String type = Json.text(event, "type");
         if ("message_start".equals(type)) {
             model = Json.text(event, "message", "model");

@@ -54,11 +54,10 @@ final class ChatCall extends ObservedCall {
     /**
      * Reads a complete chat completion: its model, finish reason, text, tool calls and usage.
      *
-     * @param result the chat completion
+     * @param completion the JSON of the chat completion
      */
     @Override
-    void collectResult(Object result) {
-        JsonNode completion = Json.tree(result);
+    void collectResult(JsonNode completion) {
         model = Json.text(completion, "model");
         responseId = Json.text(completion, "id");
         JsonNode choice = Json.at(completion, "choices", 0);
@@ -76,11 +75,10 @@ final class ChatCall extends ObservedCall {
     /**
      * Reads one chunk of a stream; tool calls are put together from their pieces.
      *
-     * @param item the chunk
+     * @param chunk the JSON of the chunk
      */
     @Override
-    void collectItem(Object item) {
-        JsonNode chunk = Json.tree(item);
+    void collectItem(JsonNode chunk) {
         String chunkModel = Json.text(chunk, "model");
         model = chunkModel != null ? chunkModel : model;
         String chunkId = Json.text(chunk, "id");

@@ -27,7 +27,7 @@ final class ResponsesCall extends ObservedCall {
         HOSTED_TOOLS.put("image_generation_call", new Object[] { "image_generation", AiToolType.FUNCTION_CALL });
     }
 
-    private volatile JsonNode response;
+    private JsonNode response;
 
     /**
      * Starts the timer of a response.
@@ -44,21 +44,20 @@ final class ResponsesCall extends ObservedCall {
     /**
      * Keeps the complete response.
      *
-     * @param result the response
+     * @param result the JSON of the response
      */
     @Override
-    void collectResult(Object result) {
-        response = Json.tree(result);
+    void collectResult(JsonNode result) {
+        response = result;
     }
 
     /**
      * Reads one stream event: a delta marks the first output, a final event carries the response.
      *
-     * @param item the event
+     * @param event the JSON of the event
      */
     @Override
-    void collectItem(Object item) {
-        JsonNode event = Json.tree(item);
+    void collectItem(JsonNode event) {
         String type = Json.text(event, "type");
         if (type == null) {
             return;
