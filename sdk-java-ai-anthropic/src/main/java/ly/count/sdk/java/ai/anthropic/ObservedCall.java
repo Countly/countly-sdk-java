@@ -80,8 +80,10 @@ abstract class ObservedCall implements AiOpenCalls {
      * Marks the moment the first output of a stream arrived, once.
      */
     final void firstOutput() {
-        if (firstOutputAt == 0) {
-            firstOutputAt = System.nanoTime();
+        synchronized (lock) {
+            if (firstOutputAt == 0) {
+                firstOutputAt = System.nanoTime();
+            }
         }
     }
 
@@ -111,16 +113,20 @@ abstract class ObservedCall implements AiOpenCalls {
      * @param error the error message, {@code null} for none
      */
     final void state(AiStatus status, String error) {
-        this.stated = true;
-        this.status = status;
-        this.error = error == null && status == AiStatus.ERROR ? this.error : error;
+        synchronized (lock) {
+            this.stated = true;
+            this.status = status;
+            this.error = error == null && status == AiStatus.ERROR ? this.error : error;
+        }
     }
 
     /**
      * Says that nothing can follow in the stream that belongs to the call.
      */
     final void over() {
-        over = true;
+        synchronized (lock) {
+            over = true;
+        }
     }
 
     /**
