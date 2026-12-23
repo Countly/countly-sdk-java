@@ -41,7 +41,7 @@ jobs:
       published_modules: ${{ steps.plan.outputs.published_modules }}
       prerelease: ${{ steps.release.outputs.prerelease }}
       changelog_url: ${{ steps.notes.outputs.changelog_url }}
-      notes: ${{ steps.notes.outputs.notes }}
+      discord_notes: ${{ steps.notes.outputs.discord_notes }}
       slack_notes: ${{ steps.notes.outputs.slack_notes }}
     steps:
       - name: Only tags can be released
@@ -247,14 +247,15 @@ jobs:
     steps:
       - name: Read the release notes
         id: release
-        if: needs.plan.outputs.notes == ''
+        if: needs.plan.outputs.slack_notes == ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           delimiter="EOF_$(openssl rand -hex 16)"
           {
             echo "body<<$delimiter"
-            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body
+            # Slack drops a longer text without an error.
+            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq 'if (.body | length) > 2300 then .body[0:2300] + "\n..." else .body end'
             echo "$delimiter"
           } >> "$GITHUB_OUTPUT"
       - name: Slack
@@ -285,4 +286,4 @@ jobs:
             Release URL: ${{ env.RELEASE_URL }}
             Click [here](${{ needs.plan.outputs.changelog_url }}) to view the change log.
 
-            ${{ needs.plan.outputs.notes || steps.release.outputs.body }}
+            ${{ needs.plan.outputs.discord_notes || steps.release.outputs.body }}

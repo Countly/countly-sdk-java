@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 from plan import plan_for_tag
-from release import SLACK_NOTES_LIMIT
+from release import DISCORD_NOTES_LIMIT, SLACK_NOTES_LIMIT
 from sources import clip_notes
 from tests.support import repository_config, write_core, write_ui
 
@@ -133,8 +133,8 @@ class ReleaseCliTest(unittest.TestCase):
         self.assertEqual((notes / "26.9.0.md").read_text(encoding="utf-8"), "* Core change.\n")
 
     def test_notes_send_the_changelog_section_and_slack_a_clipped_copy_linking_the_changelog_of_the_tag(self):
-        """The section of the tag's own changelog becomes the notes output whatever its line endings; the Slack copy is
-        clipped to the Slack limit and ends with the link to that changelog at the tag, which Discord links too."""
+        """The section of the tag's own changelog becomes the notes of both channels whatever its line endings, each
+        clipped to its limit; the Slack copy ends with the link to that changelog at the tag, which Discord links too."""
         section = "\n".join(f"* Fixed the issue number {number} of a long release." for number in range(1, 101))
         changelog = f"## 26.9.0\n\n{section}\n\n## 26.8.0\n* Old.\n".replace("\n", "\r\n")
         script = self.release_copy("repo", changelog, f"## 26.8.1\n{section}\n\n## 26.8.0\n* Old UI.\n")
@@ -144,9 +144,11 @@ class ReleaseCliTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 url = CHANGELOG_URL.format(tag=tag, changelog=path)
                 tail = f"...\nFull changelog: {url}"
-                self.assertEqual(values, {"changelog_url": url, "notes": section, "slack_notes": clip_notes(section, SLACK_NOTES_LIMIT, tail)})
+                self.assertEqual(values, {"changelog_url": url, "discord_notes": clip_notes(section, DISCORD_NOTES_LIMIT, "..."), "slack_notes": clip_notes(section, SLACK_NOTES_LIMIT, tail)})
                 self.assertTrue(values["slack_notes"].endswith(f"\n{tail}"))
                 self.assertLessEqual(len(values["slack_notes"]), SLACK_NOTES_LIMIT)
+                self.assertTrue(values["discord_notes"].endswith("\n..."))
+                self.assertLessEqual(len(values["discord_notes"]), DISCORD_NOTES_LIMIT)
 
     def test_without_a_changelog_section_the_notes_step_warns_and_writes_only_the_changelog_link(self):
         """An empty section, a missing heading or a missing changelog leave the announcement to the GitHub release text."""

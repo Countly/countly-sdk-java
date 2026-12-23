@@ -31,8 +31,10 @@ REPO_ROOT = HERE.parents[1]
 PUBLIC_KEY = HERE / "countly-sdk-signing.asc"
 RELEASE_KEY_FINGERPRINT = "FC8DB0DE234A273BA45E562FB8C83A079A5BBD0C"
 TARGETS = ["production", "test"]
-# Slack caps a message text block at 3000 characters; the rest is room for the Slack workflow's own text.
-SLACK_NOTES_LIMIT = 2800
+# Slack drops a message over 3000 characters without an error, and the Discord action cuts its text at 4096. The rest is
+# room for the text around the notes; Slack's part of it is written in the Slack workflow, not here.
+SLACK_NOTES_LIMIT = 2400
+DISCORD_NOTES_LIMIT = 3800
 
 
 def summary(lines):
@@ -160,9 +162,9 @@ def cmd_check_sources(args):
 
 
 def cmd_notes(args):
-    """Writes the link to the tag's changelog at the tag as changelog_url, and the tag's changelog section as notes for
-    Discord with a copy clipped to fit Slack as slack_notes; leaves out both notes when the section is missing or empty,
-    so the announcement sends the GitHub release text."""
+    """Writes the link to the tag's changelog at the tag as changelog_url, and the tag's changelog section
+    clipped to fit each channel as discord_notes and slack_notes; leaves out both notes when the section is missing or
+    empty, so the announcement sends the GitHub release text."""
     config, plan = read_plan(args.plan)
     changelog = config["artifacts"][plan.artifacts[0].key]["changelog"]
     url = f"https://github.com/{config['repository']}/blob/{plan.tag}/{changelog}"
@@ -172,7 +174,10 @@ def cmd_notes(args):
     if not notes:
         print(f"::warning::no changelog section for {plan.tag}, the announcement sends the GitHub release text")
         return
-    outputs({"notes": notes, "slack_notes": sources.clip_notes(notes, SLACK_NOTES_LIMIT, f"...\nFull changelog: {url}")})
+    outputs({
+        "discord_notes": sources.clip_notes(notes, DISCORD_NOTES_LIMIT, "..."),
+        "slack_notes": sources.clip_notes(notes, SLACK_NOTES_LIMIT, f"...\nFull changelog: {url}"),
+    })
 
 
 def cmd_check_absent(args):
