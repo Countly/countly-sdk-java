@@ -107,6 +107,21 @@ abstract class Forwarder implements InvocationHandler {
     }
 
     /**
+     * Makes a call that is not recorded itself. Code that the library's interface has for it runs on the object that the app
+     * has, so what it reads there is observed.
+     *
+     * @param self the object that the app has
+     * @param method the method
+     * @param args its arguments
+     * @return what the library returned
+     * @throws Throwable what the library threw
+     */
+    final Object pass(Object self, Method method, Object[] args) throws Throwable {
+        MethodHandle code = interfaceCode(self, method);
+        return code == null ? forward(method, args) : code.invokeWithArguments(args);
+    }
+
+    /**
      * The code that the library's interface itself has for a method, ready to run on the object that the app has. The library
      * builds most forms of a call on another one, so the calls that this code makes are observed like those of the app.
      *

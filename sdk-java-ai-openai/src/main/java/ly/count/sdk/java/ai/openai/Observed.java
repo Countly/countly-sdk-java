@@ -151,7 +151,8 @@ final class Observed {
         }
 
         /**
-         * Hands out the items observed, records a stream that the app closes, and forwards the rest.
+         * Hands out the items observed, records a stream that the app closes, and forwards the rest. The stream of some
+         * versions of the library is an {@link Iterable} too.
          *
          * @param self the object that the app has
          * @param method the method
@@ -160,16 +161,37 @@ final class Observed {
          * @throws Throwable what the library's call throws
          */
         @Override
+        @SuppressWarnings("unchecked")
         Object handle(Object self, Method method, Object[] args) throws Throwable {
-            if ("stream".equals(method.getName()) && args.length == 0) {
-                Stream<?> inner = (Stream<?>) forward(method, args);
-                return StreamSupport.stream(new ObservedItems<>(inner.spliterator(), this), false).onClose(() -> Observed.close(call, inner::close));
-            }
-            if ("close".equals(method.getName()) && args.length == 0) {
+            String name = method.getName();
+            if ("close".equals(name) && args.length == 0) {
                 close(call, ((StreamResponse<?>) target)::close);
                 return null;
             }
-            return forward(method, args);
+            if ("stream".equals(name) && args.length == 0) {
+                return items();
+            }
+            if ("iterator".equals(name) && args.length == 0) {
+                return items().iterator();
+            }
+            if ("spliterator".equals(name) && args.length == 0) {
+                return items().spliterator();
+            }
+            if ("forEach".equals(name) && args.length == 1) {
+                items().forEachOrdered((Consumer<Object>) args[0]);
+                return null;
+            }
+            return pass(self, method, args);
+        }
+
+        /**
+         * The items of the stream, observed.
+         *
+         * @return the items
+         */
+        private Stream<?> items() {
+            Stream<?> inner = ((StreamResponse<?>) target).stream();
+            return StreamSupport.stream(new ObservedItems<>(inner.spliterator(), this), false).onClose(() -> Observed.close(call, inner::close));
         }
     }
 
@@ -202,7 +224,7 @@ final class Observed {
          */
         @Override
         Object handle(Object self, Method method, Object[] args) throws Throwable {
-            if ("subscribe".equals(method.getName()) && args.length > 0 && args[0] != null) {
+            if ("subscribe".equals(method.getName()) && args.length > 0 && args[0] instanceof AsyncStreamResponse.Handler) {
                 HandlerForwarder handler = new HandlerForwarder(args[0], call);
                 Object[] given = args.clone();
                 given[0] = proxy(AsyncStreamResponse.Handler.class, handler);
@@ -214,7 +236,7 @@ final class Observed {
                 close(call, ((AsyncStreamResponse<?>) target)::close);
                 return null;
             }
-            return forward(method, args);
+            return pass(self, method, args);
         }
     }
 
@@ -281,8 +303,9 @@ final class Observed {
         }
 
         /**
-         * Records the call when the answer is parsed, read or closed, and forwards every call. An answer that the app closes
-         * unread stays unread: its server can still be writing it, and the app would wait for that.
+         * Records the call when the answer is parsed, read or closed, and forwards every call. What the library's interface
+         * itself does with an answer, such as reading its body into memory, it does with the observed one. An answer that
+         * the app closes unread stays unread: its server can still be writing it, and the app would wait for that.
          *
          * @param self the object that the app has
          * @param method the method
@@ -303,7 +326,7 @@ final class Observed {
                 close(call, ((HttpResponseFor<?>) target)::close);
                 return null;
             }
-            return forward(method, args);
+            return pass(self, method, args);
         }
 
         /**

@@ -8,6 +8,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 import ly.count.sdk.java.internal.AiTestSdk;
 import org.junit.After;
@@ -74,6 +75,24 @@ public class AnthropicStreamTests {
         }
 
         Assert.assertEquals(Arrays.asList("incomplete not_reported Hel", "incomplete not_reported Hel", "success stop Hel", "success stop Hel"), calls());
+    }
+
+    /**
+     * An app can iterate the library's stream itself, in each way that Java has for it.
+     */
+    @Test
+    public void aStreamThatTheAppIterates_isRecorded() {
+        for (Consumer<StreamResponse<RawMessageStreamEvent>> way : Arrays.<Consumer<StreamResponse<RawMessageStreamEvent>>>asList(
+            stream -> read(stream.iterator(), 6),
+            stream -> stream.forEach(event -> { }),
+            stream -> stream.spliterator().forEachRemaining(event -> { }))) {
+            api.stream(FakeAnthropic.whole("Hel"));
+            try (StreamResponse<RawMessageStreamEvent> stream = open()) {
+                way.accept(stream);
+            }
+        }
+
+        Assert.assertEquals(Collections.nCopies(3, "success stop Hel"), calls());
     }
 
     /**

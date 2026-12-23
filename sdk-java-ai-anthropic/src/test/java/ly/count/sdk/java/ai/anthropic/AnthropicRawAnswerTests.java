@@ -1,5 +1,6 @@
 package ly.count.sdk.java.ai.anthropic;
 
+import com.anthropic.core.http.HttpResponse;
 import com.anthropic.core.http.HttpResponseFor;
 import com.anthropic.core.http.StreamResponse;
 import com.anthropic.models.messages.Message;
@@ -11,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import ly.count.sdk.java.internal.AiTestSdk;
 import org.junit.After;
 import org.junit.Assert;
@@ -65,6 +67,27 @@ public class AnthropicRawAnswerTests {
         }
 
         Assert.assertEquals(Arrays.asList("success stop Hel}lo 20 2", "success stop Hello 20 2"), calls());
+    }
+
+    /**
+     * The library can read the body for the app too: into a class that the app names, or into memory to read it twice.
+     *
+     * @throws IOException when the body can't be read
+     */
+    @Test
+    public void aBodyThatTheLibraryReadsForTheApp_isRecordedWithItsUsage() throws IOException {
+        api.answer(ANSWER);
+        api.answer(ANSWER);
+
+        try (HttpResponseFor<Message> raw = api.client().messages().withRawResponse().create(FakeAnthropic.message())) {
+            Assert.assertEquals("message", raw.json(Map.class).get("type"));
+        }
+        try (HttpResponse raw = api.client().messages().withRawResponse().create(FakeAnthropic.message()).buffered()) {
+            Assert.assertEquals(ANSWER, text(raw.body()));
+            Assert.assertEquals(ANSWER, text(raw.body()));
+        }
+
+        Assert.assertEquals(Collections.nCopies(2, "success stop Hel}lo 20 2"), calls());
     }
 
     /**
