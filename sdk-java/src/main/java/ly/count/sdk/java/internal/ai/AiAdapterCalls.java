@@ -34,47 +34,6 @@ public final class AiAdapterCalls {
     }
 
     /**
-     * Records one model call that an adapter observed.
-     *
-     * @param adapter the name of the adapter, sent as sdk_adapter
-     * @param adapterVersion the version of the adapter artifact, sent as sdk_version
-     * @param interaction the model call
-     * @return the IDs of the recorded generation, {@code null} when nothing was recorded
-     */
-    @Nullable
-    public static AiPromptInfo recordInteraction(@Nonnull String adapter, @Nonnull String adapterVersion, @Nonnull AiInteraction interaction) {
-        ModuleAi module = runningModule();
-        if (module == null) {
-            return null;
-        }
-        try {
-            return module.recordInteraction(interaction, adapter, adapter, adapterVersion);
-        } catch (RuntimeException e) {
-            logError(adapter, e);
-            return null;
-        }
-    }
-
-    /**
-     * Records the tool calls of a run that an adapter observed without a model call.
-     *
-     * @param adapter the name of the adapter, sent as sdk_adapter
-     * @param adapterVersion the version of the adapter artifact, sent as sdk_version
-     * @param run the run and its tool calls
-     */
-    public static void recordToolCalls(@Nonnull String adapter, @Nonnull String adapterVersion, @Nonnull AiToolRun run) {
-        ModuleAi module = runningModule();
-        if (module == null) {
-            return;
-        }
-        try {
-            module.recordToolCalls(run, adapter, adapter, adapterVersion);
-        } catch (RuntimeException e) {
-            logError(adapter, e);
-        }
-    }
-
-    /**
      * The text of chat messages for a prompt preview: the text of the user and assistant messages, one per line.
      *
      * @param messages each message as its role ("user", "assistant", "system" or "tool") and its text
