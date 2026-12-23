@@ -10,7 +10,6 @@ import dev.langchain4j.model.ModelProvider;
 import dev.langchain4j.model.chat.request.ChatRequest;
 import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.model.output.FinishReason;
-import dev.langchain4j.model.output.TokenUsage;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -23,7 +22,6 @@ import ly.count.sdk.java.internal.ai.AiOpenCalls;
 import ly.count.sdk.java.internal.ai.AiRequestConfig;
 import ly.count.sdk.java.internal.ai.AiStatus;
 import ly.count.sdk.java.internal.ai.AiToolCall;
-import ly.count.sdk.java.internal.ai.AiUsage;
 
 /**
  * One model call, from its request to its answer.
@@ -120,9 +118,7 @@ final class ModelCall implements AiOpenCalls {
         if (response == null) {
             return;
         }
-        TokenUsage tokens = response.tokenUsage();
-        interaction.setResponseId(response.id()).setFinishReason(finishReason(response.finishReason()))
-            .setUsage(tokens == null ? null : new AiUsage().setInput(tokens.inputTokenCount()).setOutput(tokens.outputTokenCount()));
+        interaction.setResponseId(response.id()).setFinishReason(finishReason(response.finishReason())).setUsage(TokenCounts.of(response.tokenUsage()));
         AiMessage message = response.aiMessage();
         if (message == null) {
             return;

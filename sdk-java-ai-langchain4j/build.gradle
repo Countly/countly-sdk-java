@@ -21,6 +21,10 @@ dependencies {
 
   testImplementation "dev.langchain4j:langchain4j:${langchain4jVersion}"
   testImplementation "dev.langchain4j:langchain4j-open-ai:${langchain4jVersion}"
+  // Only for their token count classes, which the adapter reads by the names of their methods.
+  testImplementation("dev.langchain4j:langchain4j-anthropic:${langchain4jVersion}") { transitive = false }
+  testImplementation("dev.langchain4j:langchain4j-bedrock:${langchain4jVersion}") { transitive = false }
+  testImplementation("dev.langchain4j:langchain4j-google-ai-gemini:${langchain4jVersion}") { transitive = false }
   testImplementation 'com.squareup.okhttp3:mockwebserver:4.12.0'
   testImplementation 'junit:junit:4.13.2'
   testImplementation 'org.json:json:20260814'
