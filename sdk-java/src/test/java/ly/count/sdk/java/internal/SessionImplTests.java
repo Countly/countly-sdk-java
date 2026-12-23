@@ -533,6 +533,21 @@ public class SessionImplTests {
     }
 
     /**
+     * "addCrashReport" with and without the fatal flag
+     * a report is sent as fatal only when the app says so
+     */
+    @Test
+    public void addCrashReport_fatalOnlyWhenTheAppSaysSo() {
+        Countly.instance().init(TestUtils.getConfigSessions(Config.Feature.CrashReporting));
+
+        Countly.session().addCrashReport(new IllegalStateException("the app went down"), true);
+        Countly.session().addCrashReport(new IllegalStateException("the app went on"), false);
+
+        Assert.assertFalse(new JSONObject(TestUtils.getCurrentRQ()[0].get("crash")).getBoolean("_nonfatal"));
+        Assert.assertTrue(new JSONObject(TestUtils.getCurrentRQ()[1].get("crash")).getBoolean("_nonfatal"));
+    }
+
+    /**
      * "addCrashReport" with a null value in the segments and without logs
      * nothing is thrown into the app, and the crash is sent with the rest
      */
