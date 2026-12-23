@@ -1310,6 +1310,33 @@ public class ModuleAiTests {
     }
 
     /**
+     * A call that starts while the SDK still starts its modules, as on another thread, meets no half started module: it is
+     * not recorded, like every call before the SDK runs.
+     */
+    @Test
+    public void aCallThatStartsWhileTheSdkStarts_isNotRecorded() {
+        Countly.instance().halt();
+        List<Object> results = new ArrayList<>();
+        Config config = config();
+        config.setLogListener((message, level) -> {
+            if (message.contains("[ModuleEvents] init")) {
+                try {
+                    results.add(AiAdapterCalls.start("openai", "1.0.0", null, null));
+                    results.add(Countly.instance().ai().recordInteraction(sampleInteraction()));
+                } catch (RuntimeException e) {
+                    results.add(e);
+                }
+            }
+        });
+
+        init(config);
+
+        Assert.assertEquals(Arrays.asList(null, null), results);
+        Assert.assertNotNull(AiAdapterCalls.start("openai", "1.0.0", null, null));
+        Assert.assertTrue(aiEvents().isEmpty());
+    }
+
+    /**
      * An adapter's calls carry its name and version; the core's version stays in sdk_core_version.
      */
     @Test
