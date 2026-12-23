@@ -4,7 +4,7 @@ import dev.langchain4j.model.output.TokenUsage;
 import ly.count.sdk.java.internal.ai.AiUsage;
 
 /**
- * Reads the token counts of an answer. LangChain4j has a total for the input and one for the output. The package of a
+ * Reads token counts, mostly those of an answer. LangChain4j has a total for the input and one for the output. The package of a
  * provider can add their parts, in a class of its own and under the names of that provider, so they are read by name: this
  * adapter does not depend on the package of any provider. Some providers count a part on top of the total, for the SDK it is
  * always within.
@@ -74,7 +74,7 @@ final class TokenCounts {
      * @param name the name of the method that returns it
      * @return the count, {@code null} when this provider does not report it
      */
-    private static Long count(Object holder, String name) {
+    static Long count(Object holder, String name) {
         return number(part(holder, name));
     }
 

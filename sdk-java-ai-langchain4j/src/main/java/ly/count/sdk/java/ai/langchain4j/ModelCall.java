@@ -178,7 +178,12 @@ final class ModelCall implements AiOpenCalls {
      * @return the settings
      */
     private static AiRequestConfig settings(ChatRequest request) {
-        return new AiRequestConfig().setTemperature(request.temperature()).setTopP(request.topP()).setMaxTokens(request.maxOutputTokens())
+        // OpenAI has a limit of its own, the only one that its reasoning models take
+        Number limit = TokenCounts.count(request.parameters(), "maxCompletionTokens");
+        if (limit == null) {
+            limit = request.maxOutputTokens();
+        }
+        return new AiRequestConfig().setTemperature(request.temperature()).setTopP(request.topP()).setMaxTokens(limit)
             .setFrequencyPenalty(request.frequencyPenalty()).setPresencePenalty(request.presencePenalty());
     }
 

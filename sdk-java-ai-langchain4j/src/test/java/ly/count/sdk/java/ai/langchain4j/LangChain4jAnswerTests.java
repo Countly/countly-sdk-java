@@ -5,7 +5,9 @@ import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.model.ModelProvider;
 import dev.langchain4j.model.chat.request.ChatRequest;
+import dev.langchain4j.model.chat.request.ChatRequestParameters;
 import dev.langchain4j.model.chat.response.ChatResponse;
+import dev.langchain4j.model.openai.OpenAiChatRequestParameters;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.Collections;
@@ -64,6 +66,23 @@ public class LangChain4jAnswerTests {
 
         Assert.assertEquals("unknown", provider(ModelProvider.OTHER, "my-model", null));
         Assert.assertEquals("unknown", provider(null, "my-model", null));
+    }
+
+    /**
+     * The settings of a request. OpenAI has a second limit for the output, the only one that its reasoning models take.
+     */
+    @Test
+    public void theSettingsOfARequest_areRecorded() {
+        ChatRequestParameters common = ChatRequestParameters.builder().modelName("gpt-4o").maxOutputTokens(100).temperature(0.5).topP(0.9)
+            .frequencyPenalty(0.1).presencePenalty(0.2).build();
+        for (ChatRequestParameters parameters : new ChatRequestParameters[] { common,
+            OpenAiChatRequestParameters.builder().modelName("o3").maxCompletionTokens(200).build(), ChatRequestParameters.builder().modelName("o3").build() }) {
+            library.call(null, ModelProvider.OPEN_AI, ChatRequest.builder().messages(UserMessage.from("Hi")).parameters(parameters).build())
+                .answered(FakeLangChain4j.answer("Hello"));
+        }
+
+        Assert.assertEquals(Arrays.asList("100 0.5 0.9 0.1 0.2", "200 null null null null", "null null null null null"),
+            FakeLangChain4j.rows(FakeLangChain4j.INTERACTION, "config_max_tokens", "config_temperature", "config_top_p", "config_frequency_penalty", "config_presence_penalty"));
     }
 
     /**
