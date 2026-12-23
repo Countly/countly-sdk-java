@@ -50,6 +50,9 @@ abstract class Forwarder implements InvocationHandler {
     /**
      * Answers the methods of {@code Object} itself, and hands every other call to {@link #handle}. Two stand-ins are equal
      * when their library objects are: the library hands out the same service each time.
+     * <p>
+     * The library throws an InterruptedException that its interfaces do not declare. A proxy can only wrap it, so the thread
+     * keeps the interrupt for the app's code that looks for it.
      *
      * @param self the object that the app has
      * @param method the method called
@@ -68,7 +71,12 @@ abstract class Forwarder implements InvocationHandler {
             }
             return "Countly observed " + target;
         }
-        return handle(self, method, args == null ? new Object[0] : args);
+        try {
+            return handle(self, method, args == null ? new Object[0] : args);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw e;
+        }
     }
 
     /**
