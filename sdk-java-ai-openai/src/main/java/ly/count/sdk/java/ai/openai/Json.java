@@ -2,6 +2,7 @@ package ly.count.sdk.java.ai.openai;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.openai.core.ObjectMappers;
+import com.openai.errors.SseException;
 import java.util.ArrayList;
 import java.util.List;
 import ly.count.sdk.java.internal.ai.AiAdapterCalls;
@@ -74,6 +75,78 @@ final class Json {
     static String text(JsonNode node, Object... path) {
         JsonNode value = at(node, path);
         return value != null && value.isTextual() ? value.asText() : null;
+    }
+
+    /**
+     * A value that says something.
+     *
+     * @param node the start
+     * @param path field names, or positions as integers
+     * @return the node, {@code null} when it is missing, an empty text, object or list, false or 0
+     */
+    static JsonNode stated(JsonNode node, Object... path) {
+        JsonNode value = at(node, path);
+        if (value == null) {
+            return null;
+        }
+        boolean empty = value.isContainerNode() ? value.size() == 0 : value.isTextual() ? value.asText().isEmpty() : !value.asBoolean();
+        return empty ? null : value;
+    }
+
+    /**
+     * The text of an error that an API sent as a text or as an object: its message, else its content, else the whole object.
+     *
+     * @param error the error
+     * @return the text, {@code null} for no error
+     */
+    static String errorText(JsonNode error) {
+        if (error == null || error.isTextual()) {
+            return error == null ? null : error.asText();
+        }
+        String message = linesOf(at(error, "message"));
+        String text = message != null ? message : linesOf(at(error, "content"));
+        return text != null ? text : error.toString();
+    }
+
+    /**
+     * The text of a failure of the library: the provider's own when a stream broke with an error event, else the message of the
+     * exception or the name of its class.
+     *
+     * @param failure what the library threw
+     * @return the text
+     */
+    static String failureText(Throwable failure) {
+        if (failure instanceof SseException) {
+            JsonNode event = tree(((SseException) failure).body());
+            JsonNode error = stated(event, "error");
+            String text = errorText(error != null ? error : stated(event));
+            if (text != null) {
+                return text;
+            }
+        }
+        String message = failure.getMessage();
+        return message != null && !message.isEmpty() ? message : failure.getClass().getSimpleName();
+    }
+
+    /**
+     * The text of a content that is a text or a list of parts, one part per line.
+     *
+     * @param content the content
+     * @return the text, {@code null} when it has none
+     */
+    private static String linesOf(JsonNode content) {
+        if (content == null || content.isTextual()) {
+            return content == null || content.asText().isEmpty() ? null : content.asText();
+        }
+        List<String> lines = new ArrayList<>();
+        for (JsonNode part : items(content)) {
+            String text = text(part, "text");
+            if (text != null) {
+                lines.add(text);
+            }
+        }
+        String text = String.join("\n", lines);
+        return text.isEmpty() ? null : text;
     }
 
     /**

@@ -52,7 +52,7 @@ final class ChatCall extends ObservedCall {
     }
 
     /**
-     * Reads a complete chat completion: its model, finish reason, text, tool calls and usage.
+     * Reads a complete chat completion: its model, finish reason, text, tool calls, usage and error.
      *
      * @param completion the JSON of the chat completion
      */
@@ -70,6 +70,11 @@ final class ChatCall extends ObservedCall {
             }
         }
         readUsage(Json.at(completion, "usage"));
+        // a gateway to other providers puts their errors into an answer with the status 200
+        JsonNode error = Json.stated(completion, "error") != null ? Json.stated(completion, "error") : Json.stated(choice, "error");
+        if (error != null) {
+            state(AiStatus.ERROR, Json.errorText(error));
+        }
     }
 
     /**
@@ -104,7 +109,8 @@ final class ChatCall extends ObservedCall {
             String reason = Json.text(choice, "finish_reason");
             if (reason != null) {
                 finishReason = reason;
-                state(AiStatus.SUCCESS, null);
+                JsonNode error = Json.stated(choice, "error");
+                state(error != null ? AiStatus.ERROR : AiStatus.SUCCESS, Json.errorText(error));
             }
         }
         readUsage(Json.at(chunk, "usage"));

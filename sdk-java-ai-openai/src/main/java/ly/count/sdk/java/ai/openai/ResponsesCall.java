@@ -49,11 +49,12 @@ final class ResponsesCall extends ObservedCall {
     @Override
     void collectResult(JsonNode result) {
         response = result;
-        state(status(result), Json.text(result, "error", "message"));
+        state(status(result), Json.errorText(Json.stated(result, "error")));
     }
 
     /**
-     * Reads one stream event: a delta marks the first output, a final event carries the response.
+     * Reads one stream event: a delta marks the first output, a final event carries the response, an error event states the
+     * error of the call.
      *
      * @param event the JSON of the event
      */
@@ -69,6 +70,8 @@ final class ResponsesCall extends ObservedCall {
         if ("response.completed".equals(type) || "response.incomplete".equals(type) || "response.failed".equals(type)) {
             collectResult(Json.at(event, "response"));
             over();
+        } else if ("error".equals(type)) {
+            state(AiStatus.ERROR, Json.errorText(event));
         }
     }
 
@@ -80,7 +83,7 @@ final class ResponsesCall extends ObservedCall {
      */
     private static AiStatus status(JsonNode response) {
         String status = Json.text(response, "status");
-        if ("failed".equals(status) || Json.at(response, "error") != null) {
+        if ("failed".equals(status) || Json.stated(response, "error") != null) {
             return AiStatus.ERROR;
         }
         if ("incomplete".equals(status) || "cancelled".equals(status) || "in_progress".equals(status) || "queued".equals(status)) {
@@ -116,7 +119,7 @@ final class ResponsesCall extends ObservedCall {
      */
     private static AiToolStatus hostedStatus(JsonNode item) {
         String status = Json.text(item, "status");
-        if ("failed".equals(status) || "incomplete".equals(status) || Json.at(item, "error") != null) {
+        if ("failed".equals(status) || "incomplete".equals(status) || Json.stated(item, "error") != null) {
             return AiToolStatus.ERROR;
         }
         return "completed".equals(status) ? AiToolStatus.SUCCESS : null;
@@ -140,13 +143,14 @@ final class ResponsesCall extends ObservedCall {
                 }
             } else if ("mcp_call".equals(type)) {
                 if (name != null && !name.isEmpty()) {
-                    String error = Json.text(item, "error");
+                    String error = Json.errorText(Json.stated(item, "error"));
                     tools.add(new AiToolCall(name).setType(AiToolType.MCP_TOOL_CALL).setCallId(Json.text(item, "id")).setArguments(Json.arguments(Json.at(item, "arguments")))
-                        .setStatus(Json.at(item, "error") != null ? AiToolStatus.ERROR : AiToolStatus.SUCCESS).setError(error));
+                        .setStatus(error != null ? AiToolStatus.ERROR : AiToolStatus.SUCCESS).setError(error));
                 }
             } else if (type != null && HOSTED_TOOLS.containsKey(type)) {
                 Object[] hosted = HOSTED_TOOLS.get(type);
-                tools.add(new AiToolCall((String) hosted[0]).setType((AiToolType) hosted[1]).setCallId(Json.text(item, "id")).setStatus(hostedStatus(item)));
+                tools.add(new AiToolCall((String) hosted[0]).setType((AiToolType) hosted[1]).setCallId(Json.text(item, "id")).setStatus(hostedStatus(item))
+                    .setError(Json.errorText(Json.stated(item, "error"))));
             }
         }
         return tools;

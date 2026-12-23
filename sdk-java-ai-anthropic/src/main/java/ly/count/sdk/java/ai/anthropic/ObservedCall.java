@@ -104,7 +104,8 @@ abstract class ObservedCall implements AiOpenCalls {
     }
 
     /**
-     * States the outcome that the answer names. It holds when nothing else is heard of the call.
+     * States the outcome that the answer names. It holds when nothing else is heard of the call. An error without a text
+     * keeps the text that was stated before.
      *
      * @param status the outcome
      * @param error the error message, {@code null} for none
@@ -112,7 +113,7 @@ abstract class ObservedCall implements AiOpenCalls {
     final void state(AiStatus status, String error) {
         this.stated = true;
         this.status = status;
-        this.error = error;
+        this.error = error == null && status == AiStatus.ERROR ? this.error : error;
     }
 
     /**
@@ -123,7 +124,8 @@ abstract class ObservedCall implements AiOpenCalls {
     }
 
     /**
-     * Reads one item of a stream, never throwing, and records the call when it was the last one.
+     * Reads one item of a stream, never throwing, and records the call when it was the last one. A stream that breaks can end
+     * with an item that has only an error.
      *
      * @param item the item
      */
@@ -137,7 +139,13 @@ abstract class ObservedCall implements AiOpenCalls {
             lastReadAt = System.nanoTime();
             lastReadTime = System.currentTimeMillis();
             try {
-                collectItem(read);
+                JsonNode broken = Json.stated(read, "error");
+                if (broken != null) {
+                    state(AiStatus.ERROR, Json.errorText(broken));
+                    over();
+                } else {
+                    collectItem(read);
+                }
             } catch (RuntimeException | LinkageError | StackOverflowError ignored) {
                 // an item that cannot be read still reaches the app
             }
@@ -195,7 +203,8 @@ abstract class ObservedCall implements AiOpenCalls {
 
     /**
      * Records a call that is over: with the outcome that its stream stated, as an error when a failure ended it, and else as
-     * incomplete. A call that the app cancels or leaves makes no error.
+     * incomplete. A call that the app cancels or leaves makes no error. The text of the provider wins over the one of the
+     * library.
      *
      * @param failure what the library threw, {@code null} when it threw nothing
      */
@@ -211,8 +220,7 @@ abstract class ObservedCall implements AiOpenCalls {
                 return;
             }
             if (failed && !(status == AiStatus.ERROR && error != null)) {
-                String message = cause.getMessage();
-                state(AiStatus.ERROR, message != null && !message.isEmpty() ? message : cause.getClass().getSimpleName());
+                state(AiStatus.ERROR, Json.failureText(cause));
             }
             settle(AiStatus.INCOMPLETE);
         }

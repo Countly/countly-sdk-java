@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import ly.count.sdk.java.internal.AiTestSdk;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
@@ -130,6 +131,38 @@ final class FakeAnthropic {
         return new String[] { started[0], started[1], started[2], started[3],
             "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":2}}",
             "{\"type\":\"message_stop\"}" };
+    }
+
+    /**
+     * JSON that a test writes with single quotes.
+     *
+     * @param text the text
+     * @return the JSON
+     */
+    static String json(String text) {
+        return text.replace('\'', '"');
+    }
+
+    /**
+     * The recorded tool calls in short: the name, type, ID, status, error and arguments of each.
+     *
+     * @return the tool calls
+     */
+    static List<String> tools() {
+        List<String> tools = new ArrayList<>();
+        for (Map<String, Object> tool : AiTestSdk.events(TOOL_USED)) {
+            StringBuilder call = new StringBuilder();
+            for (String name : new String[] { "tool_name", "type", "call_id", "status", "error" }) {
+                call.append(call.length() == 0 ? "" : " ").append(tool.get(name));
+            }
+            for (Map<String, Object> argument : AiTestSdk.events(PARAM)) {
+                if (Objects.equals(tool.get("call_id"), argument.get("call_id"))) {
+                    call.append(' ').append(argument.get("param_name")).append('=').append(argument.get("param_value"));
+                }
+            }
+            tools.add(call.toString());
+        }
+        return tools;
     }
 
     /**

@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import ly.count.sdk.java.internal.AiTestSdk;
@@ -149,6 +150,73 @@ final class FakeOpenAi {
     static String chunk(String text, String finishReason) {
         return "{\"id\":\"chatcmpl-2\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"gpt-4o-mini-2024-07-18\",\"choices\":[{\"index\":0,\"delta\":{"
             + (text == null ? "" : "\"content\":\"" + text + "\"") + "},\"finish_reason\":" + (finishReason == null ? "null" : "\"" + finishReason + "\"") + "}]}";
+    }
+
+    /**
+     * JSON that a test writes with single quotes.
+     *
+     * @param text the text
+     * @return the JSON
+     */
+    static String json(String text) {
+        return text.replace('\'', '"');
+    }
+
+    /**
+     * The JSON of a chat completion.
+     *
+     * @param choices its choices, with single quotes
+     * @param more more of its fields, each with a comma before it
+     * @return the JSON
+     */
+    static String completion(String choices, String more) {
+        return json("{'id':'chatcmpl-1','object':'chat.completion','created':1,'model':'gpt-4o-mini-2024-07-18','choices':" + choices + more + "}");
+    }
+
+    /**
+     * The JSON of a response.
+     *
+     * @param status its status
+     * @param output its output items, with single quotes
+     * @param more more of its fields, each with a comma before it
+     * @return the JSON
+     */
+    static String response(String status, String output, String more) {
+        return json("{'id':'resp_1','object':'response','created_at':1,'status':'" + status + "','model':'gpt-4o-2024-08-06','output':" + output
+            + ",'parallel_tool_calls':true,'tool_choice':'auto','tools':[]" + more + "}");
+    }
+
+    /**
+     * The JSON of an event in a stream of a response.
+     *
+     * @param type its type
+     * @param more its other fields with single quotes, each with a comma before it
+     * @return the JSON
+     */
+    static String event(String type, String more) {
+        return json("{'type':'" + type + "','sequence_number':1" + more + "}");
+    }
+
+    /**
+     * The recorded tool calls in short: the name, type, ID, status, error and arguments of each.
+     *
+     * @return the tool calls
+     */
+    static List<String> tools() {
+        List<String> tools = new ArrayList<>();
+        for (Map<String, Object> tool : AiTestSdk.events(TOOL_USED)) {
+            StringBuilder call = new StringBuilder();
+            for (String name : new String[] { "tool_name", "type", "call_id", "status", "error" }) {
+                call.append(call.length() == 0 ? "" : " ").append(tool.get(name));
+            }
+            for (Map<String, Object> argument : AiTestSdk.events(PARAM)) {
+                if (Objects.equals(tool.get("call_id"), argument.get("call_id"))) {
+                    call.append(' ').append(argument.get("param_name")).append('=').append(argument.get("param_value"));
+                }
+            }
+            tools.add(call.toString());
+        }
+        return tools;
     }
 
     /**
