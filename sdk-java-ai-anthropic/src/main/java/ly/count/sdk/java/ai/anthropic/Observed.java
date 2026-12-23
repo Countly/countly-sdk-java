@@ -1,10 +1,13 @@
 package ly.count.sdk.java.ai.anthropic;
 
+import com.anthropic.core.http.AsyncStreamResponse;
 import com.anthropic.core.http.HttpResponseFor;
 import com.anthropic.core.http.StreamResponse;
 import java.io.InputStream;
 import java.lang.reflect.Method;
+import java.util.Optional;
 import java.util.Spliterator;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
@@ -39,23 +42,32 @@ final class Observed {
 
     /**
      * The observed form of what a model call returned: a raw answer records the call when the app reads or closes it, a
-     * stream when it ends, fails or is closed. Any other answer is complete, so its call is recorded now.
+     * stream when it ends, fails or is closed. Any other answer is complete, so its call is recorded as soon as it is there.
      *
      * @param result what the library returned
      * @param call the observed call
+     * @param raw whether the call asked for a raw answer
      * @return the observed form, or the result as it is
      */
-    static Object result(Object result, ObservedCall call) {
+    static Object result(Object result, ObservedCall call, boolean raw) {
         try {
             if (result instanceof HttpResponseFor) {
-                RawForwarder raw = new RawForwarder((HttpResponseFor<?>) result, call);
-                call.keep(raw);
-                return Forwarder.proxy(HttpResponseFor.class, raw);
+                RawForwarder answer = new RawForwarder((HttpResponseFor<?>) result, call);
+                call.keep(answer);
+                return Forwarder.proxy(HttpResponseFor.class, answer);
             }
             if (result instanceof StreamResponse) {
                 StreamForwarder stream = new StreamForwarder((StreamResponse<?>) result, call);
                 call.keep(stream);
                 return Forwarder.proxy(StreamResponse.class, stream);
+            }
+            if (result instanceof AsyncStreamResponse) {
+                AsyncStreamForwarder stream = new AsyncStreamForwarder((AsyncStreamResponse<?>) result, call);
+                call.keep(stream);
+                return Forwarder.proxy(AsyncStreamResponse.class, stream);
+            }
+            if (result instanceof CompletableFuture) {
+                return raw ? rawFuture((CompletableFuture<?>) result, call) : answerFuture((CompletableFuture<?>) result, call);
             }
         } catch (RuntimeException | LinkageError e) {
             AiAdapterCalls.warn(CountlyAnthropic.ADAPTER, "an answer can't be observed: " + e);
@@ -64,6 +76,61 @@ final class Observed {
         }
         call.answered(result);
         return result;
+    }
+
+    /**
+     * Records the call when the library completes its answer. The app gets the library's own future: cancelling it ends the
+     * request.
+     *
+     * @param future the library's future of a complete answer
+     * @param call the observed call
+     * @return the same future
+     */
+    private static CompletableFuture<?> answerFuture(CompletableFuture<?> future, ObservedCall call) {
+        call.follow(future);
+        return future;
+    }
+
+    /**
+     * The future of an observed raw answer. It ends like the library's future, and cancelling it cancels that one.
+     *
+     * @param future the library's future of a raw answer
+     * @param call the observed call
+     * @return the future of the observed raw answer
+     */
+    private static CompletableFuture<?> rawFuture(CompletableFuture<?> future, ObservedCall call) {
+        CompletableFuture<Object> observed = sameKind(future);
+        future.whenComplete((answer, failure) -> {
+            if (failure != null) {
+                call.end(failure);
+                observed.completeExceptionally(failure);
+            } else if (!observed.complete(result(answer, call, true))) {
+                call.end(null);
+                ((HttpResponseFor<?>) answer).close();
+            }
+        });
+        observed.whenComplete((answer, failure) -> {
+            if (observed.isCancelled()) {
+                future.cancel(true);
+            }
+        });
+        return observed;
+    }
+
+    /**
+     * A new future of the same kind: the futures of the library can pass a cancel on to their request, from every future
+     * that an app derives. Java 8 has no way to ask for one.
+     *
+     * @param future the library's future
+     * @return an incomplete future
+     */
+    @SuppressWarnings("unchecked")
+    private static CompletableFuture<Object> sameKind(CompletableFuture<?> future) {
+        try {
+            return (CompletableFuture<Object>) CompletableFuture.class.getMethod("newIncompleteFuture").invoke(future);
+        } catch (ReflectiveOperationException e) {
+            return new CompletableFuture<>();
+        }
     }
 
     /**
@@ -103,6 +170,94 @@ final class Observed {
                 return null;
             }
             return forward(method, args);
+        }
+    }
+
+    /**
+     * Forwards the calls of an async stream and observes the handler that gets its items.
+     */
+    static final class AsyncStreamForwarder extends Forwarder {
+        private final ObservedCall call;
+
+        /**
+         * Forwards to an async stream of the library.
+         *
+         * @param target the library's stream
+         * @param call the observed call
+         */
+        AsyncStreamForwarder(AsyncStreamResponse<?> target, ObservedCall call) {
+            super(target);
+            this.call = call;
+        }
+
+        /**
+         * Observes the handler that the app gives, records a stream that the app closes, and forwards the rest. The library
+         * has the handler as long as the stream runs, also when the app keeps nothing.
+         *
+         * @param self the stream that the app has
+         * @param method the method
+         * @param args its arguments
+         * @return what the call returns
+         * @throws Throwable what the library's call throws
+         */
+        @Override
+        Object handle(Object self, Method method, Object[] args) throws Throwable {
+            if ("subscribe".equals(method.getName()) && args.length > 0 && args[0] != null) {
+                HandlerForwarder handler = new HandlerForwarder(args[0], call);
+                Object[] given = args.clone();
+                given[0] = proxy(AsyncStreamResponse.Handler.class, handler);
+                forward(method, given);
+                call.keep(handler);
+                return self;
+            }
+            if ("close".equals(method.getName()) && args.length == 0) {
+                close(call, ((AsyncStreamResponse<?>) target)::close);
+                return null;
+            }
+            return forward(method, args);
+        }
+    }
+
+    /**
+     * Forwards the items of an async stream to the app's handler, after reading them.
+     */
+    static final class HandlerForwarder extends Forwarder {
+        private final ObservedCall call;
+
+        /**
+         * Forwards to a handler.
+         *
+         * @param target the app's handler
+         * @param call the observed call
+         */
+        HandlerForwarder(Object target, ObservedCall call) {
+            super(target);
+            this.call = call;
+        }
+
+        /**
+         * Reads each item and the end of the stream before the app gets it. A failure in the app's own code is no error of
+         * the call.
+         *
+         * @param self the handler that the library has
+         * @param method the method
+         * @param args its arguments
+         * @return what the handler returns
+         * @throws Throwable what the handler throws
+         */
+        @Override
+        Object handle(Object self, Method method, Object[] args) throws Throwable {
+            if ("onComplete".equals(method.getName())) {
+                call.end(args[0] instanceof Optional ? (Throwable) ((Optional<?>) args[0]).orElse(null) : null);
+                return forward(method, args);
+            }
+            call.onItem(args[0]);
+            try {
+                return forward(method, args);
+            } catch (Throwable e) {
+                call.end(null);
+                throw e;
+            }
         }
     }
 
@@ -206,7 +361,7 @@ final class Observed {
                 return parsed;
             }
             if (stream.get() == null) {
-                stream.compareAndSet(null, Observed.result(parsed, call));
+                stream.compareAndSet(null, Observed.result(parsed, call, true));
             }
             return stream.get();
         }

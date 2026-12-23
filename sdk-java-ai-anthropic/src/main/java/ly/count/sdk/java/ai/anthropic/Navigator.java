@@ -14,6 +14,7 @@ import ly.count.sdk.java.internal.ai.AiStartedCall;
  */
 class Navigator extends Forwarder {
     private static final String RAW = "$WithRawResponse";
+    private static final String ASYNC = "Async";
     final String baseUrl;
     private final CallFactory calls;
 
@@ -47,14 +48,17 @@ class Navigator extends Forwarder {
     }
 
     /**
-     * The name of the service that an interface belongs to. The service for raw answers makes the same calls.
+     * The name of the service that an interface belongs to. The async service and the ones for raw answers make the same
+     * calls.
      *
      * @param type the interface
-     * @return the class name of the service
+     * @return the class name of the blocking service
      */
     static String serviceName(Class<?> type) {
         String name = type.getName();
-        return name.endsWith(RAW) ? name.substring(0, name.length() - RAW.length()) : name;
+        name = name.endsWith(RAW) ? name.substring(0, name.length() - RAW.length()) : name;
+        name = name.endsWith(ASYNC) ? name.substring(0, name.length() - ASYNC.length()) : name;
+        return name.replace(".services.async.", ".services.blocking.");
     }
 
     /**
@@ -140,12 +144,12 @@ class Navigator extends Forwarder {
 
     /**
      * Makes a model call and records it: a raw answer when it is read or closed, a stream when it ends or is closed, any
-     * other answer at once.
+     * other answer as soon as it is there.
      *
      * @param method the method
      * @param args its arguments
      * @param stream whether the call streams its answer
-     * @return what the library returned, or the observed form of a raw answer or a stream
+     * @return what the library returned, or the observed form of it
      * @throws Throwable what the library threw
      */
     private Object record(Method method, Object[] args, boolean stream) throws Throwable {
@@ -160,7 +164,7 @@ class Navigator extends Forwarder {
             call.end(error);
             throw error;
         }
-        return Observed.result(result, call);
+        return Observed.result(result, call, method.getDeclaringClass().getName().endsWith(RAW));
     }
 
     /**

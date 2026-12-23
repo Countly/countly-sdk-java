@@ -151,7 +151,7 @@ public class CountlyAnthropicTests {
         AnthropicClient client = CountlyAnthropic.observe(client());
 
         Assert.assertSame(client, CountlyAnthropic.observe(client));
-        Assert.assertNull(CountlyAnthropic.observe(null));
+        Assert.assertNull(CountlyAnthropic.observe((AnthropicClient) null));
         Assert.assertNotNull(client.models());
         Assert.assertEquals(server.url("/").toString().replaceAll("/$", ""), client.options().baseUrl().replaceAll("/$", ""));
     }

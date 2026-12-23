@@ -296,7 +296,7 @@ public class CountlyOpenAITests {
         OpenAIClient client = CountlyOpenAI.observe(client());
 
         Assert.assertSame(client, CountlyOpenAI.observe(client));
-        Assert.assertNull(CountlyOpenAI.observe(null));
+        Assert.assertNull(CountlyOpenAI.observe((OpenAIClient) null));
         Assert.assertEquals(client, client);
         Assert.assertNotNull(client.models());
         Assert.assertSame(client.chat().completions().getClass(), client.withOptions(options -> {

@@ -1,6 +1,7 @@
 package ly.count.sdk.java.ai.anthropic;
 
 import com.anthropic.client.AnthropicClient;
+import com.anthropic.client.AnthropicClientAsync;
 import com.anthropic.services.blocking.MessageService;
 import java.io.InputStream;
 import java.util.Properties;
@@ -12,9 +13,9 @@ import ly.count.sdk.java.internal.ai.AiAdapterCalls;
  * <pre>{@code
  * AnthropicClient client = CountlyAnthropic.observe(AnthropicOkHttpClient.fromEnv());
  * }</pre>
- * The client returned behaves like the one given; every call reaches it unchanged and returns or throws the same. The
- * library's async client and other services are not recorded. The Countly SDK must be initialized for calls to be
- * recorded.
+ * An async client works the same way. The client returned behaves like the one given; every call reaches it unchanged and
+ * returns or throws the same. The library's other services are not recorded. The Countly SDK must be initialized for calls
+ * to be recorded.
  */
 public final class CountlyAnthropic {
 
@@ -26,19 +27,42 @@ public final class CountlyAnthropic {
     }
 
     /**
-     * Returns the client with its message calls recorded, under the endpoint class of the client's base URL. Only the
-     * host of the URL is sent.
+     * Returns the client with its message calls recorded, under the endpoint class of the client's base URL. Only the host of
+     * the URL is sent.
      *
      * @param client the client
      * @return the observed client, the same one when it already is observed, {@code null} for {@code null}
      */
     public static AnthropicClient observe(AnthropicClient client) {
+        return observe(AnthropicClient.class, client, null);
+    }
+
+    /**
+     * Returns the async client with its message calls recorded, under the endpoint class of the client's base URL. Only the host of
+     * the URL is sent.
+     *
+     * @param client the client
+     * @return the observed client, the same one when it already is observed, {@code null} for {@code null}
+     */
+    public static AnthropicClientAsync observe(AnthropicClientAsync client) {
+        return observe(AnthropicClientAsync.class, client, null);
+    }
+
+    /**
+     * Returns a client with its model calls recorded.
+     *
+     * @param type the interface of the client
+     * @param client the client
+     * @param baseUrl the base URL to record, {@code null} for the client's own
+     * @param <T> the interface of the client
+     * @return the observed client, or the client as it is when it can't be observed
+     */
+    private static <T> T observe(Class<T> type, T client, String baseUrl) {
         if (client == null || Forwarder.isObserved(client)) {
             return client;
         }
         try {
-            String baseUrl = Navigator.readBaseUrl(AnthropicClient.class, client);
-            return Forwarder.proxy(AnthropicClient.class, navigator(AnthropicClient.class, client, baseUrl));
+            return Forwarder.proxy(type, navigator(type, client, baseUrl != null ? baseUrl : Navigator.readBaseUrl(type, client)));
         } catch (RuntimeException | LinkageError e) {
             AiAdapterCalls.warn(ADAPTER, "the client can't be observed: " + e);
             return client;

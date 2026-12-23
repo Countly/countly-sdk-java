@@ -2,6 +2,8 @@ package ly.count.sdk.java.ai.anthropic;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import ly.count.sdk.java.internal.ai.AiAdapterCalls;
 import ly.count.sdk.java.internal.ai.AiInteraction;
 import ly.count.sdk.java.internal.ai.AiOpenCalls;
@@ -34,6 +36,7 @@ abstract class ObservedCall implements AiOpenCalls {
     private boolean stated = false;
     private boolean over = false;
     private boolean done = false;
+    private volatile CompletableFuture<?> future = null;
 
     /**
      * Starts the timer of a call that is about to be made.
@@ -175,21 +178,41 @@ abstract class ObservedCall implements AiOpenCalls {
     }
 
     /**
+     * Records a call when the library completes its answer, on a thread of the library.
+     *
+     * @param answer the library's future
+     */
+    final void follow(CompletableFuture<?> answer) {
+        future = answer;
+        answer.whenComplete((result, failure) -> {
+            if (failure == null) {
+                answered(result);
+            } else {
+                end(failure);
+            }
+        });
+    }
+
+    /**
      * Records a call that is over: with the outcome that its stream stated, as an error when a failure ended it, and else as
      * incomplete. A call that the app cancels or leaves makes no error.
      *
      * @param failure what the library threw, {@code null} when it threw nothing
      */
     final void end(Throwable failure) {
-        boolean failed = failure != null && !(failure instanceof CancellationException) && !(failure instanceof InterruptedException)
+        Throwable cause = failure;
+        while (cause instanceof CompletionException && cause.getCause() != null) {
+            cause = cause.getCause();
+        }
+        boolean failed = cause != null && !(cause instanceof CancellationException) && !(cause instanceof InterruptedException)
             && !Thread.currentThread().isInterrupted();
         synchronized (lock) {
             if (done) {
                 return;
             }
             if (failed && !(status == AiStatus.ERROR && error != null)) {
-                String message = failure.getMessage();
-                state(AiStatus.ERROR, message != null && !message.isEmpty() ? message : failure.getClass().getSimpleName());
+                String message = cause.getMessage();
+                state(AiStatus.ERROR, message != null && !message.isEmpty() ? message : cause.getClass().getSimpleName());
             }
             settle(AiStatus.INCOMPLETE);
         }
@@ -219,6 +242,9 @@ abstract class ObservedCall implements AiOpenCalls {
      */
     final void keep(Object readByApp) {
         start.keep(this, readByApp);
+        if (isDone()) {
+            start.forget(this);
+        }
     }
 
     /**
@@ -229,6 +255,12 @@ abstract class ObservedCall implements AiOpenCalls {
      */
     @Override
     public final void finishOpen(boolean dropped) {
+        CompletableFuture<?> answer = future;
+        if (answer != null && answer.isDone()) {
+            // the library's thread did not come to the record yet
+            follow(answer);
+            return;
+        }
         synchronized (lock) {
             if (done) {
                 return;

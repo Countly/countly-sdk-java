@@ -1,6 +1,7 @@
 package ly.count.sdk.java.ai.openai;
 
 import com.openai.client.OpenAIClient;
+import com.openai.client.OpenAIClientAsync;
 import com.openai.services.blocking.ChatService;
 import com.openai.services.blocking.ResponseService;
 import com.openai.services.blocking.chat.ChatCompletionService;
@@ -14,9 +15,9 @@ import ly.count.sdk.java.internal.ai.AiAdapterCalls;
  * <pre>{@code
  * OpenAIClient client = CountlyOpenAI.observe(OpenAIOkHttpClient.fromEnv());
  * }</pre>
- * The client returned behaves like the one given; every call reaches it unchanged and returns or throws the same. The
- * library's async client and other services are not recorded. The Countly SDK must be initialized for calls to be
- * recorded.
+ * An async client works the same way. The client returned behaves like the one given; every call reaches it unchanged and
+ * returns or throws the same. The library's other services are not recorded. The Countly SDK must be initialized for calls
+ * to be recorded.
  */
 public final class CountlyOpenAI {
 
@@ -35,7 +36,7 @@ public final class CountlyOpenAI {
      * @return the observed client, the same one when it already is observed, {@code null} for {@code null}
      */
     public static OpenAIClient observe(OpenAIClient client) {
-        return observe(client, null);
+        return observe(OpenAIClient.class, client, null);
     }
 
     /**
@@ -47,12 +48,47 @@ public final class CountlyOpenAI {
      * @return the observed client, the same one when it already is observed, {@code null} for {@code null}
      */
     public static OpenAIClient observe(OpenAIClient client, String baseUrl) {
+        return observe(OpenAIClient.class, client, baseUrl);
+    }
+
+    /**
+     * Returns the async client with its model calls recorded, under the endpoint class of the client's base URL. Only the host of
+     * the URL is sent.
+     *
+     * @param client the client
+     * @return the observed client, the same one when it already is observed, {@code null} for {@code null}
+     */
+    public static OpenAIClientAsync observe(OpenAIClientAsync client) {
+        return observe(OpenAIClientAsync.class, client, null);
+    }
+
+    /**
+     * Returns the async client with its model calls recorded under the endpoint class of another base URL than the client's own,
+     * for an app that calls the API through a server of its own. It holds until the client gets another base URL.
+     *
+     * @param client the client
+     * @param baseUrl the base URL to record, such as "https://api.openai.com/v1", {@code null} for the client's own
+     * @return the observed client, the same one when it already is observed, {@code null} for {@code null}
+     */
+    public static OpenAIClientAsync observe(OpenAIClientAsync client, String baseUrl) {
+        return observe(OpenAIClientAsync.class, client, baseUrl);
+    }
+
+    /**
+     * Returns a client with its model calls recorded.
+     *
+     * @param type the interface of the client
+     * @param client the client
+     * @param baseUrl the base URL to record, {@code null} for the client's own
+     * @param <T> the interface of the client
+     * @return the observed client, or the client as it is when it can't be observed
+     */
+    private static <T> T observe(Class<T> type, T client, String baseUrl) {
         if (client == null || Forwarder.isObserved(client)) {
             return client;
         }
         try {
-            String url = baseUrl != null ? baseUrl : Navigator.readBaseUrl(OpenAIClient.class, client);
-            return Forwarder.proxy(OpenAIClient.class, navigator(OpenAIClient.class, client, url));
+            return Forwarder.proxy(type, navigator(type, client, baseUrl != null ? baseUrl : Navigator.readBaseUrl(type, client)));
         } catch (RuntimeException | LinkageError e) {
             AiAdapterCalls.warn(ADAPTER, "the client can't be observed: " + e);
             return client;
