@@ -2,6 +2,7 @@ package ly.count.sdk.java.internal;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
@@ -13,6 +14,7 @@ import ly.count.sdk.java.Countly;
 import ly.count.sdk.java.Session;
 import ly.count.sdk.java.View;
 import org.json.JSONArray;
+import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
@@ -528,6 +530,22 @@ public class SessionImplTests {
     @Test
     public void addCrashReport_crashReportingNotEnabled() {
         addCrashReport_base(TestUtils.getConfigSessions(), 0);
+    }
+
+    /**
+     * "addCrashReport" with a null value in the segments and without logs
+     * nothing is thrown into the app, and the crash is sent with the rest
+     */
+    @Test
+    public void addCrashReport_nullValueAndNullLogs() {
+        Countly.instance().init(TestUtils.getConfigSessions(Config.Feature.CrashReporting));
+        Map<String, String> segments = new HashMap<>();
+        segments.put("user", null);
+        segments.put("level", "5");
+
+        Countly.session().addCrashReport(new IllegalStateException("boom"), false, "name", segments, (String[]) null);
+
+        Assert.assertEquals("{\"level\":\"5\"}", new JSONObject(TestUtils.getCurrentRQ()[0].get("crash")).getJSONObject("_custom").toString());
     }
 
     /**
