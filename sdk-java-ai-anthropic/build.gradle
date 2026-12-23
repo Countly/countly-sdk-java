@@ -35,6 +35,7 @@ dependencies {
   testImplementation "com.anthropic:anthropic-java:${anthropicVersion}"
   testImplementation 'com.squareup.okhttp3:mockwebserver:4.12.0'
   testImplementation 'junit:junit:4.13.2'
+  testImplementation 'org.json:json:20260814'
 
   constraints {
     // anthropic-java brings opentelemetry-api 1.62.0, which has GHSA-ccrj-gw8r-854m. Only this build and its tests use

@@ -3,9 +3,9 @@ package ly.count.sdk.java.ai.openai;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicBoolean;
-import ly.count.sdk.java.internal.ai.AiAdapterCalls;
 import ly.count.sdk.java.internal.ai.AiInteraction;
 import ly.count.sdk.java.internal.ai.AiRequestConfig;
+import ly.count.sdk.java.internal.ai.AiStartedCall;
 import ly.count.sdk.java.internal.ai.AiStatus;
 
 /**
@@ -17,6 +17,7 @@ abstract class ObservedCall {
     final JsonNode request;
     final String baseUrl;
     final boolean stream;
+    private final AiStartedCall start;
     private final long started = System.nanoTime();
     private volatile long firstOutputAt = 0;
     private final AtomicBoolean done = new AtomicBoolean(false);
@@ -24,11 +25,13 @@ abstract class ObservedCall {
     /**
      * Starts the timer of a call that is about to be made.
      *
+     * @param start the start of the call, with its user and its run
      * @param request the JSON of the request body, {@code null} when it cannot be read
      * @param baseUrl the base URL of the client, {@code null} when unknown
      * @param stream whether the call streams its answer
      */
-    ObservedCall(JsonNode request, String baseUrl, boolean stream) {
+    ObservedCall(AiStartedCall start, JsonNode request, String baseUrl, boolean stream) {
+        this.start = start;
         this.request = request;
         this.baseUrl = baseUrl;
         this.stream = stream;
@@ -138,7 +141,7 @@ abstract class ObservedCall {
         try {
             AiInteraction interaction = build(status, error);
             if (interaction != null) {
-                AiAdapterCalls.recordInteraction(CountlyOpenAI.ADAPTER, CountlyOpenAI.VERSION, interaction);
+                start.recordInteraction(interaction);
             }
         } catch (RuntimeException ignored) {
             // recording never reaches the app

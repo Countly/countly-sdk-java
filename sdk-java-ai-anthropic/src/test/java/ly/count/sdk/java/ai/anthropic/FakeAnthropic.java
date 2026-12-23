@@ -1,0 +1,148 @@
+package ly.count.sdk.java.ai.anthropic;
+
+import com.anthropic.client.AnthropicClient;
+import com.anthropic.client.okhttp.AnthropicOkHttpClient;
+import com.anthropic.models.messages.MessageCreateParams;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import ly.count.sdk.java.internal.AiTestSdk;
+import okhttp3.mockwebserver.MockResponse;
+import okhttp3.mockwebserver.MockWebServer;
+
+/**
+ * What the tests of the Anthropic adapter share: a local server that answers like the API, and the recorded calls.
+ */
+final class FakeAnthropic {
+
+    static final String INTERACTION = "[CLY]_llm_interaction";
+    static final String TOOL_USED = "[CLY]_llm_tool_used";
+    static final String PARAM = "[CLY]_llm_tool_usage_parameter";
+
+    final MockWebServer server = new MockWebServer();
+
+    /**
+     * Starts the server.
+     *
+     * @throws IOException when it can't start
+     */
+    FakeAnthropic() throws IOException {
+        server.start();
+    }
+
+    /**
+     * Stops the server.
+     *
+     * @throws IOException when it can't stop
+     */
+    void stop() throws IOException {
+        server.shutdown();
+    }
+
+    /**
+     * Answers the next request with JSON.
+     *
+     * @param body the JSON
+     */
+    void answer(String body) {
+        server.enqueue(new MockResponse().setHeader("content-type", "application/json").setBody(body));
+    }
+
+    /**
+     * Answers the next request with server-sent events.
+     *
+     * @param events the JSON of each event, which names its type
+     */
+    void stream(String... events) {
+        server.enqueue(new MockResponse().setHeader("content-type", "text/event-stream").setBody(body(events)));
+    }
+
+    /**
+     * The body of a stream.
+     *
+     * @param events the JSON of each event, which names its type
+     * @return the server-sent events
+     */
+    static String body(String... events) {
+        StringBuilder body = new StringBuilder();
+        for (String event : events) {
+            String type = event.replaceFirst("^\\{\"type\":\"([a-z_]+)\".*$", "$1");
+            body.append("event: ").append(type).append("\ndata: ").append(event).append("\n\n");
+        }
+        return body.toString();
+    }
+
+    /**
+     * The library's own client for the server, without retries.
+     *
+     * @return the client
+     */
+    AnthropicClient library() {
+        return AnthropicOkHttpClient.builder().apiKey("sk-test").baseUrl(server.url("/").toString()).maxRetries(0).build();
+    }
+
+    /**
+     * An observed client for the server.
+     *
+     * @return the client
+     */
+    AnthropicClient client() {
+        return CountlyAnthropic.observe(library());
+    }
+
+    /**
+     * The request of a message.
+     *
+     * @return the request
+     */
+    static MessageCreateParams message() {
+        return MessageCreateParams.builder().model("claude-sonnet-4-5").maxTokens(1024).addUserMessage("Hi").build();
+    }
+
+    /**
+     * The events of a short streamed message, without the ones that end it.
+     *
+     * @param text the text of the message
+     * @return the JSON of the events
+     */
+    static String[] started(String text) {
+        return new String[] {
+            "{\"type\":\"message_start\",\"message\":{\"id\":\"msg_2\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-sonnet-4-5-20250929\",\"content\":[],"
+                + "\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":20,\"output_tokens\":1}}}",
+            "{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}",
+            "{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"" + text + "\"}}",
+            "{\"type\":\"content_block_stop\",\"index\":0}" };
+    }
+
+    /**
+     * The events of a whole streamed message.
+     *
+     * @param text the text of the message
+     * @return the JSON of the events
+     */
+    static String[] whole(String text) {
+        String[] started = started(text);
+        return new String[] { started[0], started[1], started[2], started[3],
+            "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":2}}",
+            "{\"type\":\"message_stop\"}" };
+    }
+
+    /**
+     * The recorded calls in short: some fields of each, in order.
+     *
+     * @param names the names of the fields
+     * @return the values of each call, with a space between them
+     */
+    static List<String> calls(String... names) {
+        List<String> calls = new ArrayList<>();
+        for (Map<String, Object> row : AiTestSdk.events(INTERACTION)) {
+            StringBuilder call = new StringBuilder();
+            for (String name : names) {
+                call.append(call.length() == 0 ? "" : " ").append(row.get(name));
+            }
+            calls.add(call.toString());
+        }
+        return calls;
+    }
+}

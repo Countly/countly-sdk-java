@@ -35,6 +35,7 @@ dependencies {
   testImplementation "com.openai:openai-java:${openAiVersion}"
   testImplementation 'com.squareup.okhttp3:mockwebserver:4.12.0'
   testImplementation 'junit:junit:4.13.2'
+  testImplementation 'org.json:json:20260814'
 }
 
 // The version of this artifact, readable at run time to label the events it records.

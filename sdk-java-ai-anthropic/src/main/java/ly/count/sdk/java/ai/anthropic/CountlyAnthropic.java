@@ -13,6 +13,9 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Properties;
 import java.util.Set;
+import java.util.function.Function;
+import ly.count.sdk.java.internal.ai.AiAdapterCalls;
+import ly.count.sdk.java.internal.ai.AiStartedCall;
 import ly.count.sdk.java.internal.ai.AiStatus;
 
 /**
@@ -200,7 +203,7 @@ public final class CountlyAnthropic {
             boolean streaming = "createStreaming".equals(name);
             if (("create".equals(name) || streaming) && (target instanceof MessageService || target instanceof MessageService.WithRawResponse)) {
                 if (args.length > 0 && args[0] instanceof MessageCreateParams) {
-                    return record(method, args, new MessagesCall(Json.tree(Json.body(() -> ((MessageCreateParams) args[0])._body())), baseUrl, streaming));
+                    return record(method, args, start -> new MessagesCall(start, Json.tree(Json.body(() -> ((MessageCreateParams) args[0])._body())), baseUrl, streaming));
                 }
                 return forward(method, args);
             }
@@ -222,11 +225,16 @@ public final class CountlyAnthropic {
          *
          * @param method the method
          * @param args its arguments
-         * @param call the observed call
+         * @param observe makes the observed call from its start
          * @return what the library returned, or the observed form of a raw answer or a stream
          * @throws Throwable what the library threw
          */
-        private Object record(Method method, Object[] args, ObservedCall call) throws Throwable {
+        private Object record(Method method, Object[] args, Function<AiStartedCall, ObservedCall> observe) throws Throwable {
+            AiStartedCall start = AiAdapterCalls.start(ADAPTER, VERSION, null, null);
+            if (start == null) {
+                return forward(method, args);
+            }
+            ObservedCall call = observe.apply(start);
             Object result;
             try {
                 result = forward(method, args);

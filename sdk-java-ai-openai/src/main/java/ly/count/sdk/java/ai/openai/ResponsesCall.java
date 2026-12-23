@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import ly.count.sdk.java.internal.ai.AiInteraction;
+import ly.count.sdk.java.internal.ai.AiStartedCall;
 import ly.count.sdk.java.internal.ai.AiStatus;
 import ly.count.sdk.java.internal.ai.AiToolCall;
 import ly.count.sdk.java.internal.ai.AiToolStatus;
@@ -31,12 +32,13 @@ final class ResponsesCall extends ObservedCall {
     /**
      * Starts the timer of a response.
      *
+     * @param start the start of the call, with its user and its run
      * @param request the JSON of the request body
      * @param baseUrl the base URL of the client
      * @param stream whether the response is streamed
      */
-    ResponsesCall(JsonNode request, String baseUrl, boolean stream) {
-        super(request, baseUrl, stream);
+    ResponsesCall(AiStartedCall start, JsonNode request, String baseUrl, boolean stream) {
+        super(start, request, baseUrl, stream);
     }
 
     /**

@@ -17,6 +17,9 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Properties;
 import java.util.Set;
+import java.util.function.Function;
+import ly.count.sdk.java.internal.ai.AiAdapterCalls;
+import ly.count.sdk.java.internal.ai.AiStartedCall;
 import ly.count.sdk.java.internal.ai.AiStatus;
 
 /**
@@ -212,14 +215,14 @@ public final class CountlyOpenAI {
             boolean streaming = "createStreaming".equals(name);
             if ((create || streaming) && (target instanceof ChatCompletionService || target instanceof ChatCompletionService.WithRawResponse)) {
                 if (args.length > 0 && args[0] instanceof ChatCompletionCreateParams) {
-                    return record(method, args, new ChatCall(Json.tree(Json.body(() -> ((ChatCompletionCreateParams) args[0])._body())), baseUrl, streaming));
+                    return record(method, args, start -> new ChatCall(start, Json.tree(Json.body(() -> ((ChatCompletionCreateParams) args[0])._body())), baseUrl, streaming));
                 }
                 return forward(method, args);
             }
             if ((create || streaming) && (target instanceof ResponseService || target instanceof ResponseService.WithRawResponse)) {
                 if (args.length == 0 || args[0] instanceof ResponseCreateParams || args[0] instanceof RequestOptions) {
                     Object params = args.length > 0 && args[0] instanceof ResponseCreateParams ? Json.body(() -> ((ResponseCreateParams) args[0])._body()) : null;
-                    return record(method, args, new ResponsesCall(Json.tree(params), baseUrl, streaming));
+                    return record(method, args, start -> new ResponsesCall(start, Json.tree(params), baseUrl, streaming));
                 }
                 return forward(method, args);
             }
@@ -241,11 +244,16 @@ public final class CountlyOpenAI {
          *
          * @param method the method
          * @param args its arguments
-         * @param call the observed call
+         * @param observe makes the observed call from its start
          * @return what the library returned, or the observed form of a raw answer or a stream
          * @throws Throwable what the library threw
          */
-        private Object record(Method method, Object[] args, ObservedCall call) throws Throwable {
+        private Object record(Method method, Object[] args, Function<AiStartedCall, ObservedCall> observe) throws Throwable {
+            AiStartedCall start = AiAdapterCalls.start(ADAPTER, VERSION, null, null);
+            if (start == null) {
+                return forward(method, args);
+            }
+            ObservedCall call = observe.apply(start);
             Object result;
             try {
                 result = forward(method, args);
