@@ -1377,7 +1377,9 @@ public class Config {
      * @return {@code this} instance for method chaining
      */
     public Config remoteConfigRegisterGlobalCallback(RCDownloadCallback callback) {
-        remoteConfigGlobalCallbacks.add(callback);
+        if (callback != null) {
+            remoteConfigGlobalCallbacks.add(callback);
+        }
         return this;
     }
 
