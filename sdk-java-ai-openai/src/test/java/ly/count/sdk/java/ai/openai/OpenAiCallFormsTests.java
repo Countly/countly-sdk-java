@@ -1,6 +1,7 @@
 package ly.count.sdk.java.ai.openai;
 
 import com.openai.client.OpenAIClient;
+import com.openai.core.JsonValue;
 import com.openai.core.RequestOptions;
 import com.openai.core.http.HttpResponseFor;
 import com.openai.core.http.StreamResponse;
@@ -164,6 +165,19 @@ public class OpenAiCallFormsTests {
         Assert.assertEquals(Optional.of("chatcmpl-1"), api.client().chat().completions().retrieve("chatcmpl-1").id());
 
         Assert.assertEquals(Collections.emptyList(), AiTestSdk.keys());
+    }
+
+    /**
+     * The library streams every streaming call, whatever the app put into the body.
+     */
+    @Test
+    public void aStreamingCall_isReportedAsStreamed() {
+        api.stream(FakeOpenAi.chunk("Hello", "stop"), "[DONE]");
+
+        api.client().chat().completions().createStreaming(FakeOpenAi.chat().toBuilder().putAdditionalBodyProperty("stream", JsonValue.from(false)).build())
+            .stream().forEach(chunk -> { });
+
+        Assert.assertEquals(Collections.singletonList("success true"), FakeOpenAi.calls("status", "config_stream"));
     }
 
     /**

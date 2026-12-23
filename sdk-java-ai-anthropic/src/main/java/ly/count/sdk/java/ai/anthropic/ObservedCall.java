@@ -345,13 +345,10 @@ abstract class ObservedCall implements AiOpenCalls {
                 break;
             }
         }
-        JsonNode streamFlag = Json.at(request, "stream");
-        Boolean streamed = stream ? Boolean.TRUE : null;
-        if (streamFlag != null && streamFlag.isBoolean()) {
-            streamed = streamFlag.asBoolean();
-        }
+        JsonNode flag = Json.at(request, "stream");
+        Boolean stated = flag != null && flag.isBoolean() ? flag.asBoolean() : null;
         return new AiRequestConfig().setTemperature(Json.number(request, "temperature")).setTopP(Json.number(request, "top_p")).setMaxTokens(maxTokens)
             .setFrequencyPenalty(Json.number(request, "frequency_penalty")).setPresencePenalty(Json.number(request, "presence_penalty"))
-            .setStream(streamed);
+            .setStream(stream ? Boolean.TRUE : stated);
     }
 }

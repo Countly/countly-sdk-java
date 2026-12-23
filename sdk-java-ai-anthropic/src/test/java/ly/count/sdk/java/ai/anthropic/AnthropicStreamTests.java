@@ -1,5 +1,6 @@
 package ly.count.sdk.java.ai.anthropic;
 
+import com.anthropic.core.JsonValue;
 import com.anthropic.core.http.StreamResponse;
 import com.anthropic.models.messages.RawMessageStreamEvent;
 import java.io.IOException;
@@ -90,6 +91,19 @@ public class AnthropicStreamTests {
         }
 
         Assert.assertEquals(1, calls().size());
+    }
+
+    /**
+     * The library streams every streaming call, whatever the app put into the body.
+     */
+    @Test
+    public void aStreamingCall_isReportedAsStreamed() {
+        api.stream(FakeAnthropic.whole("Hello"));
+
+        api.client().messages().createStreaming(FakeAnthropic.message().toBuilder().putAdditionalBodyProperty("stream", JsonValue.from(false)).build())
+            .stream().forEach(event -> { });
+
+        Assert.assertEquals(Collections.singletonList("success true"), FakeAnthropic.calls("status", "config_stream"));
     }
 
     /**
