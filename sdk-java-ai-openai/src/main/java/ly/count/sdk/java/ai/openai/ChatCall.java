@@ -65,6 +65,21 @@ final class ChatCall extends ObservedCall {
     }
 
     /**
+     * The first choice of an answer or of a chunk: a chunk of a call with several choices can hold only another one.
+     *
+     * @param answer the JSON of the answer or the chunk
+     * @return the choice, {@code null} when it is not there
+     */
+    private static JsonNode firstChoice(JsonNode answer) {
+        for (JsonNode choice : Json.items(answer, "choices")) {
+            if (Json.stated(choice, "index") == null) {
+                return choice;
+            }
+        }
+        return null;
+    }
+
+    /**
      * Reads a whole tool call, or a piece of the one that has this index in the stream. A piece with another ID starts a new
      * call: some servers stream every call under index 0.
      *
@@ -117,7 +132,7 @@ final class ChatCall extends ObservedCall {
     void collectResult(JsonNode completion) {
         model = Json.text(completion, "model");
         responseId = Json.text(completion, "id");
-        JsonNode choice = Json.at(completion, "choices", 0);
+        JsonNode choice = firstChoice(completion);
         if (choice != null) {
             finishReason = Json.text(choice, "finish_reason");
             text.add(Json.text(choice, "message", "content"));
@@ -145,7 +160,7 @@ final class ChatCall extends ObservedCall {
         model = chunkModel != null ? chunkModel : model;
         String chunkId = Json.text(chunk, "id");
         responseId = chunkId != null ? chunkId : responseId;
-        JsonNode choice = Json.at(chunk, "choices", 0);
+        JsonNode choice = firstChoice(chunk);
         if (choice != null) {
             String content = Json.text(choice, "delta", "content");
             if (content != null) {

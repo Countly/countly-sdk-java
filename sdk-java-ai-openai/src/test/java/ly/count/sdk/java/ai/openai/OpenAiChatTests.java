@@ -160,6 +160,26 @@ public class OpenAiChatTests {
     }
 
     /**
+     * Of a call that asks for several answers, only the first one is read: a later one can come first, and end first.
+     */
+    @Test
+    public void onlyTheFirstOfSeveralChoices_isRead() {
+        String tool = "'tool_calls':[{'index':0,'id':'call_1','type':'function','function':{'name':'lookup','arguments':'{}'}}]";
+        complete("[{'index':1,'message':{'role':'assistant','content':'Second'," + tool + "},'finish_reason':'tool_calls'},"
+            + "{'index':0,'message':{'role':'assistant','content':'First'},'finish_reason':'stop'}]", "");
+        complete("[{'message':{'role':'assistant','content':'First'},'finish_reason':'stop'}]", "");
+        String[] chunks = { "{'index':1,'delta':{'content':'Sec'},'finish_reason':null},{'index':0,'delta':{'content':'Fir'},'finish_reason':null}",
+            "{'index':1,'delta':{'content':'ond'," + tool + "},'finish_reason':null}", "{'index':0,'delta':{'content':'st'},'finish_reason':null}",
+            "{'index':1,'delta':{},'finish_reason':'tool_calls'}", "{'index':0,'delta':{},'finish_reason':'stop'}" };
+        streamChoices(chunks);
+        streamChoices(Arrays.copyOf(chunks, 4));
+
+        Assert.assertEquals(Arrays.asList("success stop First", "success stop First", "success stop First", "incomplete not_reported First"),
+            FakeOpenAi.calls("status", "finish_reason", "text_output_preview"));
+        Assert.assertEquals(Collections.emptyList(), FakeOpenAi.tools());
+    }
+
+    /**
      * Makes a chat call that gets an answer.
      *
      * @param choices the choices, with single quotes
@@ -176,10 +196,22 @@ public class OpenAiChatTests {
      * @param chunks for each chunk its delta with single quotes, its finish reason or null, and more fields of its choice
      */
     private void stream(String... chunks) {
-        String[] events = new String[chunks.length / 3];
+        String[] choices = new String[chunks.length / 3];
+        for (int i = 0; i < choices.length; i++) {
+            choices[i] = "{'index':0,'delta':" + chunks[3 * i] + ",'finish_reason':" + (chunks[3 * i + 1] == null ? "null" : "'" + chunks[3 * i + 1] + "'") + chunks[3 * i + 2] + "}";
+        }
+        streamChoices(choices);
+    }
+
+    /**
+     * Makes a streamed chat call and reads it to its end.
+     *
+     * @param chunks the choices of each chunk, with single quotes
+     */
+    private void streamChoices(String... chunks) {
+        String[] events = new String[chunks.length];
         for (int i = 0; i < events.length; i++) {
-            events[i] = FakeOpenAi.json("{'id':'chatcmpl-2','object':'chat.completion.chunk','created':1,'model':'gpt-4o-mini-2024-07-18','choices':[{'index':0,'delta':"
-                + chunks[3 * i] + ",'finish_reason':" + (chunks[3 * i + 1] == null ? "null" : "'" + chunks[3 * i + 1] + "'") + chunks[3 * i + 2] + "}]}");
+            events[i] = FakeOpenAi.json("{'id':'chatcmpl-2','object':'chat.completion.chunk','created':1,'model':'gpt-4o-mini-2024-07-18','choices':[" + chunks[i] + "]}");
         }
         api.stream(events);
         read(api.client().chat().completions().createStreaming(FakeOpenAi.chat()));
