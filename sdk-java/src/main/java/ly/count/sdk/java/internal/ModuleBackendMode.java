@@ -681,14 +681,11 @@ public class ModuleBackendMode extends ModuleBase {
         /**
          * Return queue size
          *
-         * @return sum of request queue size and event queue size
+         * @return sum of request queue size and event queue size, 0 while the SDK does not run, as both queues are in memory only
          */
         public int getQueueSize() {
-            int queueSize = 0;
-            int eSize = eventQueues.size();
-            int rSize = SDKCore.instance.requestQueueMemory.size();
-
-            return rSize + eSize;
+            SDKCore core = SDKCore.instance;
+            return core == null ? 0 : core.requestQueueMemory.size() + eventQueues.size();
         }
 
         protected ModuleBase getModule() {

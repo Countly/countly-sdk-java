@@ -259,6 +259,23 @@ public class BackendModeStopTests {
     }
 
     /**
+     * An app that keeps the interface can ask for the queue size at any time: nothing waits once the SDK has stopped.
+     */
+    @Test(timeout = 60_000)
+    public void getQueueSize_isZeroOnceTheSdkHasStopped() {
+        for (Runnable end : new Runnable[] { () -> Countly.instance().stop(), () -> Countly.instance().halt() }) {
+            Countly.instance().init(config());
+            ModuleBackendMode.BackendMode backendMode = Countly.instance().backendM();
+            backendMode.recordEvent("user-1", "login", 1, null, null, null, null);
+            Assert.assertEquals(1, backendMode.getQueueSize());
+
+            end.run();
+
+            Assert.assertEquals(0, backendMode.getQueueSize());
+        }
+    }
+
+    /**
      * Halting clears the data and sends nothing.
      */
     @Test(timeout = 60_000)
