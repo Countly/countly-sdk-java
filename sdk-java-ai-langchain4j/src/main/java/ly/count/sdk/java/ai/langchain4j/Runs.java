@@ -4,8 +4,10 @@ import dev.langchain4j.model.chat.response.ChatResponse;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import ly.count.sdk.java.internal.ai.AiAdapterCalls;
 import ly.count.sdk.java.internal.ai.AiStartedCall;
@@ -26,6 +28,7 @@ final class Runs {
 
     private final Object lock = new Object();
     final Map<String, Run> open = new LinkedHashMap<>();
+    private final Set<String> sent = new LinkedHashSet<>();
 
     /**
      * Adds the run of an invocation. When there are too many, the oldest one ends: the library does not tell the end of
@@ -158,6 +161,7 @@ final class Runs {
             } else if (run.latencyMs != null) {
                 call.endAfterRun(run.latencyMs);
             }
+            addSent(ready.tools);
         }
         ready.record();
     }
@@ -173,8 +177,9 @@ final class Runs {
     }
 
     /**
-     * Adds the outcome of a tool to the model call that asked for it: by its call ID, else the first call of its name
-     * without an outcome. A tool that no model asked for is recorded under the run.
+     * Adds the outcome of a tool to the call that asked for it. A tool that no model asked for is recorded under the run. One
+     * whose call was sent already is not recorded again, because the server counts every event as a call: that happens when
+     * the app approves a tool later, which runs it in another invocation, and to a tool that ends after its run.
      *
      * @param run the run
      * @param tool the tool that ran
@@ -184,7 +189,10 @@ final class Runs {
     void end(Run run, Tool tool, AiToolStatus status, String error) {
         Tool ready = tool;
         synchronized (lock) {
-            Tool asked = requestOf(run, tool);
+            Tool asked = run.over ? null : requestOf(run, tool);
+            if (asked == null && tool.id != null && sent.contains(tool.id)) {
+                return;
+            }
             (asked != null ? asked : tool).end(status, error);
             if (asked != null) {
                 return;
@@ -198,6 +206,19 @@ final class Runs {
             }
         }
         recordTools(run, Collections.singletonList(ready));
+    }
+
+    /**
+     * Remembers the IDs of the tool calls of a model that are sent now, the last ones only, with the lock held.
+     *
+     * @param tools the tool calls
+     */
+    private void addSent(List<Tool> tools) {
+        for (Tool tool : tools) {
+            if (tool.id != null && sent.add(tool.id) && sent.size() > MOST_OPEN) {
+                sent.remove(sent.iterator().next());
+            }
+        }
     }
 
     /**
@@ -267,6 +288,9 @@ final class Runs {
             }
             run.over = true;
             run.latencyMs = latencyMs;
+            for (ModelCall call : run.held) {
+                addSent(call.tools);
+            }
         }
         for (ModelCall call : run.held) {
             call.interaction.setRunLatencyMs(latencyMs);
@@ -285,16 +309,11 @@ final class Runs {
      * @return the call, {@code null} when no kept one matches
      */
     private static Tool requestOf(Run run, Tool ran) {
-        for (boolean byId : new boolean[] { true, false }) {
-            for (ModelCall call : run.held) {
-                for (Tool tool : call.tools) {
-                    if (tool.waitsFor(ran, byId)) {
-                        return tool;
-                    }
-                }
-            }
+        List<Tool> asked = new ArrayList<>();
+        for (ModelCall call : run.held) {
+            asked.addAll(call.tools);
         }
-        return null;
+        return ran.requestAmong(asked, run.unmatched);
     }
 
     /**

@@ -248,6 +248,7 @@ public class LangChain4jRunTests {
 
         AiTestSdk.start(folder, config -> config.ai.setObservabilityLevel(2));
         Assert.assertEquals(Arrays.asList("0 success tool_calls", "1 success stop"), calls("generation_index", "status", "finish_reason"));
+        Assert.assertEquals(Collections.singletonList("call_1 success"), tools("call_id", "status"));
     }
 
     /**
