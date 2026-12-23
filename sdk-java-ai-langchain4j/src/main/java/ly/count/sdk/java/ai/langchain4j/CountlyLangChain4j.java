@@ -96,7 +96,7 @@ public class CountlyLangChain4j implements ChatModelListener {
      */
     @Override
     public void onRequest(ChatModelRequestContext context) {
-        try {
+        guard(() -> {
             Map<Object, Object> attributes = context.attributes();
             if (attributes.containsKey(key)) {
                 // the model has this listener twice
@@ -118,9 +118,7 @@ public class CountlyLangChain4j implements ChatModelListener {
                 attributes.put(key, call);
                 runs.begin(call, attributes);
             }
-        } catch (RuntimeException ignored) {
-            // recording never reaches the app
-        }
+        });
     }
 
     /**
@@ -130,14 +128,12 @@ public class CountlyLangChain4j implements ChatModelListener {
      */
     @Override
     public void onResponse(ChatModelResponseContext context) {
-        try {
+        guard(() -> {
             Object call = context.attributes().remove(key);
             if (call != null) {
                 runs.end((ModelCall) call, context.chatResponse(), AiStatus.SUCCESS, null);
             }
-        } catch (RuntimeException ignored) {
-            // recording never reaches the app
-        }
+        });
     }
 
     /**
@@ -147,7 +143,7 @@ public class CountlyLangChain4j implements ChatModelListener {
      */
     @Override
     public void onError(ChatModelErrorContext context) {
-        try {
+        guard(() -> {
             Throwable error = context.error();
             Object call = context.attributes().remove(key);
             if (call == null) {
@@ -160,9 +156,7 @@ public class CountlyLangChain4j implements ChatModelListener {
             String message = error == null ? null : error.getMessage();
             runs.end((ModelCall) call, null, AiStatus.ERROR,
                 message != null && !message.isEmpty() ? message : error == null ? null : error.getClass().getSimpleName());
-        } catch (RuntimeException ignored) {
-            // recording never reaches the app
-        }
+        });
     }
 
     /**
@@ -171,11 +165,7 @@ public class CountlyLangChain4j implements ChatModelListener {
      * @param event the start of the invocation
      */
     private void runStarted(AiServiceStartedEvent event) {
-        try {
-            begin(event.invocationContext(), true);
-        } catch (RuntimeException ignored) {
-            // recording never reaches the app
-        }
+        guard(() -> begin(event.invocationContext(), true));
     }
 
     /**
@@ -185,11 +175,7 @@ public class CountlyLangChain4j implements ChatModelListener {
      * @param cancelled whether the app cancelled it
      */
     private void runEnded(InvocationContext invocation, boolean cancelled) {
-        try {
-            runs.end(invocation.invocationId(), cancelled);
-        } catch (RuntimeException ignored) {
-            // recording never reaches the app
-        }
+        guard(() -> runs.end(invocation.invocationId(), cancelled));
     }
 
     /**
@@ -198,7 +184,7 @@ public class CountlyLangChain4j implements ChatModelListener {
      * @param event the tool call that ran
      */
     private void toolExecuted(ToolExecutedEvent event) {
-        try {
+        guard(() -> {
             ToolExecutionRequest request = event.request();
             if (!Tool.isNamed(request)) {
                 return;
@@ -208,9 +194,7 @@ public class CountlyLangChain4j implements ChatModelListener {
             if (run != null) {
                 runs.end(run, new Tool(request), event.isError() ? AiToolStatus.ERROR : AiToolStatus.SUCCESS, event.isError() ? event.resultText() : null);
             }
-        } catch (RuntimeException ignored) {
-            // recording never reaches the app
-        }
+        });
     }
 
     /**
@@ -246,6 +230,20 @@ public class CountlyLangChain4j implements ChatModelListener {
         AiStartedCall start = AiAdapterCalls.start(ADAPTER, VERSION, device != null ? device : deviceId, id == null ? null : id.toString());
         String ownThread = thread != null ? thread : threadId;
         return start == null ? null : new Run(runs, start, ownThread != null ? ownThread : otherThread, ends);
+    }
+
+    /**
+     * Does a part of the recording. Nothing that goes wrong in it reaches the app, which the library does not prevent in
+     * every case, and the rest is recorded all the same.
+     *
+     * @param work the part
+     */
+    static void guard(Runnable work) {
+        try {
+            work.run();
+        } catch (RuntimeException | LinkageError | StackOverflowError e) {
+            AiAdapterCalls.warn(ADAPTER, "a part of a call is not recorded: " + e);
+        }
     }
 
     /**

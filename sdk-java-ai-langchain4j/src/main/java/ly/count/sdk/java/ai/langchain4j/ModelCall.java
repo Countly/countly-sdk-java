@@ -47,7 +47,7 @@ final class ModelCall implements AiOpenCalls {
     final List<Tool> tools = new ArrayList<>();
     final AiInteraction interaction;
     private final ModelProvider library;
-    private final String requestedModel;
+    private String requestedModel;
     private final long started = System.nanoTime();
     private final long startedAt = System.currentTimeMillis();
     private double latencyMs = 0;
@@ -65,9 +65,12 @@ final class ModelCall implements AiOpenCalls {
     ModelCall(Run run, ChatRequest request, ModelProvider library, String baseUrl, String deviceId, String threadId) {
         this.run = run;
         this.library = library;
-        this.requestedModel = request.modelName();
-        this.interaction = new AiInteraction().setApiBaseUrl(baseUrl).setRequestConfig(settings(request)).setTextInput(promptText(request.messages()))
-            .setDeviceId(deviceId).setThreadId(threadId != null ? threadId : run.threadId).setTraceId(run.start.runId());
+        this.interaction = new AiInteraction().setApiBaseUrl(baseUrl).setDeviceId(deviceId).setThreadId(threadId != null ? threadId : run.threadId)
+            .setTraceId(run.start.runId());
+        CountlyLangChain4j.guard(() -> {
+            requestedModel = request.modelName();
+            interaction.setTextInput(promptText(request.messages())).setRequestConfig(settings(request));
+        });
     }
 
     /**
@@ -114,11 +117,20 @@ final class ModelCall implements AiOpenCalls {
     void end(ChatResponse response, AiStatus status, String error) {
         latencyMs = (System.nanoTime() - started) / 1_000_000.0;
         interaction.setLatencyMs(latencyMs).setStatus(status).setError(error).setEndedAt(TimeUtils.uniqueTimestampMs());
-        String model = response != null && response.modelName() != null ? response.modelName() : requestedModel;
-        interaction.setModel(model).setProvider(provider(model));
-        if (response == null) {
-            return;
+        interaction.setModel(requestedModel).setProvider(provider(requestedModel));
+        if (response != null) {
+            CountlyLangChain4j.guard(() -> read(response));
         }
+    }
+
+    /**
+     * Adds what the answer says.
+     *
+     * @param response the answer
+     */
+    private void read(ChatResponse response) {
+        String model = response.modelName() != null ? response.modelName() : requestedModel;
+        interaction.setModel(model).setProvider(provider(model));
         interaction.setResponseId(response.id()).setFinishReason(finishReason(response.finishReason())).setUsage(TokenCounts.of(response.tokenUsage()));
         AiMessage message = response.aiMessage();
         if (message == null) {
@@ -140,7 +152,7 @@ final class ModelCall implements AiOpenCalls {
         for (Tool tool : tools) {
             calls.add(tool.call);
         }
-        run.start.recordInteraction(interaction.setTools(calls));
+        CountlyLangChain4j.guard(() -> run.start.recordInteraction(interaction.setTools(calls)));
     }
 
     /**

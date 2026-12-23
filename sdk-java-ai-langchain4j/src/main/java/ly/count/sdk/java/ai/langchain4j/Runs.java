@@ -322,7 +322,7 @@ final class Runs {
      * @param tool the tool, which ended
      */
     private static void recordTool(Run run, Tool tool) {
-        run.start.recordToolCalls(new AiToolRun(run.start.runId(), Collections.singletonList(tool.call)).setThreadId(run.threadId)
-            .setTraceId(run.start.runId()).setEndedAt(tool.endedAt()));
+        CountlyLangChain4j.guard(() -> run.start.recordToolCalls(new AiToolRun(run.start.runId(), Collections.singletonList(tool.call))
+            .setThreadId(run.threadId).setTraceId(run.start.runId()).setEndedAt(tool.endedAt())));
     }
 }
