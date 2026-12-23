@@ -1,6 +1,7 @@
 package ly.count.sdk.java.internal;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -168,6 +169,8 @@ public class ModuleFeedback extends ModuleBase {
         }
 
         if (widgetResult != null) {
+            //the map belongs to the app
+            widgetResult = new HashMap<>(widgetResult);
             //removing broken values first
             Iterator<Map.Entry<String, Object>> iter = widgetResult.entrySet().iterator();
             while (iter.hasNext()) {
