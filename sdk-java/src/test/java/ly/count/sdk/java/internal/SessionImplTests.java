@@ -303,13 +303,19 @@ public class SessionImplTests {
 
     /**
      * A session that an earlier run left open is ended after the events of that run are sent.
+     *
+     * @throws InterruptedException when the wait for the clock is interrupted
      */
     @Test
-    public void end_ofAnEarlierRun_sendsItsEventsFirst() {
+    public void end_ofAnEarlierRun_sendsItsEventsFirst() throws InterruptedException {
         Countly.instance().init(TestUtils.getConfigSessions(Config.Feature.Events).setEventQueueSizeToSend(100));
-        Countly.session().begin();
+        Session session = Countly.session().begin();
         Countly.instance().events().recordEvent("last");
         Countly.instance().stop();
+        // the IDs of the tests before can be ahead of the clock, and a session of the future is not ended
+        while (System.currentTimeMillis() < ((SessionImpl) session).storageId()) {
+            Thread.sleep(1);
+        }
 
         Countly.instance().init(TestUtils.getConfigSessions(Config.Feature.Events).setEventQueueSizeToSend(100));
 
