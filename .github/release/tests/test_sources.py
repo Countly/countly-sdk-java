@@ -96,6 +96,12 @@ class SourcesTest(unittest.TestCase):
         self.assertEqual(clipped, "* " + "a" * 19 + "\n...\nmore")
         self.assertEqual(len(clipped), 30)
 
+    def test_clipped_notes_never_end_inside_a_code_block(self):
+        """A code block that crosses the cut is left out as a whole, and one that ends before the cut stays."""
+        notes = "* Added a:\n  ```xml\n  <a/>\n  <b/>\n  ```\n* Fixed b.\n* Fixed c."
+        self.assertEqual(clip_notes(notes, 40, "...\nmore"), "* Added a:\n...\nmore")
+        self.assertEqual(clip_notes(notes, 50, "...\nmore"), "* Added a:\n  ```xml\n  <a/>\n  <b/>\n  ```\n...\nmore")
+
     def test_a_missing_changelog_is_reported(self):
         self.write_sdk("26.9.0", "26.9.0", "26.9.0", "")
         (self.root / "CHANGELOG.md").unlink()
