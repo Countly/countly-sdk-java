@@ -179,8 +179,21 @@ final class FakeLangChain4j {
      * @return the call
      */
     Call call(InvocationContext invocation, String prompt) {
-        Call call = new Call(invocation == null ? null : invocation.invocationId(), prompt);
-        countly.onRequest(ChatModelRequestContext.builder().chatRequest(call.request).modelProvider(ModelProvider.OPEN_AI).attributes(call.attributes)
+        ChatRequest request = ChatRequest.builder().messages(UserMessage.from(prompt)).modelName("gpt-4o-mini").build();
+        return call(invocation, ModelProvider.OPEN_AI, request);
+    }
+
+    /**
+     * Tells the listener that a model call starts.
+     *
+     * @param invocation the context of its invocation, {@code null} for a call on its own
+     * @param provider the provider that LangChain4j names, {@code null} for none
+     * @param request the request
+     * @return the call
+     */
+    Call call(InvocationContext invocation, ModelProvider provider, ChatRequest request) {
+        Call call = new Call(invocation == null ? null : invocation.invocationId(), provider, request);
+        countly.onRequest(ChatModelRequestContext.builder().chatRequest(request).modelProvider(provider).attributes(call.attributes)
             .invocationId(call.invocationId).build());
         return call;
     }
@@ -220,6 +233,7 @@ final class FakeLangChain4j {
      */
     final class Call {
         private final UUID invocationId;
+        private final ModelProvider provider;
         private final ChatRequest request;
         private final Map<Object, Object> attributes = new ConcurrentHashMap<>();
 
@@ -227,11 +241,13 @@ final class FakeLangChain4j {
          * Makes a call.
          *
          * @param invocationId the ID of its invocation, {@code null} for none
-         * @param prompt the text of the user
+         * @param provider the provider that LangChain4j names, {@code null} for none
+         * @param request the request
          */
-        private Call(UUID invocationId, String prompt) {
+        private Call(UUID invocationId, ModelProvider provider, ChatRequest request) {
             this.invocationId = invocationId;
-            this.request = ChatRequest.builder().messages(UserMessage.from(prompt)).modelName("gpt-4o-mini").build();
+            this.provider = provider;
+            this.request = request;
         }
 
         /**
@@ -240,7 +256,7 @@ final class FakeLangChain4j {
          * @param response the answer
          */
         void answered(ChatResponse response) {
-            countly.onResponse(ChatModelResponseContext.builder().chatResponse(response).chatRequest(request).modelProvider(ModelProvider.OPEN_AI)
+            countly.onResponse(ChatModelResponseContext.builder().chatResponse(response).chatRequest(request).modelProvider(provider)
                 .attributes(attributes).invocationId(invocationId).build());
         }
 
@@ -250,7 +266,7 @@ final class FakeLangChain4j {
          * @param error the failure
          */
         void failed(Throwable error) {
-            countly.onError(ChatModelErrorContext.builder().error(error).chatRequest(request).modelProvider(ModelProvider.OPEN_AI).attributes(attributes)
+            countly.onError(ChatModelErrorContext.builder().error(error).chatRequest(request).modelProvider(provider).attributes(attributes)
                 .invocationId(invocationId).build());
         }
     }

@@ -29,17 +29,18 @@ import ly.count.sdk.java.internal.ai.AiToolCall;
 final class ModelCall implements AiOpenCalls {
 
     private static final int LONGEST_PREVIEW = 2 * 8192;
-    private static final Map<ModelProvider, String> PROVIDERS = new HashMap<>();
+    // by name, so that this class still loads when LangChain4j takes one of them away
+    private static final Map<String, String> PROVIDERS = new HashMap<>();
 
     static {
-        PROVIDERS.put(ModelProvider.OPEN_AI, "openai");
-        PROVIDERS.put(ModelProvider.AZURE_OPEN_AI, "openai");
-        PROVIDERS.put(ModelProvider.ANTHROPIC, "anthropic");
-        PROVIDERS.put(ModelProvider.GOOGLE_AI_GEMINI, "google");
-        PROVIDERS.put(ModelProvider.GOOGLE_GENAI, "google");
-        PROVIDERS.put(ModelProvider.GOOGLE_VERTEX_AI_GEMINI, "google");
-        PROVIDERS.put(ModelProvider.MISTRAL_AI, "mistral");
-        PROVIDERS.put(ModelProvider.COHERE, "cohere");
+        PROVIDERS.put("OPEN_AI", "openai");
+        PROVIDERS.put("AZURE_OPEN_AI", "openai");
+        PROVIDERS.put("GOOGLE_AI_GEMINI", "google");
+        PROVIDERS.put("GOOGLE_GENAI", "google");
+        PROVIDERS.put("GOOGLE_VERTEX_AI_GEMINI", "google");
+        PROVIDERS.put("GOOGLE_VERTEX_AI_ANTHROPIC", "anthropic");
+        PROVIDERS.put("MISTRAL_AI", "mistral");
+        PROVIDERS.put("OTHER", null);
     }
 
     final Run run;
@@ -114,7 +115,7 @@ final class ModelCall implements AiOpenCalls {
         latencyMs = (System.nanoTime() - started) / 1_000_000.0;
         interaction.setLatencyMs(latencyMs).setStatus(status).setError(error).setEndedAt(TimeUtils.uniqueTimestampMs());
         String model = response != null && response.modelName() != null ? response.modelName() : requestedModel;
-        interaction.setModel(model).setProvider(AiAdapterCalls.providerFromModel(model) == null && library != null ? PROVIDERS.get(library) : null);
+        interaction.setModel(model).setProvider(provider(model));
         if (response == null) {
             return;
         }
@@ -140,6 +141,22 @@ final class ModelCall implements AiOpenCalls {
             calls.add(tool.call);
         }
         run.start.recordInteraction(interaction.setTools(calls));
+    }
+
+    /**
+     * The vendor of the model: the one that its name says, else the one that the requested name says, else LangChain4j's name
+     * for the provider that the app calls.
+     *
+     * @param model the model that answered, {@code null} when it is not known
+     * @return the vendor, {@code null} when nothing names it
+     */
+    private String provider(String model) {
+        String vendor = AiAdapterCalls.providerFromModel(model);
+        vendor = vendor == null ? AiAdapterCalls.providerFromModel(requestedModel) : vendor;
+        if (vendor != null || library == null) {
+            return vendor;
+        }
+        return PROVIDERS.containsKey(library.name()) ? PROVIDERS.get(library.name()) : library.name().toLowerCase(Locale.ROOT);
     }
 
     /**
