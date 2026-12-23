@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import ly.count.sdk.java.internal.AiTestSdk;
 import org.junit.After;
@@ -64,6 +65,18 @@ public class AnthropicRawAnswerTests {
         }
 
         Assert.assertEquals(Arrays.asList("success stop Hel}lo 20 2", "success stop Hello 20 2"), calls());
+    }
+
+    /**
+     * An app that closes an answer unread left it, so the answer is not read for the record.
+     */
+    @Test
+    public void anAnswerClosedUnread_isIncomplete() {
+        api.answer(ANSWER);
+
+        api.client().messages().withRawResponse().create(FakeAnthropic.message()).close();
+
+        Assert.assertEquals(Collections.singletonList("incomplete not_reported null null null"), calls());
     }
 
     /**

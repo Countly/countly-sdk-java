@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Iterator;
@@ -251,18 +252,28 @@ public class OpenAiRawAnswerTests {
     }
 
     /**
-     * An answer that is closed unread and turns out to be no JSON states no outcome: the app saw no failure.
+     * An app that closes an answer unread left it. The answer is not read for the record: its server can still be writing it,
+     * and closing would wait for that.
      */
     @Test
-    public void anUnreadAnswerThatCanNotBeParsed_isUnknown() {
+    public void anAnswerClosedUnread_isIncompleteAndStaysUnread() {
+        List<String> reads = new ArrayList<>();
         observed(new Raw() {
             @Override
             public ChatCompletion parse() {
-                throw new IllegalStateException("no JSON");
+                reads.add("parse");
+                return super.parse();
+            }
+
+            @Override
+            public InputStream body() {
+                reads.add("body");
+                return super.body();
             }
         }).close();
 
-        Assert.assertEquals(Collections.singletonList("unknown null"), FakeOpenAi.calls("status", "error"));
+        Assert.assertEquals(Collections.emptyList(), reads);
+        Assert.assertEquals(Collections.singletonList("incomplete not_reported null null null"), calls());
     }
 
     /**

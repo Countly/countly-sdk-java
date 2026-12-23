@@ -268,7 +268,6 @@ final class Observed {
         private final ObservedCall call;
         private final AtomicReference<Object> stream = new AtomicReference<>();
         private final AtomicReference<InputStream> body = new AtomicReference<>();
-        private volatile boolean readByApp = false;
 
         /**
          * Forwards to a library raw answer.
@@ -282,7 +281,8 @@ final class Observed {
         }
 
         /**
-         * Records the call when the answer is parsed, read or closed, and forwards every call.
+         * Records the call when the answer is parsed, read or closed, and forwards every call. An answer that the app closes
+         * unread stays unread: its server can still be writing it, and the app would wait for that.
          *
          * @param self the object that the app has
          * @param method the method
@@ -294,33 +294,16 @@ final class Observed {
         Object handle(Object self, Method method, Object[] args) throws Throwable {
             String name = method.getName();
             if ("parse".equals(name) && args.length == 0) {
-                readByApp = true;
                 return parse(method, args);
             }
             if ("body".equals(name) && args.length == 0) {
-                readByApp = true;
                 return body((InputStream) forward(method, args));
             }
             if ("close".equals(name) && args.length == 0) {
-                if (!readByApp && !call.stream && !call.isDone()) {
-                    readAnswer();
-                }
                 close(call, ((HttpResponseFor<?>) target)::close);
                 return null;
             }
             return forward(method, args);
-        }
-
-        /**
-         * Parses an answer that the app closes unread, because its tokens are spent all the same. The app sees no failure of
-         * this, so it is no error of the call.
-         */
-        private void readAnswer() {
-            try {
-                call.answered(((HttpResponseFor<?>) target).parse());
-            } catch (RuntimeException e) {
-                call.answered(null);
-            }
         }
 
         /**
