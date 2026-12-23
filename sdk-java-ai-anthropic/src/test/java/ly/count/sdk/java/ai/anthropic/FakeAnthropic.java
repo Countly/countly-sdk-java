@@ -144,6 +144,18 @@ final class FakeAnthropic {
     }
 
     /**
+     * The JSON of a whole message.
+     *
+     * @param content its content blocks, with single quotes
+     * @param usage its token counts, with single quotes
+     * @return the JSON
+     */
+    static String message(String content, String usage) {
+        return json("{'id':'msg_1','type':'message','role':'assistant','model':'claude-sonnet-4-5-20250929','content':" + content
+            + ",'stop_reason':'end_turn','stop_sequence':null,'usage':" + usage + "}");
+    }
+
+    /**
      * The recorded tool calls in short: the name, type, ID, status, error and arguments of each.
      *
      * @return the tool calls

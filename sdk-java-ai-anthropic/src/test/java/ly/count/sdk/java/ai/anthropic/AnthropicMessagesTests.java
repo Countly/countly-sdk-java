@@ -72,6 +72,25 @@ public class AnthropicMessagesTests {
     }
 
     /**
+     * The output count at the start of a stream is a placeholder. A stream that is left before the real one came has no output
+     * count, and a server that reports no input count gets none made up.
+     */
+    @Test
+    public void countsThatTheAnswerDoesNotState_areLeftOut() {
+        api.stream(FakeAnthropic.started("Hel"));
+        read(api.client().messages().createStreaming(FakeAnthropic.message()));
+        String[] whole = FakeAnthropic.whole("Hello");
+        whole[0] = whole[0].replace("\"input_tokens\":20,", "");
+        api.stream(whole);
+        read(api.client().messages().createStreaming(FakeAnthropic.message()));
+        api.answer(FakeAnthropic.message("[]", "{'cache_read_input_tokens':5,'output_tokens':2}"));
+        api.client().messages().create(FakeAnthropic.message());
+
+        Assert.assertEquals(Arrays.asList("20 null 20 priced", "null 2 2 no_usage", "null 2 2 no_usage"),
+            FakeAnthropic.calls("usage_input", "usage_output", "usage_total", "cost_priced"));
+    }
+
+    /**
      * Reads a stream to its end.
      *
      * @param stream the stream

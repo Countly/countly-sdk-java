@@ -18,6 +18,8 @@ import ly.count.sdk.java.internal.ai.AiUsage;
  */
 final class MessagesCall extends ObservedCall {
 
+    private static final String[] INPUT_COUNTS = { "input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens" };
+    private static final String[] ALL_COUNTS = { "input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens" };
     private String model;
     private String messageId;
     private String stopReason;
@@ -42,9 +44,10 @@ final class MessagesCall extends ObservedCall {
      * Reads the token counts of a message or of a stream event.
      *
      * @param node the usage object
+     * @param names the names of the counts to read
      */
-    private void readUsage(JsonNode node) {
-        for (String name : new String[] { "input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens" }) {
+    private void readUsage(JsonNode node, String... names) {
+        for (String name : names) {
             Long value = Json.whole(node, name);
             if (value != null) {
                 usage.put(name, value);
@@ -65,7 +68,7 @@ final class MessagesCall extends ObservedCall {
         messageId = id != null ? id : messageId;
         String reason = Json.text(message, "stop_reason");
         stopReason = reason != null ? reason : stopReason;
-        readUsage(Json.at(message, "usage"));
+        readUsage(Json.at(message, "usage"), ALL_COUNTS);
         long index = 0;
         for (JsonNode block : Json.items(message, "content")) {
             String type = Json.text(block, "type");
@@ -91,7 +94,8 @@ final class MessagesCall extends ObservedCall {
         if ("message_start".equals(type)) {
             model = Json.text(event, "message", "model");
             messageId = Json.text(event, "message", "id");
-            readUsage(Json.at(event, "message", "usage"));
+            // the output count is a placeholder here, the real one comes with message_delta
+            readUsage(Json.at(event, "message", "usage"), INPUT_COUNTS);
         } else if ("content_block_start".equals(type)) {
             if ("tool_use".equals(Json.text(event, "content_block", "type"))) {
                 firstOutput();
@@ -119,7 +123,7 @@ final class MessagesCall extends ObservedCall {
                 stopReason = reason;
                 state(AiStatus.SUCCESS, null);
             }
-            readUsage(Json.at(event, "usage"));
+            readUsage(Json.at(event, "usage"), ALL_COUNTS);
         } else if ("message_stop".equals(type)) {
             state(AiStatus.SUCCESS, null);
             over();
@@ -138,9 +142,10 @@ final class MessagesCall extends ObservedCall {
         String requested = Json.text(request, "model");
         AiUsage counts = null;
         if (usage.containsKey("input_tokens") || usage.containsKey("output_tokens")) {
+            Long fresh = usage.get("input_tokens");
             Long cacheRead = usage.get("cache_read_input_tokens");
             Long cacheWrite = usage.get("cache_creation_input_tokens");
-            long input = (usage.containsKey("input_tokens") ? usage.get("input_tokens") : 0) + (cacheRead == null ? 0 : cacheRead) + (cacheWrite == null ? 0 : cacheWrite);
+            Long input = fresh == null ? null : Long.valueOf(fresh + (cacheRead == null ? 0 : cacheRead) + (cacheWrite == null ? 0 : cacheWrite));
             counts = new AiUsage().setInput(input).setOutput(usage.get("output_tokens")).setCacheRead(cacheRead).setCacheWrite(cacheWrite);
         }
         List<AiToolCall> calls = new ArrayList<>();
