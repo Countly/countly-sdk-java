@@ -125,6 +125,36 @@ public class OpenAiResponsesTests {
     }
 
     /**
+     * A response stops for tool calls only when the app has to act: to run a call whose result is not in the same answer, or to
+     * approve one. Everything else ran on the server.
+     */
+    @Test
+    public void toolCallsAreTheFinishReason_onlyWhenTheAppHasToAct() {
+        String function = "{'type':'function_call','call_id':'call_1','name':'lookup','arguments':'{}'}";
+        String search = "{'type':'tool_search_call','call_id':'call_1','arguments':{'query':'crm'}";
+        String[] act = { function, "{'type':'custom_tool_call','call_id':'call_1','name':'run_sql','input':'SELECT 1'}",
+            "{'type':'computer_call','call_id':'call_1','action':{'type':'wait'}}", "{'type':'local_shell_call','call_id':'call_1','action':{'type':'exec','command':['ls']}}",
+            "{'type':'shell_call','call_id':'call_1','action':{'commands':['ls']}}", "{'type':'apply_patch_call','call_id':'call_1','operation':{'type':'delete_file','path':'a'}}",
+            search + ",'execution':'client'}", "{'type':'mcp_approval_request','id':'a1','name':'delete','server_label':'crm','arguments':'{}'}",
+            function + ",{'type':'function_call_output','call_id':'call_2','output':'found'}",
+            "{'type':'function_call','name':'lookup','arguments':'{}'},{'type':'function_call_output','output':'found'}" };
+        String[] stop = { search + ",'execution':'server'}", "{'type':'clock_call','call_id':'call_1'}",
+            "{'type':'web_search_call','id':'w1','status':'completed','action':{'type':'search','query':'x'}}",
+            "{'type':'mcp_call','id':'m1','name':'lookup','server_label':'crm','arguments':'{}'}", function + ",{'type':'function_call_output','call_id':'call_1','output':'found'}",
+            "{'type':'shell_call','call_id':'call_1','action':{'commands':['ls']}},{'type':'shell_call_output','call_id':'call_1','output':[]}", "" };
+        for (String output : act) {
+            respond("[" + output + "]");
+        }
+        for (String output : stop) {
+            respond("[" + output + "]");
+        }
+
+        List<String> expected = new ArrayList<>(Collections.nCopies(act.length, "tool_calls"));
+        expected.addAll(Collections.nCopies(stop.length, "stop"));
+        Assert.assertEquals(expected, FakeOpenAi.calls("finish_reason"));
+    }
+
+    /**
      * Makes a call that gets a completed response.
      *
      * @param output its output items, with single quotes

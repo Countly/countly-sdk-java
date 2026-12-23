@@ -3,8 +3,10 @@ package ly.count.sdk.java.ai.openai;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import ly.count.sdk.java.internal.ai.AiInteraction;
 import ly.count.sdk.java.internal.ai.AiStartedCall;
 import ly.count.sdk.java.internal.ai.AiStatus;
@@ -99,16 +101,43 @@ final class ResponsesCall extends ObservedCall {
     }
 
     /**
+     * Whether the app has to act before the model can go on: to run a call whose result is not in the same answer, or to
+     * approve one.
+     *
+     * @param output the output items
+     * @return {@code true} when the answer waits for the app
+     */
+    private static boolean waitsForTheApp(List<JsonNode> output) {
+        Set<String> answered = new HashSet<>();
+        for (JsonNode item : output) {
+            String type = Json.text(item, "type");
+            if (type != null && type.endsWith("_output")) {
+                answered.add(Json.text(item, "call_id"));
+            }
+        }
+        for (JsonNode item : output) {
+            String type = Json.text(item, "type");
+            boolean ranByTheApp = APP_TOOLS.containsKey(type) || "function_call".equals(type) || "custom_tool_call".equals(type)
+                || (type != null && type.endsWith(CALL) && "client".equals(Json.text(item, "execution")));
+            String callId = Json.text(item, "call_id");
+            if ("mcp_approval_request".equals(type) || (ranByTheApp && (callId == null || !answered.contains(callId)))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * The finish reason a response implies.
      *
      * @param response the response
-     * @param tools the tool calls it made
+     * @param output its output items
      * @return the reason, {@code null} when it implies none
      */
-    private static String finishReason(JsonNode response, List<AiToolCall> tools) {
+    private static String finishReason(JsonNode response, List<JsonNode> output) {
         String status = Json.text(response, "status");
         if ("completed".equals(status)) {
-            return tools.isEmpty() ? "stop" : "tool_calls";
+            return waitsForTheApp(output) ? "tool_calls" : "stop";
         }
         if ("incomplete".equals(status)) {
             String reason = Json.text(response, "incomplete_details", "reason");
@@ -195,7 +224,6 @@ final class ResponsesCall extends ObservedCall {
         String requested = Json.text(request, "model");
         JsonNode response = this.response;
         List<JsonNode> output = Json.items(response, "output");
-        List<AiToolCall> tools = tools(output);
         TextBuffer text = new TextBuffer();
         TextBuffer reasoning = new TextBuffer();
         for (JsonNode item : output) {
@@ -215,12 +243,12 @@ final class ResponsesCall extends ObservedCall {
         JsonNode usage = Json.at(response, "usage");
         String model = Json.text(response, "model");
         return new AiInteraction().setModel(model != null ? model : requested).setModelRequested(requested).setProvider("openai").setApiBaseUrl(baseUrl)
-            .setStatus(status).setFinishReason(response != null ? finishReason(response, tools) : null)
+            .setStatus(status).setFinishReason(response != null ? finishReason(response, output) : null)
             .setError(error)
             .setUsage(usage == null ? null : new AiUsage().setInput(Json.whole(usage, "input_tokens")).setOutput(Json.whole(usage, "output_tokens"))
                 .setCacheRead(Json.whole(usage, "input_tokens_details", "cached_tokens")).setReasoning(Json.whole(usage, "output_tokens_details", "reasoning_tokens")))
             .setLatencyMs(latencyMs()).setTimeToFirstTokenMs(ttftMs()).setResponseId(Json.text(response, "id"))
-            .setRequestConfig(requestConfig("max_output_tokens")).setTools(tools).setTextInput(Json.promptText(Json.at(request, "input")))
+            .setRequestConfig(requestConfig("max_output_tokens")).setTools(tools(output)).setTextInput(Json.promptText(Json.at(request, "input")))
             .setTextOutput(text.text()).setTextReasoning(reasoning.text());
     }
 }
