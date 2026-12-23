@@ -2,6 +2,7 @@ package ly.count.sdk.java.ai.openai;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.openai.core.ObjectMappers;
+import com.openai.errors.OpenAIIoException;
 import com.openai.errors.SseException;
 import java.util.ArrayList;
 import java.util.List;
@@ -110,7 +111,7 @@ final class Json {
 
     /**
      * The text of a failure of the library: the provider's own when a stream broke with an error event, else the message of the
-     * exception or the name of its class.
+     * exception or the name of its class. Where the library says only that a request or a stream failed, the reason follows.
      *
      * @param failure what the library threw
      * @return the text
@@ -125,7 +126,9 @@ final class Json {
             }
         }
         String message = failure.getMessage();
-        return message != null && !message.isEmpty() ? message : failure.getClass().getSimpleName();
+        String text = message != null && !message.isEmpty() ? message : failure.getClass().getSimpleName();
+        boolean unexplained = failure instanceof OpenAIIoException && failure.getCause() != null && text.endsWith("failed");
+        return unexplained ? text + ": " + failureText(failure.getCause()) : text;
     }
 
     /**

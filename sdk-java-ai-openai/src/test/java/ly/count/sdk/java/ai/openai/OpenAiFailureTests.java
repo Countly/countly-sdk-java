@@ -1,11 +1,19 @@
 package ly.count.sdk.java.ai.openai;
 
 import com.openai.client.OpenAIClient;
+import com.openai.errors.OpenAIInvalidDataException;
+import com.openai.errors.OpenAIIoException;
 import java.io.IOException;
 import java.lang.reflect.UndeclaredThrowableException;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
+import java.util.function.Function;
 import ly.count.sdk.java.internal.AiTestSdk;
 import okhttp3.mockwebserver.MockResponse;
+import okhttp3.mockwebserver.SocketPolicy;
 import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
@@ -64,5 +72,45 @@ public class OpenAiFailureTests {
         Assert.assertTrue(Thread.interrupted());
         Assert.assertTrue(thrown.getCause() instanceof InterruptedException);
         Assert.assertEquals(Collections.singletonList("incomplete null"), FakeOpenAi.calls("status", "error"));
+    }
+
+    /**
+     * The library gives every failed connection the same text. The record says which failure it was.
+     *
+     * @throws IOException when the server can't stop
+     */
+    @Test
+    public void aFailedConnection_isRecordedWithItsReason() throws IOException {
+        api.server.enqueue(new MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE));
+        api.server.enqueue(new MockResponse().setBody(FakeOpenAi.body(FakeOpenAi.chunk("Hel", null))).setHeader("content-type", "text/event-stream")
+            .setHeader("content-length", "9999"));
+        List<String> expected = new ArrayList<>();
+        for (Function<OpenAIClient, Object> call : Arrays.<Function<OpenAIClient, Object>>asList(
+            client -> client.chat().completions().create(FakeOpenAi.chat()),
+            client -> client.chat().completions().createStreaming(FakeOpenAi.chat()).stream().count(),
+            client -> client.chat().completions().create(FakeOpenAi.chat()))) {
+            if (expected.size() == 2) {
+                api.stop();
+            }
+            OpenAIClient client = api.client().withOptions(options -> options.timeout(Duration.ofMillis(300)));
+            OpenAIIoException failure = Assert.assertThrows(OpenAIIoException.class, () -> call.apply(client));
+            expected.add("error " + failure.getMessage() + ": " + failure.getCause().getMessage());
+        }
+
+        List<String> calls = FakeOpenAi.calls("status", "error");
+        Assert.assertEquals(expected, calls);
+        Assert.assertNotEquals(calls.get(0), calls.get(2));
+    }
+
+    /**
+     * An answer that is no JSON fails too. The reason can quote the answer, so it stays out of the record.
+     */
+    @Test
+    public void anAnswerThatIsNoJson_isRecordedWithoutItsText() {
+        api.answer("{\"id\":\"a secret\"");
+
+        OpenAIInvalidDataException failure = Assert.assertThrows(OpenAIInvalidDataException.class, () -> api.client().chat().completions().create(FakeOpenAi.chat()));
+
+        Assert.assertEquals(Collections.singletonList("error " + failure.getMessage()), FakeOpenAi.calls("status", "error"));
     }
 }
