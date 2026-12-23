@@ -32,7 +32,8 @@ PUBLIC_KEY = HERE / "countly-sdk-signing.asc"
 RELEASE_KEY_FINGERPRINT = "FC8DB0DE234A273BA45E562FB8C83A079A5BBD0C"
 TARGETS = ["production", "test"]
 # Slack drops a message over 3000 characters without an error, and the Discord action cuts its text at 4096. The rest is
-# room for the text around the notes; Slack's part of it is written in the Slack workflow, not here.
+# room for the text around the notes; Slack's part of it is written in the Slack workflow, not here, and must stay under
+# 400 characters.
 SLACK_NOTES_LIMIT = 2400
 DISCORD_NOTES_LIMIT = 3800
 
