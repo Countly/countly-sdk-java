@@ -282,6 +282,24 @@ public class CrashFlowTests {
     }
 
     /**
+     * An entry without a key is left out of a segment however deep it is, and the crash is sent with everything next to it.
+     */
+    @Test
+    public void anEntryWithoutAKey_isLeftOutOfASegmentHoweverDeepItIs() {
+        Countly.instance().init(TestUtils.getBaseConfig().enableFeatures(Config.Feature.CrashReporting));
+        Map<String, Object> item = new HashMap<>(TestUtils.map("id", 7));
+        item.put(null, "no key");
+        Map<String, Object> segments = new HashMap<>(TestUtils.map("item", item, "cart", Arrays.asList(item, 1)));
+        segments.put(null, "no key");
+
+        Countly.instance().crashes().recordHandledException(new IllegalStateException("boom"), segments);
+
+        JSONObject sent = new JSONObject(TestUtils.getCurrentRQ()[0].get("crash")).getJSONObject("_custom");
+        Assert.assertTrue(sent.toString(), new JSONObject("{\"item\":{\"id\":7},\"cart\":[{\"id\":7},1]}").similar(sent));
+        Assert.assertEquals(2, item.size());
+    }
+
+    /**
      * A segment that is a number which is not finite is left out, and the crash is sent with the others.
      */
     @Test

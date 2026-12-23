@@ -22,6 +22,7 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import java.util.zip.GZIPOutputStream;
@@ -358,7 +359,7 @@ public class Utils {
      * @return true if value is valid, false otherwise
      */
     public static boolean isValidDataType(Object value) {
-        if (value == null || !isFinite(value)) {
+        if (value == null || !fitsJson(value)) {
             return false;
         }
 
@@ -374,32 +375,37 @@ public class Utils {
     }
 
     /**
-     * Whether JSON can hold a value as far as its numbers go: NaN, infinity and a number that a double reads as
-     * infinite cannot be sent, neither alone nor in a map, a collection or an array, however deep.
+     * Whether JSON can hold a value. A number that is not finite (NaN, infinity, or one that a double reads as infinite)
+     * and an entry of a map without a key cannot be sent, neither alone nor in a map, a collection or an array, however
+     * deep.
      *
      * @param value the value, {@code null} for none
-     * @return {@code false} when it is or holds a number that is not finite
+     * @return {@code false} when it is or holds something that cannot be sent
      */
-    static boolean isFinite(@Nullable final Object value) {
+    static boolean fitsJson(@Nullable final Object value) {
         if (value instanceof Number) {
             double number = ((Number) value).doubleValue();
             return !Double.isNaN(number) && !Double.isInfinite(number);
         }
-        Collection<?> items = value instanceof Map ? ((Map<?, ?>) value).values() : itemsOf(value);
-        return items == null || items.stream().allMatch(Utils::isFinite);
+        if (value instanceof Map) {
+            Map<?, ?> map = (Map<?, ?>) value;
+            return map.keySet().stream().allMatch(Objects::nonNull) && map.values().stream().allMatch(Utils::fitsJson);
+        }
+        Collection<?> items = itemsOf(value);
+        return items == null || items.stream().allMatch(Utils::fitsJson);
     }
 
     /**
-     * A value without the numbers in it that are not finite. Everything next to them stays, and the given maps,
-     * collections and arrays are not changed.
+     * A value without what JSON cannot hold, see {@link #fitsJson(Object)}. Everything next to that stays, and the given
+     * maps, collections and arrays are not changed.
      *
      * @param value the value, {@code null} for none
-     * @return the value itself when every number in it is finite, else a copy without the others, {@code null} for a
-     *     number that is not finite
+     * @return the value itself when all of it can be sent, else a copy without the rest, {@code null} for a number that is
+     *     not finite
      */
     @Nullable
-    static Object finite(@Nullable final Object value) {
-        if (isFinite(value)) {
+    static Object fitForJson(@Nullable final Object value) {
+        if (fitsJson(value)) {
             return value;
         }
         if (value instanceof Number) {
@@ -407,13 +413,14 @@ public class Utils {
         }
         if (value instanceof Map) {
             Map<Object, Object> kept = new LinkedHashMap<>((Map<?, ?>) value);
-            kept.values().removeIf(item -> item instanceof Number && !isFinite(item));
-            kept.replaceAll((name, item) -> finite(item));
+            kept.keySet().removeIf(Objects::isNull);
+            kept.values().removeIf(item -> item instanceof Number && !fitsJson(item));
+            kept.replaceAll((name, item) -> fitForJson(item));
             return kept;
         }
         List<Object> kept = new ArrayList<>(itemsOf(value));
-        kept.removeIf(item -> item instanceof Number && !isFinite(item));
-        kept.replaceAll(Utils::finite);
+        kept.removeIf(item -> item instanceof Number && !fitsJson(item));
+        kept.replaceAll(Utils::fitForJson);
         return value instanceof Object[] ? kept.toArray() : kept;
     }
 
@@ -538,9 +545,9 @@ public class Utils {
     }
 
     /**
-     * Removes invalid data types from segments
+     * Removes invalid data types and entries without a key from segments
      *
-     * @param segments to check
+     * @param segments to check, changed in place
      * @param L logger
      */
     public static void removeInvalidDataFromSegments(Map<String, Object> segments, Log L) {
@@ -550,7 +557,7 @@ public class Utils {
         }
 
         List<String> toRemove = segments.entrySet().stream()
-            .filter(entry -> !Utils.isValidDataType(entry.getValue()))
+            .filter(entry -> entry.getKey() == null || !Utils.isValidDataType(entry.getValue()))
             .map(Map.Entry::getKey)
             .collect(Collectors.toList());
 

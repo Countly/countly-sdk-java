@@ -3,6 +3,8 @@ package ly.count.sdk.java.internal;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -148,6 +150,28 @@ public class ModuleEventsTests {
         JSONObject codes = SDKCore.instance.healthCheckCounter.snapshot().optJSONObject("lc");
         Assert.assertEquals(3, codes.getInt("w206"));
         Assert.assertEquals(3, codes.getInt("w750"));
+    }
+
+    /**
+     * An entry of a segmentation without a key costs only itself. It does not throw into the app, and it keeps neither its
+     * event nor the next ones from being stored and sent.
+     */
+    @Test
+    public void recordEvent_leavesOutAnEntryWithoutAKey() {
+        init(TestUtils.getConfigEvents(3));
+        Map<String, Object> given = new HashMap<>(TestUtils.map("weight", 67));
+        given.put(null, "no key");
+        Map<String, Object> segmentation = Collections.unmodifiableMap(given);
+
+        Countly.instance().events().recordEvent(eKeys[0], segmentation);
+        Countly.instance().events().recordEvent(FeedbackWidgetType.survey.eventKey, segmentation);
+        Countly.instance().events().recordEvent(eKeys[1]);
+
+        List<EventImpl> sent = TestUtils.readEventsFromRequest();
+        Assert.assertEquals(3, sent.size());
+        Assert.assertEquals(TestUtils.map("weight", 67), sent.get(0).segmentation);
+        Assert.assertEquals(TestUtils.map("weight", 67), sent.get(1).segmentation);
+        Assert.assertEquals(eKeys[1], sent.get(2).key);
     }
 
     /**
