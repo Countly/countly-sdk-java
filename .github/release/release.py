@@ -166,7 +166,7 @@ def cmd_notes(args):
     clipped to fit each channel as discord_notes and slack_notes; leaves out both notes when the section is missing or
     empty, so the announcement sends the GitHub release text."""
     config, plan = read_plan(args.plan)
-    changelog = config["artifacts"][plan.artifacts[0].key]["changelog"]
+    changelog = config["artifacts"][plan.artifacts[0].key].get("changelog", "")
     url = f"https://github.com/{config['repository']}/blob/{plan.tag}/{changelog}"
     outputs({"changelog_url": url})
     notes, _ = sources.release_notes(REPO_ROOT, plan, config)
