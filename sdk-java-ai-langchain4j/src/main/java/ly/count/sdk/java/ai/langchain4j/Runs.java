@@ -16,9 +16,9 @@ import ly.count.sdk.java.internal.ai.AiToolRun;
 import ly.count.sdk.java.internal.ai.AiToolStatus;
 
 /**
- * The AI service invocations that are under way, and what waits for their end. The library calls its listeners on any of its
- * threads, so a lock guards all of it. The lock is never held while something is recorded: the prompt callback of the app
- * runs then.
+ * The AI service invocations that are under way, and what waits for the end of their runs. The library calls its listeners
+ * on any of its threads, so a lock guards all of it. The lock is never held while something is recorded: the prompt callback
+ * of the app runs then.
  */
 final class Runs {
 
@@ -26,29 +26,37 @@ final class Runs {
     private static final int MOST_HELD = 100;
 
     private final Object lock = new Object();
-    final Map<String, Run> open = new LinkedHashMap<>();
+    final Map<String, Invocation> open = new LinkedHashMap<>();
     private final Set<String> sent = new LinkedHashSet<>();
 
     /**
-     * Adds the run of an invocation. When there are too many, the oldest one ends: the library does not tell the end of
-     * everything, and the app can hold on to what it never uses.
+     * Adds an invocation. When there are too many, the oldest one ends: the library does not tell the end of everything, and
+     * the app can hold on to what it never uses.
      *
-     * @param run the run
-     * @param invocationId the ID object that the library passes along with the invocation. When nothing refers to it any
-     * more, the invocation is over, although its end was not told: a stream that the app never starts, for example
-     * @return the run of the invocation, which is another one when it was added before
+     * @param id the ID object that the library passes along with the invocation. When nothing refers to it any more, the
+     * invocation is over, although its end was not told: a stream that the app never starts, for example
+     * @param parent the invocation that a part of called this one, {@code null} when none is known
+     * @param start its start, with its user and the ID of its run
+     * @param threadId its conversation, {@code null} for none
+     * @param ends whether its end will be told, because its start was. Nothing waits for an end that is not
+     * @return the invocation, or the one that was added for this ID before
      */
-    Run begin(Run run, UUID invocationId) {
-        Run known;
-        Run oldest = null;
+    Invocation begin(UUID id, Invocation parent, AiStartedCall start, String threadId, boolean ends) {
+        Invocation known;
+        Invocation added;
+        Invocation oldest = null;
         synchronized (lock) {
-            known = open.get(run.start.runId());
-            if (known != null && !known.over && (known.ends || !run.ends)) {
+            known = open.get(id.toString());
+            if (known != null && known.covers(ends)) {
                 return known;
             }
+            if (parent == null && known != null && known.parent != null) {
+                parent = open.getOrDefault(known.parent.id, known.parent);
+            }
             // a part of a service can call a model before the service tells its start
-            run.count = known == null ? 0 : known.count;
-            open.put(run.start.runId(), run);
+            Run run = parent != null ? parent.run : known != null ? known.run : new Run(start.runId());
+            added = new Invocation(this, id.toString(), parent, run, start, threadId, ends || known != null && known.ends());
+            open.put(added.id, added);
             if (open.size() > MOST_OPEN) {
                 oldest = open.remove(open.keySet().iterator().next());
             }
@@ -56,11 +64,12 @@ final class Runs {
         if (known != null) {
             known.start.forget(known);
         }
-        run.start.keep(run, invocationId);
+        start.keep(added, id);
         if (oldest != null) {
-            finish(oldest, null);
+            oldest.start.forget(oldest);
+            finish(oldest, false);
         }
-        return run;
+        return added;
     }
 
     /**
@@ -72,29 +81,29 @@ final class Runs {
      */
     void begin(ModelCall call, Object attributes) {
         synchronized (lock) {
-            call.interaction.setGenerationIndex(call.run.count++);
-            call.run.underWay.add(call);
+            call.interaction.setGenerationIndex(call.invocation.run.nextIndex());
+            call.invocation.underWay.add(call);
         }
-        call.run.start.keep(call, attributes);
+        call.invocation.start.keep(call, attributes);
     }
 
     /**
-     * The run of an invocation that is under way. An invocation can go on after the SDK stopped and started again, or after
-     * its user changed: then the run has a second part, with the same ID and conversation, and in backend mode the same user.
+     * Finds an invocation that is under way. It can go on after the SDK stopped and started again, or after its user changed:
+     * the rest of it has the same run ID and conversation, and in backend mode the same user.
      *
-     * @param invocationId the ID of the invocation, {@code null} for none
-     * @return the run, {@code null} when it was not seen before
+     * @param id the ID of the invocation, {@code null} for none
+     * @return the invocation, {@code null} when it was not seen before
      */
-    Run find(UUID invocationId) {
-        Run run;
+    Invocation find(UUID id) {
+        Invocation found;
         synchronized (lock) {
-            run = open.get(String.valueOf(invocationId));
+            found = open.get(String.valueOf(id));
+            if (found == null || !found.over) {
+                return found;
+            }
         }
-        if (run == null || !run.over) {
-            return run;
-        }
-        AiStartedCall start = AiAdapterCalls.start(CountlyLangChain4j.ADAPTER, CountlyLangChain4j.VERSION, run.start.deviceId(), run.start.runId());
-        return start == null ? null : begin(new Run(run, start), invocationId);
+        AiStartedCall start = AiAdapterCalls.start(CountlyLangChain4j.ADAPTER, CountlyLangChain4j.VERSION, found.start.deviceId(), found.run.id);
+        return start == null ? null : begin(id, null, start, found.threadId, false);
     }
 
     /**
@@ -133,32 +142,32 @@ final class Runs {
      */
     private boolean take(ModelCall call) {
         synchronized (lock) {
-            if (!call.run.underWay.remove(call)) {
+            if (!call.invocation.underWay.remove(call)) {
                 return false;
             }
         }
-        call.run.start.forget(call);
+        call.invocation.start.forget(call);
         return true;
     }
 
     /**
-     * Keeps a model call that ended until its run does. It is recorded now when nothing tells the end of the run, or when the
-     * run ended before. So is the oldest call of a run that keeps too many.
+     * Keeps a model call that ended until its run does. It is recorded now when no end will be told. So is the oldest call of
+     * a run that keeps too many.
      *
      * @param call the call
      */
     private void keepOrRecord(ModelCall call) {
-        Run run = call.run;
         ModelCall ready = call;
         synchronized (lock) {
-            if (isAwaited(run)) {
-                run.held.add(call);
-                if (run.held.size() <= MOST_HELD) {
+            Invocation awaited = call.invocation.awaited();
+            if (awaited != null) {
+                awaited.held.add(call);
+                if (awaited.held.size() <= MOST_HELD) {
                     return;
                 }
-                ready = run.held.remove(0);
-            } else if (run.latencyMs != null) {
-                call.endAfterRun(run.latencyMs);
+                ready = awaited.held.remove(0);
+            } else if (call.invocation.run.isOver()) {
+                call.setRunLatency(call.invocation.run.latencyMs());
             }
             addSent(ready.tools);
         }
@@ -166,29 +175,19 @@ final class Runs {
     }
 
     /**
-     * Whether the end of a run is still to be told, with the lock held.
-     *
-     * @param run the run
-     * @return {@code false} for a call or a tool on its own, too
-     */
-    private static boolean isAwaited(Run run) {
-        return run.ends && !run.over;
-    }
-
-    /**
      * Adds the outcome of a tool to the call that asked for it. A tool that no model asked for is recorded under the run. One
      * whose call was sent already is not recorded again, because the server counts every event as a call: that happens when
      * the app approves a tool later, which runs it in another invocation, and to a tool that ends after its run.
      *
-     * @param run the run
      * @param tool the tool that ran
      * @param status its outcome, {@code null} when it is not known
      * @param error its error, {@code null} for none
      */
-    void end(Run run, Tool tool, AiToolStatus status, String error) {
+    void end(Tool tool, AiToolStatus status, String error) {
         Tool ready = tool;
         synchronized (lock) {
-            Tool asked = run.over ? null : requestOf(run, tool);
+            Invocation awaited = tool.invocation.awaited();
+            Tool asked = awaited == null ? null : tool.requestAmong(toolsOf(awaited.held), awaited.unmatched);
             if (asked == null && tool.id != null && sent.contains(tool.id)) {
                 return;
             }
@@ -196,15 +195,15 @@ final class Runs {
             if (asked != null) {
                 return;
             }
-            if (isAwaited(run)) {
-                run.unmatched.add(tool);
-                if (run.unmatched.size() <= MOST_HELD) {
+            if (awaited != null) {
+                awaited.unmatched.add(tool);
+                if (awaited.unmatched.size() <= MOST_HELD) {
                     return;
                 }
-                ready = run.unmatched.remove(0);
+                ready = awaited.unmatched.remove(0);
             }
         }
-        recordTool(run, ready);
+        recordTool(ready);
     }
 
     /**
@@ -221,53 +220,53 @@ final class Runs {
     }
 
     /**
-     * Records what waits for the end of an invocation, because it ended. The library does not tell how the model calls of a
-     * cancelled invocation end, so they end with it.
+     * Ends an invocation, and with the outermost one its run: what waited for that is recorded. The library does not tell how
+     * the model calls of a cancelled invocation end, so they end with it.
      *
-     * @param invocationId the ID of the invocation
+     * @param id the ID of the invocation
      * @param cancelled whether the app cancelled it
      */
-    void end(UUID invocationId, boolean cancelled) {
-        Run run;
+    void end(UUID id, boolean cancelled) {
+        Invocation ended;
         synchronized (lock) {
-            run = open.remove(String.valueOf(invocationId));
+            ended = open.remove(String.valueOf(id));
         }
-        if (run == null) {
+        if (ended == null) {
             return;
         }
         if (cancelled) {
-            stopCalls(run, false);
+            stopCalls(ended, false);
         }
-        finish(run, run.ends ? (System.nanoTime() - run.started) / 1_000_000.0 : null);
-        run.start.forget(run);
+        ended.start.forget(ended);
+        finish(ended, true);
     }
 
     /**
-     * Records what waits for the end of a run now, because the SDK stops, its user changes, or the end is never told.
+     * Records what is open of an invocation now, because the SDK stops, its user changes, or its end is never told.
      *
-     * @param run the run
-     * @param dropped whether the library gave the invocation up some time ago. Otherwise it can go on
+     * @param invocation the invocation
+     * @param dropped whether the library gave it up some time ago. Otherwise it can go on
      */
-    void stop(Run run, boolean dropped) {
-        stopCalls(run, dropped);
-        finish(run, null);
+    void stop(Invocation invocation, boolean dropped) {
+        stopCalls(invocation, dropped);
         if (dropped) {
             synchronized (lock) {
-                open.remove(run.start.runId(), run);
+                open.remove(invocation.id, invocation);
             }
         }
+        finish(invocation, false);
     }
 
     /**
-     * Ends the model calls of a run that are under way.
+     * Ends the model calls of an invocation that are under way.
      *
-     * @param run the run
+     * @param invocation the invocation
      * @param dropped whether the library gave them up some time ago
      */
-    private void stopCalls(Run run, boolean dropped) {
+    private void stopCalls(Invocation invocation, boolean dropped) {
         List<ModelCall> calls;
         synchronized (lock) {
-            calls = new ArrayList<>(run.underWay);
+            calls = new ArrayList<>(invocation.underWay);
         }
         for (ModelCall call : calls) {
             stop(call, dropped);
@@ -275,54 +274,60 @@ final class Runs {
     }
 
     /**
-     * Records what waited for the end of a run. Nothing waits for it any more after that.
+     * Records what waited for the end of an invocation. Nothing waits for it any more after that.
      *
-     * @param run the run
-     * @param latencyMs how long it took, {@code null} when that is not known
+     * @param invocation the invocation
+     * @param told whether the library told its end, so that the duration of its run is known, or how long the run takes so far
      */
-    private void finish(Run run, Double latencyMs) {
+    private void finish(Invocation invocation, boolean told) {
+        List<ModelCall> calls;
+        List<Tool> tools;
         synchronized (lock) {
-            if (run.over) {
-                return;
+            invocation.over = true;
+            if (told && invocation.parent == null) {
+                invocation.run.end();
             }
-            run.over = true;
-            run.latencyMs = latencyMs;
-            for (ModelCall call : run.held) {
+            calls = new ArrayList<>(invocation.held);
+            tools = new ArrayList<>(invocation.unmatched);
+            invocation.held.clear();
+            invocation.unmatched.clear();
+            for (ModelCall call : calls) {
+                if (told) {
+                    call.setRunLatency(invocation.run.latencyMs());
+                }
                 addSent(call.tools);
             }
         }
-        for (ModelCall call : run.held) {
-            call.interaction.setRunLatencyMs(latencyMs);
+        for (ModelCall call : calls) {
             call.record();
         }
-        for (Tool tool : run.unmatched) {
-            recordTool(run, tool);
+        for (Tool tool : tools) {
+            recordTool(tool);
         }
     }
 
     /**
-     * Finds the tool call of a model that a tool ran for, with the lock held.
+     * The tool calls that models asked for.
      *
-     * @param run the run
-     * @param ran the tool that ran
-     * @return the call, {@code null} when no kept one matches
+     * @param calls the calls of the models
+     * @return the tool calls, in the same order
      */
-    private static Tool requestOf(Run run, Tool ran) {
-        List<Tool> asked = new ArrayList<>();
-        for (ModelCall call : run.held) {
-            asked.addAll(call.tools);
+    private static List<Tool> toolsOf(List<ModelCall> calls) {
+        List<Tool> tools = new ArrayList<>();
+        for (ModelCall call : calls) {
+            tools.addAll(call.tools);
         }
-        return ran.requestAmong(asked, run.unmatched);
+        return tools;
     }
 
     /**
      * Records a tool that no model asked for under its run.
      *
-     * @param run the run
      * @param tool the tool, which ended
      */
-    private static void recordTool(Run run, Tool tool) {
-        CountlyLangChain4j.guard(() -> run.start.recordToolCalls(new AiToolRun(run.start.runId(), Collections.singletonList(tool.call))
-            .setThreadId(run.threadId).setTraceId(run.start.runId()).setEndedAt(tool.endedAt())));
+    private static void recordTool(Tool tool) {
+        Invocation invocation = tool.invocation;
+        CountlyLangChain4j.guard(() -> invocation.start.recordToolCalls(new AiToolRun(invocation.run.id, Collections.singletonList(tool.call))
+            .setThreadId(invocation.threadId).setTraceId(invocation.run.id).setEndedAt(tool.endedAt())));
     }
 }

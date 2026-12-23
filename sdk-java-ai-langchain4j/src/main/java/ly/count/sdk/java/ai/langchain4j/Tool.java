@@ -13,6 +13,7 @@ import ly.count.sdk.java.internal.ai.AiToolStatus;
  */
 final class Tool {
 
+    final Invocation invocation;
     final AiToolCall call;
     final String id;
     private final String name;
@@ -22,9 +23,11 @@ final class Tool {
     /**
      * Reads the request of a model.
      *
+     * @param invocation the invocation that the tool is part of
      * @param request the request, which has a name
      */
-    Tool(ToolExecutionRequest request) {
+    Tool(Invocation invocation, ToolExecutionRequest request) {
+        this.invocation = invocation;
         this.id = request.id();
         this.name = request.name();
         this.arguments = AiAdapterCalls.jsonArguments(request.arguments());
@@ -43,27 +46,31 @@ final class Tool {
 
     /**
      * Finds the call that a tool ran for. Its call ID decides: the newest call that has it, because some servers number the
-     * calls of each answer. Without an ID it is the first call with the same name and arguments that has no outcome, else the
-     * last one that has, because the tool ran again, else the first with the same name and no outcome: the app can change the
-     * arguments before the tool runs.
+     * calls of each answer. One of the same invocation comes first, but a tool that the app approves later runs in another one
+     * than the model that asked for it. Without an ID it is a call of the same invocation: the first with the same name and
+     * arguments that has no outcome, else the last one that has, because the tool ran again, else the first with the same name
+     * and no outcome, because the app can change the arguments before the tool runs.
      *
-     * @param asked the calls that models asked for, the oldest first
-     * @param own the calls that no model asked for, the oldest first
+     * @param asked the calls that the models of a run asked for, the oldest first
+     * @param own the calls in the run that no model asked for, the oldest first
      * @return the call, {@code null} when none matches
      */
     Tool requestAmong(List<Tool> asked, List<Tool> own) {
         Tool found = null;
         if (id != null) {
             for (Tool tool : asked) {
-                found = id.equals(tool.id) ? tool : found;
+                found = id.equals(tool.id) && (found == null || isBeside(tool) || !isBeside(found)) ? tool : found;
             }
             for (Tool tool : own) {
-                found = id.equals(tool.id) ? tool : found;
+                found = id.equals(tool.id) && isBeside(tool) ? tool : found;
             }
             return found;
         }
         Tool sameName = null;
         for (Tool tool : asked) {
+            if (!isBeside(tool)) {
+                continue;
+            }
             boolean same = name.equals(tool.name) && Objects.equals(arguments, tool.arguments);
             if (same && tool.endedAt == null) {
                 return tool;
@@ -72,6 +79,16 @@ final class Tool {
             sameName = sameName == null && tool.endedAt == null && name.equals(tool.name) ? tool : sameName;
         }
         return found != null ? found : sameName;
+    }
+
+    /**
+     * Whether another tool is part of the same invocation.
+     *
+     * @param other the other tool
+     * @return {@code true} when it is
+     */
+    private boolean isBeside(Tool other) {
+        return Objects.equals(invocation.id, other.invocation.id);
     }
 
     /**

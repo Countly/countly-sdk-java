@@ -1,74 +1,56 @@
 package ly.count.sdk.java.ai.langchain4j;
 
-import java.util.ArrayList;
-import java.util.List;
-import ly.count.sdk.java.internal.ai.AiOpenCalls;
-import ly.count.sdk.java.internal.ai.AiStartedCall;
-
 /**
- * One AI service invocation, or a model call or a tool on its own: whose it is, and what waits for its end. The user and
- * the run ID are settled when it starts, on the thread of the app.
+ * What the invocations of a run share: its ID, the count of its model calls, and how long it takes. The lock of {@link Runs}
+ * guards it.
  */
-final class Run implements AiOpenCalls {
+final class Run {
 
-    final Runs runs;
-    final AiStartedCall start;
-    final String threadId;
-    final boolean ends;
-    final long started;
-    final List<ModelCall> underWay = new ArrayList<>();
-    final List<ModelCall> held = new ArrayList<>();
-    final List<Tool> unmatched = new ArrayList<>();
-    int count = 0;
-    boolean over = false;
-    Double latencyMs = null;
+    final String id;
+    private final long started = System.nanoTime();
+    private int count = 0;
+    private Double latencyMs = null;
 
     /**
      * Starts a run.
      *
-     * @param runs the runs it is one of
-     * @param start its start, with its user and its ID
-     * @param threadId its conversation, {@code null} for none
-     * @param ends whether its end will be told, because its start was. Nothing waits for an end that is not
+     * @param id the ID that is sent
      */
-    Run(Runs runs, AiStartedCall start, String threadId, boolean ends) {
-        this(runs, start, threadId, ends, System.nanoTime());
+    Run(String id) {
+        this.id = id;
     }
 
     /**
-     * Goes on with a run whose first part is recorded, because the SDK stopped or its user changed.
+     * Counts a model call that starts.
      *
-     * @param first the first part
-     * @param start the start of the second part
+     * @return its index
      */
-    Run(Run first, AiStartedCall start) {
-        this(first.runs, start, first.threadId, first.ends, first.started);
+    int nextIndex() {
+        return count++;
     }
 
     /**
-     * Sets what does not change.
-     *
-     * @param runs the runs it is one of
-     * @param start its start
-     * @param threadId its conversation, {@code null} for none
-     * @param ends whether its end will be told
-     * @param started when it started, in nanoseconds
+     * Ends the run. What a part of it still does after that belongs to it too.
      */
-    private Run(Runs runs, AiStartedCall start, String threadId, boolean ends, long started) {
-        this.runs = runs;
-        this.start = start;
-        this.threadId = threadId;
-        this.ends = ends;
-        this.started = started;
+    void end() {
+        latencyMs = latencyMs();
     }
 
     /**
-     * Records what waits for the end of the run, and its model calls that are under way.
+     * Whether the run ended.
      *
-     * @param dropped whether nothing refers to the invocation any more, so that its end is never told
+     * @return {@code true} after its end
      */
-    @Override
-    public void finishOpen(boolean dropped) {
-        runs.stop(this, dropped);
+    boolean isOver() {
+        return latencyMs != null;
+    }
+
+    /**
+     * How long the run took, or takes so far.
+     *
+     * @return the duration in milliseconds
+     */
+    double latencyMs() {
+        return latencyMs != null ? latencyMs : (System.nanoTime() - started) / 1_000_000.0;
     }
 }

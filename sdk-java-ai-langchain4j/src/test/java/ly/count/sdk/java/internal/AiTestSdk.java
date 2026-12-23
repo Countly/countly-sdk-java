@@ -13,6 +13,7 @@ import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
 import ly.count.sdk.java.internal.ai.ModuleAi;
 import org.json.JSONArray;
+import org.json.JSONObject;
 
 /**
  * Starts the Countly SDK for an adapter test in a storage folder of its own, and reads the AI events it queued.
@@ -115,13 +116,24 @@ public final class AiTestSdk {
      * @return the segmentation of each event, by device ID
      */
     public static Map<String, List<Map<String, Object>>> backendEvents() {
+        return backendEvents(null);
+    }
+
+    /**
+     * The segmentation of the events with a key in the queues of backend mode, by device ID.
+     *
+     * @param key the event key, {@code null} for every event
+     * @return the segmentation of each event, by device ID
+     */
+    public static Map<String, List<Map<String, Object>>> backendEvents(String key) {
         Map<String, List<Map<String, Object>>> found = new LinkedHashMap<>();
         for (Map.Entry<String, JSONArray> queue : SDKCore.instance.module(ModuleBackendMode.class).eventQueues.entrySet()) {
-            List<Map<String, Object>> events = new ArrayList<>();
             for (int i = 0; i < queue.getValue().length(); i++) {
-                events.add(queue.getValue().getJSONObject(i).getJSONObject("segmentation").toMap());
+                JSONObject event = queue.getValue().getJSONObject(i);
+                if (key == null || key.equals(event.getString("key"))) {
+                    found.computeIfAbsent(queue.getKey(), device -> new ArrayList<>()).add(event.getJSONObject("segmentation").toMap());
+                }
             }
-            found.put(queue.getKey(), events);
         }
         return found;
     }

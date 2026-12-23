@@ -102,20 +102,23 @@ public class CountlyLangChain4j implements ChatModelListener {
             }
             String device = text(attributes.get(DEVICE_ID));
             String thread = text(attributes.get(THREAD_ID));
-            UUID invocationId = context.invocationId();
-            Run run = runs.find(invocationId);
-            if (run == null && invocationId == null) {
-                run = run(device, thread, null, null, false);
-                device = null;
-            } else if (run == null) {
-                run = run(null, null, null, invocationId, false);
-                run = run == null ? null : runs.begin(run, invocationId);
+            UUID id = context.invocationId();
+            Invocation invocation = runs.find(id);
+            if (invocation == null) {
+                AiStartedCall start = start(id == null && device != null ? device : deviceId, id == null ? null : id.toString());
+                if (start == null) {
+                    return;
+                }
+                if (id == null) {
+                    invocation = new Invocation(runs, null, null, new Run(start.runId()), start, threadId, false);
+                    device = null;
+                } else {
+                    invocation = runs.begin(id, null, start, threadId, false);
+                }
             }
-            if (run != null) {
-                ModelCall call = new ModelCall(run, context.chatRequest(), context.modelProvider(), baseUrl, device, thread);
-                attributes.put(key, call);
-                runs.begin(call, attributes);
-            }
+            ModelCall call = new ModelCall(invocation, context.chatRequest(), context.modelProvider(), baseUrl, device, thread);
+            attributes.put(key, call);
+            runs.begin(call, attributes);
         });
     }
 
@@ -181,48 +184,50 @@ public class CountlyLangChain4j implements ChatModelListener {
             if (!Tool.isNamed(request)) {
                 return;
             }
-            Run known = runs.find(event.invocationContext().invocationId());
-            Run run = known != null ? known : begin(event.invocationContext(), false);
-            if (run != null) {
+            Invocation known = runs.find(event.invocationContext().invocationId());
+            Invocation invocation = known != null ? known : begin(event.invocationContext(), false);
+            if (invocation != null) {
                 AiToolStatus status = statusOf(event);
-                runs.end(run, new Tool(request), status, status == AiToolStatus.ERROR ? Failures.textOf(event.resultContents()) : null);
+                runs.end(new Tool(invocation, request), status, status == AiToolStatus.ERROR ? Failures.textOf(event.resultContents()) : null);
             }
         });
     }
 
     /**
-     * Settles whose an invocation is. The chat memory names its conversation when the app names none.
+     * Settles whose an invocation is: what the app names for it, else what the invocation has that a part of called it, else
+     * what the app gave this listener. The chat memory names the conversation when nothing else does.
      *
-     * @param invocation the invocation
+     * @param context the invocation
      * @param ends whether its end will be told, because it starts now
-     * @return its run, {@code null} when it can't be recorded
+     * @return the invocation, {@code null} when it can't be recorded
      */
-    private Run begin(InvocationContext invocation, boolean ends) {
-        if (invocation == null || invocation.invocationId() == null) {
+    private Invocation begin(InvocationContext context, boolean ends) {
+        if (context == null || context.invocationId() == null) {
             return null;
         }
-        InvocationParameters parameters = invocation.invocationParameters();
-        Object memoryId = invocation.chatMemoryId();
-        Run run = run(parameters == null ? null : text(parameters.get(DEVICE_ID)), parameters == null ? null : text(parameters.get(THREAD_ID)),
-            memoryId == null || "default".equals(memoryId) ? null : memoryId.toString(), invocation.invocationId(), ends);
-        return run == null ? null : runs.begin(run, invocation.invocationId());
+        Invocation parent = runs.find(context.parentInvocationId());
+        InvocationParameters parameters = context.invocationParameters();
+        String device = parameters == null ? null : text(parameters.get(DEVICE_ID));
+        String thread = parameters == null ? null : text(parameters.get(THREAD_ID));
+        String otherDevice = parent == null ? deviceId : parent.start.deviceId();
+        String otherThread = parent == null ? threadId : parent.threadId;
+        Object memoryId = context.chatMemoryId();
+        if (thread == null && otherThread == null && memoryId != null && !"default".equals(memoryId)) {
+            otherThread = memoryId.toString();
+        }
+        AiStartedCall start = start(device != null ? device : otherDevice, parent == null ? context.invocationId().toString() : parent.run.id);
+        return start == null ? null : runs.begin(context.invocationId(), parent, start, thread != null ? thread : otherThread, ends);
     }
 
     /**
-     * Settles whose a run is. Called on the app's thread, when the run starts.
+     * Settles the user of an invocation or a model call. Called on the app's thread, when it starts.
      *
-     * @param device the device ID that was given for it, {@code null} for the one of this listener
-     * @param thread the conversation that was given for it, {@code null} for the one of this listener
-     * @param otherThread the conversation when there is no other, {@code null} for none
-     * @param id the ID of the run, {@code null} for a new one. Only its text is kept: the object lives for as long as the
-     * invocation
-     * @param ends whether its end will be told
-     * @return the run, {@code null} while the SDK does not run
+     * @param device the device ID that was given for it, {@code null} for none
+     * @param runId the ID of its run, {@code null} for a new one
+     * @return the start, {@code null} while the SDK does not run
      */
-    private Run run(String device, String thread, String otherThread, UUID id, boolean ends) {
-        AiStartedCall start = AiAdapterCalls.start(ADAPTER, VERSION, device != null ? device : deviceId, id == null ? null : id.toString());
-        String ownThread = thread != null ? thread : threadId;
-        return start == null ? null : new Run(runs, start, ownThread != null ? ownThread : otherThread, ends);
+    private static AiStartedCall start(String device, String runId) {
+        return AiAdapterCalls.start(ADAPTER, VERSION, device, runId);
     }
 
     /**

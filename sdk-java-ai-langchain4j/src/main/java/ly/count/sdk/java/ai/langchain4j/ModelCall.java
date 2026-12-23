@@ -43,7 +43,7 @@ final class ModelCall implements AiOpenCalls {
         PROVIDERS.put("OTHER", null);
     }
 
-    final Run run;
+    final Invocation invocation;
     final List<Tool> tools = new ArrayList<>();
     final AiInteraction interaction;
     private final ModelProvider library;
@@ -55,18 +55,18 @@ final class ModelCall implements AiOpenCalls {
     /**
      * Starts the timer of a call and reads its request.
      *
-     * @param run the run it belongs to, or its own
+     * @param invocation the invocation it is part of, or its own
      * @param request the request
      * @param library the provider LangChain4j names
      * @param baseUrl the base URL the model calls, {@code null} when unknown
-     * @param deviceId the device ID the app gave for this call alone, {@code null} for the one of the run
-     * @param threadId the conversation the app gave for this call alone, {@code null} for the one of the run
+     * @param deviceId the device ID the app gave for this call alone, {@code null} for the one of the invocation
+     * @param threadId the conversation the app gave for this call alone, {@code null} for the one of the invocation
      */
-    ModelCall(Run run, ChatRequest request, ModelProvider library, String baseUrl, String deviceId, String threadId) {
-        this.run = run;
+    ModelCall(Invocation invocation, ChatRequest request, ModelProvider library, String baseUrl, String deviceId, String threadId) {
+        this.invocation = invocation;
         this.library = library;
-        this.interaction = new AiInteraction().setApiBaseUrl(baseUrl).setDeviceId(deviceId).setThreadId(threadId != null ? threadId : run.threadId)
-            .setTraceId(run.start.runId());
+        this.interaction = new AiInteraction().setApiBaseUrl(baseUrl).setDeviceId(deviceId).setThreadId(threadId != null ? threadId : invocation.threadId)
+            .setTraceId(invocation.run.id);
         CountlyLangChain4j.guard(() -> {
             requestedModel = request.modelName();
             interaction.setTextInput(promptText(request.messages())).setRequestConfig(settings(request));
@@ -81,7 +81,7 @@ final class ModelCall implements AiOpenCalls {
      */
     @Override
     public void finishOpen(boolean dropped) {
-        run.runs.stop(this, dropped);
+        invocation.runs.stop(this, dropped);
     }
 
     /**
@@ -99,11 +99,11 @@ final class ModelCall implements AiOpenCalls {
     }
 
     /**
-     * Says that the run of the call was over before the call was. It took at least as long as the call did.
+     * Sets how long the run of the call took. That is at least as long as the call did, which can end after its run.
      *
-     * @param latencyMs how long the run took
+     * @param latencyMs the duration in milliseconds
      */
-    void endAfterRun(double latencyMs) {
+    void setRunLatency(double latencyMs) {
         interaction.setRunLatencyMs(Math.max(latencyMs, this.latencyMs));
     }
 
@@ -139,7 +139,7 @@ final class ModelCall implements AiOpenCalls {
         interaction.setTextOutput(message.text()).setTextReasoning(message.thinking());
         for (ToolExecutionRequest request : message.toolExecutionRequests()) {
             if (Tool.isNamed(request)) {
-                tools.add(new Tool(request));
+                tools.add(new Tool(invocation, request));
             }
         }
     }
@@ -152,7 +152,7 @@ final class ModelCall implements AiOpenCalls {
         for (Tool tool : tools) {
             calls.add(tool.call);
         }
-        CountlyLangChain4j.guard(() -> run.start.recordInteraction(interaction.setTools(calls)));
+        CountlyLangChain4j.guard(() -> invocation.start.recordInteraction(interaction.setTools(calls)));
     }
 
     /**

@@ -6,6 +6,7 @@ import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.service.AiServices;
 import java.io.File;
 import java.io.IOException;
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -208,6 +209,7 @@ public class LangChain4jRunTests {
     public void tooManyRuns_endTheOldest() {
         List<InvocationContext> runs = new ArrayList<>();
         runs.add(library.started(FakeLangChain4j.invocation()));
+        WeakReference<Invocation> oldest = new WeakReference<>(countly.runs.open.get(runs.get(0).invocationId().toString()));
         library.call(runs.get(0)).answered(FakeLangChain4j.answer("kept"));
         FakeLangChain4j.Call open = library.call(runs.get(0));
         for (int i = 1; i < 10_000; i++) {
@@ -221,6 +223,10 @@ public class LangChain4jRunTests {
 
         open.answered(FakeLangChain4j.answer("late"));
         Assert.assertEquals(Arrays.asList("0 kept", "1 late"), calls("generation_index", "text_output_preview"));
+        for (int i = 0; i < 50 && oldest.get() != null; i++) {
+            System.gc();
+        }
+        Assert.assertNull(oldest.get());
         for (InvocationContext run : runs) {
             library.completed(run);
         }
@@ -300,7 +306,7 @@ public class LangChain4jRunTests {
 
         Field text = AiInteraction.class.getDeclaredField("textInput");
         text.setAccessible(true);
-        Run kept = countly.runs.open.get(run.invocationId().toString());
+        Invocation kept = countly.runs.open.get(run.invocationId().toString());
         Assert.assertEquals(prompt.substring(0, 2 * 8192 + 1), text.get(kept.held.get(0).interaction));
         library.completed(run);
         Assert.assertEquals(Collections.singletonList(prompt.substring(0, 8191) + "\u2026"), calls("text_input_preview"));

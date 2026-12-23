@@ -17,7 +17,9 @@ import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.model.output.FinishReason;
 import dev.langchain4j.model.output.TokenUsage;
 import dev.langchain4j.observability.api.DefaultAiServiceListenerRegistrar;
+import dev.langchain4j.observability.api.event.AiServiceCancelledEvent;
 import dev.langchain4j.observability.api.event.AiServiceCompletedEvent;
+import dev.langchain4j.observability.api.event.AiServiceErrorEvent;
 import dev.langchain4j.observability.api.event.AiServiceStartedEvent;
 import dev.langchain4j.observability.api.event.ToolExecutedEvent;
 import java.util.ArrayDeque;
@@ -130,6 +132,17 @@ final class FakeLangChain4j {
     }
 
     /**
+     * An invocation that a part of another one makes, a tool for example.
+     *
+     * @param parent the context of the other one
+     * @param parameters names and values of its own invocation parameters, in turn
+     * @return its context
+     */
+    static InvocationContext nested(InvocationContext parent, String... parameters) {
+        return invocation(parameters).toBuilder().parentInvocationId(parent.invocationId()).build();
+    }
+
+    /**
      * Tells the listeners that an invocation starts.
      *
      * @param invocation its context
@@ -147,6 +160,24 @@ final class FakeLangChain4j {
      */
     void completed(InvocationContext invocation) {
         services.fireEvent(AiServiceCompletedEvent.builder().invocationContext(invocation).result("done").build());
+    }
+
+    /**
+     * Tells the listeners that the app cancelled an invocation.
+     *
+     * @param invocation its context
+     */
+    void cancelled(InvocationContext invocation) {
+        services.fireEvent(AiServiceCancelledEvent.builder().invocationContext(invocation).build());
+    }
+
+    /**
+     * Tells the listeners that an invocation failed.
+     *
+     * @param invocation its context
+     */
+    void failed(InvocationContext invocation) {
+        services.fireEvent(AiServiceErrorEvent.builder().invocationContext(invocation).error(new IllegalStateException("failed")).build());
     }
 
     /**
