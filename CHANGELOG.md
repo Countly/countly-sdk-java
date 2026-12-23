@@ -25,6 +25,7 @@
 * Mitigated an issue where a view in backend mode added its name to the segmentation map of the app, which threw an exception into the app when that map could not be changed.
 * Mitigated an issue where log lines that the server had asked for could wait for the next timer tick, although the ones before them were already sent.
 * Mitigated an issue where a null callback given to "remoteConfigRegisterGlobalCallback" threw an exception at the end of each remote config download.
+* Mitigated an issue where a null value in the segmentation of a view, or a segmentation map that can not be changed, threw an exception into the app.
 
 ## 26.12.0
 * !! Major breaking change !! New versions of `ly.count.sdk:java` and `ly.count.sdk:java-ui` are published at `https://maven.countly.com` instead of Maven Central. Add the repository once.

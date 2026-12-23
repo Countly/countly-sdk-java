@@ -1,6 +1,8 @@
 package ly.count.sdk.java.internal;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -72,17 +74,24 @@ public class ModuleViews extends ModuleBase implements ViewIdProvider {
         }
     }
 
-    private void removeReservedKeysFromViewSegmentation(Map<String, Object> segmentation) {
-        if (segmentation == null) {
-            return;
-        }
-
+    /**
+     * What a view can have of a segmentation: no key that the SDK sets itself, and no value that can't be sent, like
+     * {@code null}.
+     *
+     * @param segmentation the map of the app, which is not changed, {@code null} for none
+     * @return a copy with the entries that can be sent
+     */
+    @Nonnull
+    private Map<String, Object> usableSegmentation(@Nullable Map<String, Object> segmentation) {
+        Map<String, Object> usable = segmentation == null ? new HashMap<>() : new HashMap<>(segmentation);
         for (String key : reservedSegmentationKeysViews) {
-            if (segmentation.containsKey(key)) {
-                segmentation.remove(key);
-                L.w("[ModuleViews] removeReservedKeysAndUnsupportedTypesFromViewSegmentation, You cannot use the key:[" + key + "] in your segmentation since it's reserved by the SDK");
+            if (usable.containsKey(key)) {
+                usable.remove(key);
+                L.w("[ModuleViews] usableSegmentation, You cannot use the key:[" + key + "] in your segmentation since it's reserved by the SDK");
             }
         }
+        Utils.removeInvalidDataFromSegments(usable, L);
+        return usable;
     }
 
     /**
@@ -94,29 +103,20 @@ public class ModuleViews extends ModuleBase implements ViewIdProvider {
 
         globalViewSegmentation.clear();
 
-        if (segmentation != null && !segmentation.isEmpty()) {
-            removeReservedKeysFromViewSegmentation(segmentation);
-            Utils.removeInvalidDataFromSegments(segmentation, L);
-            globalViewSegmentation.putAll(segmentation);
-        }
+        globalViewSegmentation.putAll(usableSegmentation(segmentation));
     }
 
     public void updateGlobalViewSegmentationInternal(@Nonnull Map<String, Object> segmentation) {
-        removeReservedKeysFromViewSegmentation(segmentation);
-        Utils.removeInvalidDataFromSegments(segmentation, L);
-
-        globalViewSegmentation.putAll(segmentation);
+        globalViewSegmentation.putAll(usableSegmentation(segmentation));
     }
 
-    private Map<String, Object> createViewEventSegmentation(@Nonnull ViewData vd, boolean firstView, boolean visit, Map<String, Object> customViewSegmentation) {
+    private Map<String, Object> createViewEventSegmentation(@Nonnull ViewData vd, boolean firstView, boolean visit, @Nonnull Map<String, Object> customViewSegmentation) {
         ConfigurationProvider limits = internalConfig.getConfigurationProvider();
         Map<String, Object> viewSegmentation = new ConcurrentHashMap<>();
         viewSegmentation.putAll(globalViewSegmentation);
         viewSegmentation.putAll(vd.viewSegmentation);
 
-        if (customViewSegmentation != null) {
-            viewSegmentation.putAll(customViewSegmentation);
-        }
+        viewSegmentation.putAll(customViewSegmentation);
 
         viewSegmentation = applyInternalLimits(viewSegmentation, limits);
 
@@ -134,8 +134,7 @@ public class ModuleViews extends ModuleBase implements ViewIdProvider {
     /**
      * Applies the key length, value size and segmentation entry limits of the SDK behavior settings
      * to the segmentation of a view event, before the SDK adds its own keys, which are neither cut
-     * nor counted. A key cut to one of the reserved keys is removed, and entries of unsupported
-     * types are removed before the entry limit counts, so they take no place under it.
+     * nor counted. A key cut to one of the reserved keys is removed.
      *
      * @param viewSegmentation the merged segmentation, which this module owns and may change
      * @param limits the settings in effect
@@ -149,9 +148,6 @@ public class ModuleViews extends ModuleBase implements ViewIdProvider {
             }
         }
 
-        if (truncated.size() > limits.getMaxSegmentationValues()) {
-            Utils.removeInvalidDataFromSegments(truncated, L);
-        }
         return UtilsInternalLimits.limitSegmentationEntries(truncated, limits.getMaxSegmentationValues(), L, "[ModuleViews] createViewEventSegmentation");
     }
 
@@ -170,8 +166,8 @@ public class ModuleViews extends ModuleBase implements ViewIdProvider {
             L.d("[ModuleViews] autoCloseRequiredViews, about to close [" + viewsToRemove.size() + "] views");
         }
 
-        removeReservedKeysFromViewSegmentation(customViewSegmentation);
-        viewsToRemove.forEach(s -> stopViewWithIDInternal(s, customViewSegmentation));
+        Map<String, Object> usableSegmentation = usableSegmentation(customViewSegmentation);
+        viewsToRemove.forEach(s -> stopViewWithIDInternal(s, usableSegmentation));
     }
 
     /**
@@ -202,13 +198,8 @@ public class ModuleViews extends ModuleBase implements ViewIdProvider {
             return null;
         }
 
-        removeReservedKeysFromViewSegmentation(customViewSegmentation);
-
-        int segmCount = 0;
-        if (customViewSegmentation != null) {
-            segmCount = customViewSegmentation.size();
-        }
-        L.d("[ModuleViews] Recording view with name: [" + viewName + "], previous view ID:[" + currentViewID + "] custom view segment count:[" + segmCount + "], first:[" + firstView + "], autoStop:[" + viewShouldBeAutomaticallyStopped + "]");
+        Map<String, Object> usableSegmentation = usableSegmentation(customViewSegmentation);
+        L.d("[ModuleViews] Recording view with name: [" + viewName + "], previous view ID:[" + currentViewID + "] custom view segment count:[" + usableSegmentation.size() + "], first:[" + firstView + "], autoStop:[" + viewShouldBeAutomaticallyStopped + "]");
 
         //stop views that should be automatically stopped
         //no segmentation should be used in this case
@@ -224,7 +215,7 @@ public class ModuleViews extends ModuleBase implements ViewIdProvider {
         previousViewID = currentViewID;
         currentViewID = currentViewData.viewID;
 
-        Map<String, Object> viewSegmentation = createViewEventSegmentation(currentViewData, firstView, true, customViewSegmentation);
+        Map<String, Object> viewSegmentation = createViewEventSegmentation(currentViewData, firstView, true, usableSegmentation);
 
         if (firstView) {
             L.d("[ModuleViews] Recording view as the first one in the session. [" + viewName + "]");
@@ -267,10 +258,9 @@ public class ModuleViews extends ModuleBase implements ViewIdProvider {
         if (vd == null) {
             return;
         }
-        removeReservedKeysFromViewSegmentation(customViewSegmentation);
 
         L.d("[ModuleViews] View [" + vd.viewName + "], id:[" + vd.viewID + "] is getting closed, reporting duration: [" + (TimeUtils.uniqueTimestampS() - vd.viewStartTimeSeconds) + "] s, current timestamp: [" + TimeUtils.uniqueTimestampMs() + "]");
-        recordViewEndEvent(vd, customViewSegmentation, "stopViewWithIDInternal");
+        recordViewEndEvent(vd, usableSegmentation(customViewSegmentation), "stopViewWithIDInternal");
 
         viewDataMap.remove(vd.viewID);
     }
@@ -285,7 +275,7 @@ public class ModuleViews extends ModuleBase implements ViewIdProvider {
         events.recordEventInternal(KEY_VIEW_EVENT, 1, 0.0, duration, segmentation, id);
     }
 
-    private void recordViewEndEvent(ViewData vd, @Nullable Map<String, Object> filteredCustomViewSegmentation, String viewRecordingSource) {
+    private void recordViewEndEvent(ViewData vd, @Nonnull Map<String, Object> filteredCustomViewSegmentation, String viewRecordingSource) {
         double lastElapsedDurationSeconds = 0.0;
         //we do sanity check the time component and print error in case of problem
         if (vd.viewStartTimeSeconds < 0) {
@@ -324,7 +314,7 @@ public class ModuleViews extends ModuleBase implements ViewIdProvider {
             return;
         }
 
-        recordViewEndEvent(vd, null, "pauseViewWithIDInternal");
+        recordViewEndEvent(vd, Collections.emptyMap(), "pauseViewWithIDInternal");
 
         vd.viewStartTimeSeconds = 0;
     }
@@ -439,8 +429,7 @@ public class ModuleViews extends ModuleBase implements ViewIdProvider {
             L.recordLogCode("w700", HealthCheckCounter.AREA_VIEWS);
             return;
         }
-        removeReservedKeysFromViewSegmentation(viewSegmentation);
-        vd.viewSegmentation.putAll(viewSegmentation);
+        vd.viewSegmentation.putAll(usableSegmentation(viewSegmentation));
     }
 
     public @Nonnull String getCurrentViewId() {
