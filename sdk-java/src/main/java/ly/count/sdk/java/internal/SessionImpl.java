@@ -458,7 +458,7 @@ public class SessionImpl implements Session, Storable, EventImpl.EventRecorder {
             }
         }
 
-        crashesModule.recordExceptionInternal(t, fatal, crashSegments, name);
+        crashesModule.recordExceptionInternal(t, !fatal, crashSegments, name);
         return this;
     }
 
