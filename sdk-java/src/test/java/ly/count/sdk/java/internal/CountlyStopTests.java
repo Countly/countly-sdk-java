@@ -37,7 +37,7 @@ public class CountlyStopTests {
      * was recorded is stored, and init works again.
      */
     @Test(timeout = 60_000)
-    public void aStepThatFails_stopsNoOtherStep() {
+    public void aStepThatFails_stopsNoOtherStep() throws InterruptedException {
         List<Consumer<SDKCore>> failures = Arrays.asList(
             core -> {
                 core.networking.stop(core.config);
@@ -56,7 +56,7 @@ public class CountlyStopTests {
 
             Assert.assertFalse(Countly.isInitialized());
             Assert.assertNull(SDKCore.instance);
-            Assert.assertFalse(storage.isAlive());
+            assertEnds(storage);
             Countly.instance().init(config());
             Assert.assertEquals(Collections.singletonList("last"), TestUtils.keysInEQ());
             Countly.instance().halt();
@@ -67,7 +67,7 @@ public class CountlyStopTests {
      * An interrupted thread stops the SDK like any other and stays interrupted.
      */
     @Test(timeout = 60_000)
-    public void anInterruptedThread_stopsTheSdkAndStaysInterrupted() {
+    public void anInterruptedThread_stopsTheSdkAndStaysInterrupted() throws InterruptedException {
         Countly.instance().init(config());
         Thread storage = storageThread();
         Countly.instance().events().recordEvent("last");
@@ -77,7 +77,7 @@ public class CountlyStopTests {
 
         Assert.assertTrue(Thread.interrupted());
         Assert.assertFalse(Countly.isInitialized());
-        Assert.assertFalse(storage.isAlive());
+        assertEnds(storage);
         Countly.instance().init(config());
         Assert.assertEquals(Collections.singletonList("last"), TestUtils.keysInEQ());
     }
@@ -161,5 +161,16 @@ public class CountlyStopTests {
         List<Thread> threads = new ArrayList<>(Thread.getAllStackTraces().keySet());
         threads.removeIf(thread -> !"storage".equals(thread.getName()));
         return threads.get(threads.size() - 1);
+    }
+
+    /**
+     * Checks that a thread ends. Its executor reports the end a moment before the thread has really ended.
+     *
+     * @param thread the thread
+     * @throws InterruptedException when the wait is interrupted
+     */
+    private static void assertEnds(Thread thread) throws InterruptedException {
+        thread.join(10_000);
+        Assert.assertFalse(thread.isAlive());
     }
 }
