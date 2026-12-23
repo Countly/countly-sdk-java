@@ -1292,7 +1292,7 @@ public class ModuleAiTests {
         Assert.assertNull(ai.recordInteraction(sampleInteraction()));
         ai.recordFeedback(new AiFeedback("run-1", AiRating.THUMBS_UP));
         ai.recordToolCalls(new AiToolRun("run-1", Collections.singletonList(new AiToolCall("t"))));
-        Assert.assertNull(AiAdapterCalls.recordInteraction("openai", "1.0.0", sampleInteraction()));
+        Assert.assertNull(AiAdapterCalls.start("openai", "1.0.0", null, null));
     }
 
     /**
@@ -1345,8 +1345,8 @@ public class ModuleAiTests {
         config.ai.setObservabilityLevel(1);
         init(config);
 
-        AiPromptInfo info = AiAdapterCalls.recordInteraction("openai", "9.9.9", sampleInteraction());
-        AiAdapterCalls.recordToolCalls("langchain4j", "8.8.8", new AiToolRun("run-1", Collections.singletonList(new AiToolCall("t"))));
+        AiPromptInfo info = AiAdapterCalls.start("openai", "9.9.9", null, null).recordInteraction(sampleInteraction());
+        AiAdapterCalls.start("langchain4j", "8.8.8", null, null).recordToolCalls(new AiToolRun("run-1", Collections.singletonList(new AiToolCall("t"))));
 
         List<AiTestAccess.Event> events = aiEvents();
         Assert.assertNotNull(info);
