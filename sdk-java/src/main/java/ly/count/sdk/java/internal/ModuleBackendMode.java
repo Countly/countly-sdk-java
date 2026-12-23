@@ -110,7 +110,7 @@ public class ModuleBackendMode extends ModuleBase {
         request.params.add("device_id", deviceID);
         request.params.add("begin_session", 1);
 
-        JSONObject metricsJson = new JSONObject(metrics);
+        JSONObject metricsJson = new JSONObject((Map<?, ?>) Utils.fitForJson(metrics));
         request.params.add("metrics", metricsJson);
         addRequiredParameters(request);
 
@@ -171,7 +171,9 @@ public class ModuleBackendMode extends ModuleBase {
 
         if (crashDetails != null && !crashDetails.isEmpty()) {
             for (Map.Entry<String, String> entry : crashDetails.entrySet()) {
-                crash.put(entry.getKey(), entry.getValue());
+                if (entry.getKey() != null) {
+                    crash.put(entry.getKey(), entry.getValue());
+                }
             }
         }
 
@@ -285,7 +287,7 @@ public class ModuleBackendMode extends ModuleBase {
         JSONObject jsonObject = new JSONObject();
         jsonObject.put("key", key);
 
-        if (Utils.isFinite(sum)) {
+        if (Utils.fitsJson(sum)) {
             jsonObject.put("sum", sum);
         } else {
             warnNotFinite("sum", sum);
@@ -294,7 +296,7 @@ public class ModuleBackendMode extends ModuleBase {
         if (count > 0) {
             jsonObject.put("count", count);
         }
-        if (Utils.isFinite(dur)) {
+        if (Utils.fitsJson(dur)) {
             jsonObject.put("dur", dur);
         } else {
             warnNotFinite("duration", dur);
@@ -385,7 +387,7 @@ public class ModuleBackendMode extends ModuleBase {
     }
 
     /**
-     * The values that can be sent: of a supported type, and finite when they are numbers.
+     * The values that can be sent: with a key, of a supported type, and finite when they are numbers.
      *
      * @param segments the values the app gave, which are not changed
      * @return a copy with the valid ones, or the given map when it is {@code null} or empty
@@ -404,11 +406,11 @@ public class ModuleBackendMode extends ModuleBase {
                 || type instanceof Integer
                 || type instanceof Long
                 || type instanceof String
-                || (type instanceof Double || type instanceof Float) && Utils.isFinite(type);
+                || (type instanceof Double || type instanceof Float) && Utils.fitsJson(type);
 
-            if (!isValidDataType) {
+            if (item.getKey() == null || !isValidDataType) {
                 valid.remove(item.getKey());
-                L.w("[BackendMode] RemoveSegmentInvalidDataTypes: In segmentation Data type '" + type + "' of item '" + item.getValue() + "' isn't valid.");
+                L.w("[BackendMode] RemoveSegmentInvalidDataTypes: In segmentation Data type '" + type + "' of item '" + item.getKey() + "' isn't valid.");
             }
         }
 
@@ -523,7 +525,7 @@ public class ModuleBackendMode extends ModuleBase {
                 return;
             }
 
-            if (duration < 0 || !Utils.isFinite(duration)) {
+            if (duration < 0 || !Utils.fitsJson(duration)) {
                 duration = 0;
             }
 
@@ -549,7 +551,7 @@ public class ModuleBackendMode extends ModuleBase {
                 return;
             }
 
-            if (duration < 0 || !Utils.isFinite(duration)) {
+            if (duration < 0 || !Utils.fitsJson(duration)) {
                 duration = 0;
             }
 

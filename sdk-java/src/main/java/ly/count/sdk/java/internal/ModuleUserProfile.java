@@ -306,15 +306,15 @@ public class ModuleUserProfile extends ModuleBase {
 
     /**
      * Atomic modifications on custom user property.
-     * If value null, call will be ignored
+     * If the key or the value is null, call will be ignored
      *
      * @param key String with property name to modify
      * @param value String value to use in modification
      * @param mod String with modification command
      */
     private void modifyCustomData(String key, Object value, Op mod) {
-        if (value == null) {
-            L.w("[ModuleUserProfile] modifyCustomData, value is null, thus nothing to modify");
+        if (key == null || value == null) {
+            L.w("[ModuleUserProfile] modifyCustomData, the key or the value is null, thus nothing to modify");
             return;
         }
 
@@ -328,7 +328,7 @@ public class ModuleUserProfile extends ModuleBase {
         }
 
         synchronized (lockChanges) {
-            ops.add(new OpParams(key, Utils.finite(value), mod));
+            ops.add(new OpParams(key, Utils.fitForJson(value), mod));
             applyCacheLimitToModifications();
             isSynced = false;
         }
@@ -336,17 +336,17 @@ public class ModuleUserProfile extends ModuleBase {
 
     /**
      * Whether a value is a number that is not finite, which JSON cannot hold, so it is ignored. Warns about it, and about
-     * such a number in a list, which is left out of it.
+     * what else JSON cannot hold in a list, which is left out of it.
      *
      * @param key the key of the property
      * @param value the value
      * @return {@code true} for a value that cannot be sent
      */
     private boolean isNotFinite(@Nullable String key, @Nullable Object value) {
-        if (Utils.isFinite(value)) {
+        if (Utils.fitsJson(value)) {
             return false;
         }
-        L.w("[ModuleUserProfile] the value of the key [" + key + "] is or has a number that is not finite, that number is left out");
+        L.w("[ModuleUserProfile] the value of the key [" + key + "] is or has a number that is not finite or an entry without a key, which is left out");
         L.recordLogCode("w750");
         return value instanceof Number;
     }
@@ -367,6 +367,11 @@ public class ModuleUserProfile extends ModuleBase {
         Map<String, Object> accepted = new LinkedHashMap<>();
         for (Map.Entry<String, Object> entry : data.entrySet()) {
             String key = entry.getKey();
+            if (key == null) {
+                L.w("[ModuleUserProfile] setPropertiesInternal, a property without a key can't be set, it is left out");
+                L.recordLogCode("w700");
+                continue;
+            }
             if (!isPredefinedKey(key) && !UtilsListingFilters.applyUserPropertyFilter(key, configProvider)) {
                 L.w("[ModuleUserProfile] setPropertiesInternal, key [" + key + "] is filtered out by the user property filter of the SDK behavior settings, it will not be set");
                 continue;
@@ -374,7 +379,7 @@ public class ModuleUserProfile extends ModuleBase {
             if (isNotFinite(key, entry.getValue())) {
                 continue;
             }
-            accepted.put(key, Utils.finite(entry.getValue()));
+            accepted.put(key, Utils.fitForJson(entry.getValue()));
         }
 
         if (accepted.isEmpty()) {

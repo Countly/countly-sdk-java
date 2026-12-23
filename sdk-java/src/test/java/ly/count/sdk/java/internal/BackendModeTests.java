@@ -214,6 +214,39 @@ public class BackendModeTests {
     }
 
     /**
+     * An entry without a key costs only itself: every record keeps the rest, and nothing is thrown into the app.
+     */
+    @Test
+    public void anEntryWithoutAKey_costsOnlyItself() {
+        ModuleBackendMode.BackendMode backendMode = moduleBackendMode.new BackendMode();
+        Map<String, Object> given = new HashMap<>(TestUtils.map("level", 5));
+        given.put(null, "no key");
+        Map<String, String> texts = new HashMap<>(Collections.singletonMap("_os", "linux"));
+        texts.put(null, "no key");
+
+        backendMode.recordEvent("u1", "login", 1, 1.0, 1.0, given, 1_646_640_780_130L);
+        backendMode.recordView("u1", "home", given, 1_646_640_780_130L);
+        JSONArray events = moduleBackendMode.eventQueues.get("u1");
+        Assert.assertEquals("{\"level\":5}", events.getJSONObject(0).getJSONObject("segmentation").toString());
+        Assert.assertEquals(5, events.getJSONObject(1).getJSONObject("segmentation").getInt("level"));
+
+        moduleBackendMode.eventQueues.clear();
+        backendMode.recordException("u1", "message", "stack", given, texts, 1_646_640_780_130L);
+        backendMode.recordUserProperties("u1", given, 1_646_640_780_130L);
+        backendMode.sessionBegin("u1", texts, null, 1_646_640_780_130L);
+        List<Params> sent = new ArrayList<>();
+        for (Request request : SDKCore.instance.requestQueueMemory) {
+            sent.add(request.params);
+        }
+        Assert.assertEquals(3, sent.size());
+        JSONObject crash = new JSONObject(sent.get(0).get("crash"));
+        Assert.assertEquals("{\"level\":5}", crash.getJSONObject("_custom").toString());
+        Assert.assertEquals("linux", crash.getString("_os"));
+        Assert.assertEquals("{\"custom\":{\"level\":5}}", sent.get(1).get("user_details"));
+        Assert.assertEquals("{\"_os\":\"linux\"}", sent.get(2).get("metrics"));
+    }
+
+    /**
      * It validates the functionality of 'recordView' method against invalid data.
      */
     @Test

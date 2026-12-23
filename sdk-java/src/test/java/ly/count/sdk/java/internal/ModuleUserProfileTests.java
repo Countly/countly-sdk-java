@@ -2,6 +2,7 @@ package ly.count.sdk.java.internal;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
@@ -85,6 +86,29 @@ public class ModuleUserProfileTests {
         Map<String, String>[] requests = TestUtils.getCurrentRQ();
         Assert.assertEquals(1, requests.length);
         JSONObject expected = new JSONObject("{\"custom\":{\"list\":[1,\"a\"],\"cart\":[{\"id\":7},[1]],\"level\":5,\"size\":{\"$mul\":1e200},\"visits\":{\"$inc\":1}}}");
+        Assert.assertTrue(requests[0].get("user_details"), expected.similar(new JSONObject(requests[0].get("user_details"))));
+    }
+
+    /**
+     * A property without a key is ignored. It keeps neither the other properties from being sent nor the next event from
+     * being recorded.
+     */
+    @Test
+    public void aPropertyWithoutAKey_costsNoOtherPropertyAndNoEvent() {
+        Countly.instance().init(TestUtils.getConfigEvents(1000));
+        Map<String, Object> given = new HashMap<>(TestUtils.map("level", 5));
+        given.put(null, "no key");
+        Countly.instance().userProfile().setProperties(given);
+        Countly.instance().userProfile().setProperty(null, "no key");
+        Countly.instance().userProfile().push(null, "no key");
+        Countly.instance().userProfile().increment("visits");
+
+        Countly.instance().events().recordEvent("login");
+
+        Assert.assertEquals(Collections.singletonList("login"), TestUtils.keysInEQ());
+        Map<String, String>[] requests = TestUtils.getCurrentRQ();
+        Assert.assertEquals(1, requests.length);
+        JSONObject expected = new JSONObject("{\"custom\":{\"level\":5,\"visits\":{\"$inc\":1}}}");
         Assert.assertTrue(requests[0].get("user_details"), expected.similar(new JSONObject(requests[0].get("user_details"))));
     }
 

@@ -187,6 +187,8 @@ public class ModuleEvents extends ModuleBase {
             }
 
             segmentation = filteredCustomEventSegmentation(key, segmentation, configProvider);
+        } else if (segmentation != null) {
+            segmentation = new HashMap<>(segmentation);
         }
 
         String keyAsGiven = key;
@@ -240,7 +242,7 @@ public class ModuleEvents extends ModuleBase {
      */
     @Nullable
     private Double finiteOrNull(@Nullable Double value, @Nonnull String name, @Nonnull String key) {
-        if (Utils.isFinite(value)) {
+        if (Utils.fitsJson(value)) {
             return value;
         }
         L.w("[ModuleEvents] recordEventInternal, the " + name + " [" + value + "] of the event [" + key + "] is not a finite number, it is left out");
