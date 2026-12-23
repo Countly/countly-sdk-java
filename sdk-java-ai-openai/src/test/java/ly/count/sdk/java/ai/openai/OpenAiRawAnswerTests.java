@@ -30,9 +30,7 @@ import org.junit.Test;
  */
 public class OpenAiRawAnswerTests {
 
-    private static final String ANSWER = "{\"id\":\"chatcmpl-1\",\"object\":\"chat.completion\",\"created\":1,\"model\":\"gpt-4o-mini-2024-07-18\",\"choices\":[{\"index\":0,"
-        + "\"message\":{\"role\":\"assistant\",\"content\":\"Hello\",\"refusal\":null},\"logprobs\":null,\"finish_reason\":\"stop\"}],"
-        + "\"usage\":{\"prompt_tokens\":20,\"completion_tokens\":2,\"total_tokens\":22}}";
+    private static final String ANSWER = FakeOpenAi.COMPLETION;
     private static final String WHOLE_STREAM = FakeOpenAi.body(FakeOpenAi.chunk("Hel", null), FakeOpenAi.chunk("lo", null), FakeOpenAi.chunk(null, "stop"),
         FakeOpenAi.USAGE_CHUNK, "[DONE]");
     private FakeOpenAi api;

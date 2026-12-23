@@ -21,9 +21,7 @@ import org.junit.Test;
  */
 public class AnthropicRawAnswerTests {
 
-    private static final String ANSWER = "{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-sonnet-4-5-20250929\","
-        + "\"content\":[{\"type\":\"text\",\"text\":\"Hel}lo\",\"citations\":null}],\"stop_reason\":\"end_turn\",\"stop_sequence\":null,"
-        + "\"usage\":{\"input_tokens\":20,\"output_tokens\":2}}";
+    private static final String ANSWER = FakeAnthropic.MESSAGE;
     private FakeAnthropic api;
 
     /**

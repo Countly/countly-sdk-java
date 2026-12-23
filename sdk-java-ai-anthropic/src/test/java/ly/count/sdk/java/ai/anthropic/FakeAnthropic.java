@@ -20,6 +20,10 @@ final class FakeAnthropic {
     static final String TOOL_USED = "[CLY]_llm_tool_used";
     static final String PARAM = "[CLY]_llm_tool_usage_parameter";
 
+    static final String MESSAGE = "{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-sonnet-4-5-20250929\","
+        + "\"content\":[{\"type\":\"text\",\"text\":\"Hel}lo\",\"citations\":null}],\"stop_reason\":\"end_turn\",\"stop_sequence\":null,"
+        + "\"usage\":{\"input_tokens\":20,\"output_tokens\":2}}";
+
     final MockWebServer server = new MockWebServer();
 
     /**

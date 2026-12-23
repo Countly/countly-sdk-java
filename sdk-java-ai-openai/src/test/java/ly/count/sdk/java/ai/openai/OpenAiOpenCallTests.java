@@ -88,6 +88,23 @@ public class OpenAiOpenCallTests {
     }
 
     /**
+     * A failure while a call is recorded only loses the record. This one is in the app's own prompt callback.
+     *
+     * @throws Exception when the SDK or the server can't start
+     */
+    @Test
+    public void aFailureOfTheRecord_doesNotReachTheCall() throws Exception {
+        AiTestSdk.start(config -> config.ai.setPromptCallback(info -> {
+            throw new NoClassDefFoundError("a class of the app");
+        }));
+        api.answer(FakeOpenAi.COMPLETION);
+        api.stream(FakeOpenAi.chunk("Hel", null), FakeOpenAi.chunk(null, "stop"));
+
+        Assert.assertNotNull(api.client().chat().completions().create(FakeOpenAi.chat()));
+        Assert.assertEquals(2, api.client().chat().completions().createStreaming(FakeOpenAi.chat()).stream().count());
+    }
+
+    /**
      * A stop has the calls recorded that are still open: a stream that the app reads and a call that waits for its answer.
      * What comes in afterwards still reaches the app and records nothing.
      *

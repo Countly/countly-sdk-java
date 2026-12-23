@@ -2,6 +2,7 @@ package ly.count.sdk.java.ai.anthropic;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.concurrent.CancellationException;
+import ly.count.sdk.java.internal.ai.AiAdapterCalls;
 import ly.count.sdk.java.internal.ai.AiInteraction;
 import ly.count.sdk.java.internal.ai.AiOpenCalls;
 import ly.count.sdk.java.internal.ai.AiRequestConfig;
@@ -134,7 +135,7 @@ abstract class ObservedCall implements AiOpenCalls {
             lastReadTime = System.currentTimeMillis();
             try {
                 collectItem(read);
-            } catch (RuntimeException ignored) {
+            } catch (RuntimeException | LinkageError | StackOverflowError ignored) {
                 // an item that cannot be read still reaches the app
             }
             last = over;
@@ -165,7 +166,7 @@ abstract class ObservedCall implements AiOpenCalls {
                     collectResult(read);
                     otherwise = AiStatus.SUCCESS;
                 }
-            } catch (RuntimeException ignored) {
+            } catch (RuntimeException | LinkageError | StackOverflowError ignored) {
                 // the app has the answer, only the record lacks it
             }
             settle(otherwise);
@@ -255,15 +256,15 @@ abstract class ObservedCall implements AiOpenCalls {
      * @param endedAt when the call ended, {@code null} for now
      */
     final void record(Long endedAt) {
-        start.forget(this);
         try {
+            start.forget(this);
             AiInteraction interaction = build(status, error);
             if (interaction != null) {
                 interaction.setEndedAt(endedAt);
                 start.recordInteraction(interaction);
             }
-        } catch (RuntimeException ignored) {
-            // recording never reaches the app
+        } catch (RuntimeException | LinkageError | StackOverflowError e) {
+            AiAdapterCalls.warn(CountlyAnthropic.ADAPTER, "a call is not recorded: " + e);
         }
     }
 

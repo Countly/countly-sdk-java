@@ -82,6 +82,23 @@ public class AnthropicOpenCallTests {
     }
 
     /**
+     * A failure while a call is recorded only loses the record. This one is in the app's own prompt callback.
+     *
+     * @throws Exception when the SDK or the server can't start
+     */
+    @Test
+    public void aFailureOfTheRecord_doesNotReachTheCall() throws Exception {
+        AiTestSdk.start(config -> config.ai.setPromptCallback(info -> {
+            throw new NoClassDefFoundError("a class of the app");
+        }));
+        api.answer(FakeAnthropic.MESSAGE);
+        api.stream(FakeAnthropic.whole("Hel"));
+
+        Assert.assertNotNull(api.client().messages().create(FakeAnthropic.message()));
+        Assert.assertEquals(6, api.client().messages().createStreaming(FakeAnthropic.message()).stream().count());
+    }
+
+    /**
      * A stop has a stream recorded that the app still reads. What comes in afterwards still reaches the app and records
      * nothing.
      *

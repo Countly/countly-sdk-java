@@ -28,7 +28,7 @@ final class Json {
         }
         try {
             return ObjectMappers.jsonMapper().valueToTree(value);
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | LinkageError | StackOverflowError e) {
             return null;
         }
     }
@@ -42,7 +42,7 @@ final class Json {
     static Object body(Supplier<Object> body) {
         try {
             return body.get();
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | LinkageError | StackOverflowError e) {
             return null;
         }
     }

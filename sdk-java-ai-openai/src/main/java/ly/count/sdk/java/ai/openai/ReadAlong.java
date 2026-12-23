@@ -66,7 +66,7 @@ final class ReadAlong extends InputStream {
         if (!call.isDone()) {
             try {
                 show(bytes, from, read);
-            } catch (RuntimeException ignored) {
+            } catch (RuntimeException | LinkageError | StackOverflowError ignored) {
                 // what cannot be read along still reaches the app
             }
         }

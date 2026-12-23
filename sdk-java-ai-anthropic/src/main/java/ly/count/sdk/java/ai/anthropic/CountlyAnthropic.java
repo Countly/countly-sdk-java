@@ -219,6 +219,26 @@ public final class CountlyAnthropic {
         }
 
         /**
+         * Starts the record of a model call that is about to be made.
+         *
+         * @param observe makes the observed call from its start
+         * @return the observed call, {@code null} when it is not recorded
+         */
+        private static ObservedCall start(Function<AiStartedCall, ObservedCall> observe) {
+            try {
+                AiStartedCall start = AiAdapterCalls.start(ADAPTER, VERSION, null, null);
+                ObservedCall call = start == null ? null : observe.apply(start);
+                if (call != null) {
+                    call.keep(null);
+                }
+                return call;
+            } catch (RuntimeException | LinkageError | StackOverflowError e) {
+                AiAdapterCalls.warn(ADAPTER, "a call is not recorded: " + e);
+                return null;
+            }
+        }
+
+        /**
          * Makes a model call and records it: a raw answer when it is parsed or closed, a stream when it ends or is
          * closed, any other answer at once.
          *
@@ -229,12 +249,10 @@ public final class CountlyAnthropic {
          * @throws Throwable what the library threw
          */
         private Object record(Method method, Object[] args, Function<AiStartedCall, ObservedCall> observe) throws Throwable {
-            AiStartedCall start = AiAdapterCalls.start(ADAPTER, VERSION, null, null);
-            if (start == null) {
+            ObservedCall call = start(observe);
+            if (call == null) {
                 return forward(method, args);
             }
-            ObservedCall call = observe.apply(start);
-            call.keep(null);
             Object result;
             try {
                 result = forward(method, args);
