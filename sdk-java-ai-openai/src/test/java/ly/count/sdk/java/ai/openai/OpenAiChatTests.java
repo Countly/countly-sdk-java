@@ -84,6 +84,19 @@ public class OpenAiChatTests {
     }
 
     /**
+     * Some gateways answer with an empty model name. The call belongs to the model that was asked for then.
+     */
+    @Test
+    public void anAnswerWithoutAModelName_belongsToTheRequestedModel() {
+        String choice = "[{'index':0,'message':{'role':'assistant','content':'Hello'},'finish_reason':'stop'}]";
+        complete(choice, ",'model':''");
+        api.stream(FakeOpenAi.chunk("Hel", null), FakeOpenAi.chunk("lo", "stop").replace("gpt-4o-mini-2024-07-18", ""));
+        read(api.client().chat().completions().createStreaming(FakeOpenAi.chat()));
+
+        Assert.assertEquals(Arrays.asList("gpt-4o-mini null", "gpt-4o-mini-2024-07-18 gpt-4o-mini"), FakeOpenAi.calls("model", "model_requested"));
+    }
+
+    /**
      * Makes a chat call that gets an answer.
      *
      * @param choices the choices, with single quotes

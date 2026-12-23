@@ -66,15 +66,15 @@ final class Json {
     }
 
     /**
-     * A text value.
+     * A text value. An empty text names nothing: some gateways send an empty model or ID.
      *
      * @param node the start
      * @param path field names, or positions as integers
-     * @return the text, {@code null} when it is not text
+     * @return the text, {@code null} when it is not text or empty
      */
     static String text(JsonNode node, Object... path) {
         JsonNode value = at(node, path);
-        return value != null && value.isTextual() ? value.asText() : null;
+        return value != null && value.isTextual() && !value.asText().isEmpty() ? value.asText() : null;
     }
 
     /**
@@ -136,7 +136,7 @@ final class Json {
      */
     private static String linesOf(JsonNode content) {
         if (content == null || content.isTextual()) {
-            return content == null || content.asText().isEmpty() ? null : content.asText();
+            return text(content);
         }
         List<String> lines = new ArrayList<>();
         for (JsonNode part : items(content)) {
@@ -225,7 +225,7 @@ final class Json {
         for (JsonNode part : items(content)) {
             String type = text(part, "type");
             String text = text(part, "text");
-            if (("text".equals(type) || "input_text".equals(type) || "output_text".equals(type)) && text != null && !text.isEmpty()) {
+            if (("text".equals(type) || "input_text".equals(type) || "output_text".equals(type)) && text != null) {
                 if (out.length() > 0) {
                     out.append(' ');
                 }
