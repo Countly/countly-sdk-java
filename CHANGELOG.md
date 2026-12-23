@@ -7,6 +7,7 @@
   * the observability level, 0 by default, so no prompt, answer or tool argument leaves the app
   * the text preview and tool argument lengths, and the environment, source and tags of every AI event
   * model prices, a run ID provider, a prompt callback and, for backend mode, a device ID provider
+* Texts of an AI event, such as an error, a comment or a tool name, are cut to 256 characters when the server sets no value size limit.
 * Added the artifacts "ly.count.sdk:java-ai-openai", "ly.count.sdk:java-ai-anthropic" and "ly.count.sdk:java-ai-langchain4j", which record the model calls of those libraries through "Countly.instance().ai()"
 
 * Mitigated an issue where events sent by content were recorded without their duration, which left the average visible time of in-app messages and the average completion time of surveys empty.
