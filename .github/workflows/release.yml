@@ -236,7 +236,7 @@ jobs:
         run: python3 .github/release/release.py verify-public --plan plan.json --manifest release-manifest.json --target "$TARGET" --nocache "${{ github.run_id }}-${{ github.run_attempt }}" --work "${{ runner.temp }}/downloaded" --public-key signing-public-key.asc
 
   announce:
-    name: Announce on ${{ matrix.channel }}
+    name: Announce
     needs: [plan, verify]
     if: needs.plan.outputs.prerelease == 'false'
     runs-on: ubuntu-24.04
