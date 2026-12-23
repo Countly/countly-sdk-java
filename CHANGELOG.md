@@ -29,6 +29,7 @@
 * Mitigated an issue where a null value in the segmentation of a view, or a segmentation map that can not be changed, threw an exception into the app.
 * Mitigated an issue where an entry without a key in the segmentation of an event threw an exception into the app, then and for every later event, and kept the queued events from being sent.
 * Mitigated an issue where a user property without a key threw an exception into the app each time the properties were saved, and kept the other ones from being sent.
+* Mitigated an issue where the deprecated "addCrashReport" threw an exception into the app for a null value in its segments and for null logs.
 
 ## 26.12.0
 * !! Major breaking change !! New versions of `ly.count.sdk:java` and `ly.count.sdk:java-ui` are published at `https://maven.countly.com` instead of Maven Central. Add the repository once.
