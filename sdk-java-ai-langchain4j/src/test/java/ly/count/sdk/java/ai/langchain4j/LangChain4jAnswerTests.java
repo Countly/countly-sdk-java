@@ -1,11 +1,14 @@
 package ly.count.sdk.java.ai.langchain4j;
 
+import dev.langchain4j.agent.tool.ToolExecutionRequest;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.model.ModelProvider;
 import dev.langchain4j.model.chat.request.ChatRequest;
 import dev.langchain4j.model.chat.response.ChatResponse;
 import java.io.IOException;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import ly.count.sdk.java.internal.AiTestSdk;
@@ -61,6 +64,38 @@ public class LangChain4jAnswerTests {
 
         Assert.assertEquals("unknown", provider(ModelProvider.OTHER, "my-model", null));
         Assert.assertEquals("unknown", provider(null, "my-model", null));
+    }
+
+    /**
+     * The thinking text of an answer is its reasoning. It is no part of the answer text.
+     */
+    @Test
+    public void theThinkingOfAModel_isItsReasoning() {
+        AiMessage[] messages = { AiMessage.builder().text("It ships today.").thinking("Look it up.").build(), AiMessage.from("It ships today.") };
+        for (AiMessage message : messages) {
+            library.call(null).answered(ChatResponse.builder().aiMessage(message).build());
+        }
+
+        Assert.assertEquals(Arrays.asList("It ships today. Look it up.", "It ships today. null"),
+            FakeLangChain4j.rows(FakeLangChain4j.INTERACTION, "text_output_preview", "text_reasoning_preview"));
+    }
+
+    /**
+     * A model can send arguments that are no JSON, or none. Its tool call counts all the same, with the text it sent. Only a
+     * call without a name is left out, because nothing can be recorded of it.
+     */
+    @Test
+    public void aToolCallWithBrokenArguments_countsToo() {
+        library.call(null).answered(FakeLangChain4j.answer(null, FakeLangChain4j.request("call_1", "look", "A-7"),
+            ToolExecutionRequest.builder().id("call_2").name("pay").arguments("{\"amount\": 3").build(),
+            ToolExecutionRequest.builder().id("call_3").name("pay").build(), ToolExecutionRequest.builder().id("call_4").arguments("{").build()));
+
+        Assert.assertEquals(Collections.singletonList("look,pay 3"),
+            FakeLangChain4j.rows(FakeLangChain4j.INTERACTION, "tools_requested", "tool_request_count"));
+        Assert.assertEquals(Arrays.asList("call_1 unknown", "call_2 unknown", "call_3 unknown"),
+            FakeLangChain4j.rows(FakeLangChain4j.TOOL_USED, "call_id", "status"));
+        Assert.assertEquals(Arrays.asList("order_id A-7", "input {\"amount\": 3"),
+            FakeLangChain4j.rows(FakeLangChain4j.PARAM, "param_name", "param_value"));
     }
 
     /**
