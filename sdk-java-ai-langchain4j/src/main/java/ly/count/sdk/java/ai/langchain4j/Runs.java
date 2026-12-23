@@ -25,11 +25,28 @@ final class Runs {
      * Adds an invocation that started.
      *
      * @param run its run
+     * @param invocationId the ID object that the library passes along with the invocation. When nothing refers to it any
+     * more, the invocation is over, although its end was not told: a stream that the app never starts, for example
      */
-    void begin(Run run) {
+    void begin(Run run, Object invocationId) {
         synchronized (lock) {
             open.put(run.start.runId(), run);
         }
+        run.start.keep(run, invocationId);
+    }
+
+    /**
+     * Adds a model call that started.
+     *
+     * @param call the call
+     * @param attributes the attributes that the library keeps for the call until it tells its end. It tells no listener of a
+     * call that the app cancels, it only drops them
+     */
+    void begin(ModelCall call, Object attributes) {
+        synchronized (lock) {
+            call.run.underWay.add(call);
+        }
+        call.run.start.keep(call, attributes);
     }
 
     /**
@@ -53,15 +70,65 @@ final class Runs {
      * @param error the error message, {@code null} for none
      */
     void end(ModelCall call, ChatResponse response, AiStatus status, String error) {
-        call.end(response, status, error);
+        if (take(call)) {
+            call.end(response, status, error);
+            keepOrRecord(call);
+        }
+    }
+
+    /**
+     * Ends a model call that gets no answer any more.
+     *
+     * @param call the call
+     * @param dropped whether the library gave it up some time ago
+     */
+    void stop(ModelCall call, boolean dropped) {
+        if (take(call)) {
+            call.stop(dropped);
+            keepOrRecord(call);
+        }
+    }
+
+    /**
+     * Takes a model call out of those that are under way. Only one of the threads that end it gets it, so it is recorded once.
+     *
+     * @param call the call
+     * @return {@code false} when it ended before
+     */
+    private boolean take(ModelCall call) {
         synchronized (lock) {
-            if (open.get(call.run.start.runId()) == call.run) {
+            if (!call.run.underWay.remove(call)) {
+                return false;
+            }
+        }
+        call.run.start.forget(call);
+        return true;
+    }
+
+    /**
+     * Keeps a model call that ended until its run does, or records it when it has none.
+     *
+     * @param call the call
+     */
+    private void keepOrRecord(ModelCall call) {
+        synchronized (lock) {
+            if (isOpen(call.run)) {
                 call.interaction.setGenerationIndex(call.run.held.size());
                 call.run.held.add(call);
                 return;
             }
         }
         call.record();
+    }
+
+    /**
+     * Whether the end of a run is still to be told, with the lock held.
+     *
+     * @param run the run
+     * @return {@code false} for a call or a tool on its own, too
+     */
+    private boolean isOpen(Run run) {
+        return open.get(run.start.runId()) == run;
     }
 
     /**
@@ -80,7 +147,7 @@ final class Runs {
             if (asked != null) {
                 return;
             }
-            if (open.get(run.start.runId()) == run) {
+            if (isOpen(run)) {
                 run.unmatched.add(tool);
                 return;
             }
@@ -89,19 +156,63 @@ final class Runs {
     }
 
     /**
-     * Records what waits for the end of an invocation, because it ended.
+     * Records what waits for the end of an invocation, because it ended. The library does not tell how the model calls of a
+     * cancelled invocation end, so they end with it.
      *
      * @param invocationId the ID of the invocation
+     * @param cancelled whether the app cancelled it
      */
-    void end(String invocationId) {
-        Run run;
-        synchronized (lock) {
-            run = open.remove(invocationId);
-        }
+    void end(String invocationId, boolean cancelled) {
+        Run run = find(invocationId);
         if (run == null) {
             return;
         }
-        double latencyMs = (System.nanoTime() - run.started) / 1_000_000.0;
+        if (cancelled) {
+            stopCalls(run, false);
+        }
+        finish(run, (System.nanoTime() - run.started) / 1_000_000.0);
+    }
+
+    /**
+     * Records what waits for the end of a run that is never told.
+     *
+     * @param run the run
+     * @param dropped whether the library gave the invocation up some time ago
+     */
+    void stop(Run run, boolean dropped) {
+        stopCalls(run, dropped);
+        finish(run, null);
+    }
+
+    /**
+     * Ends the model calls of a run that are under way.
+     *
+     * @param run the run
+     * @param dropped whether the library gave them up some time ago
+     */
+    private void stopCalls(Run run, boolean dropped) {
+        List<ModelCall> calls;
+        synchronized (lock) {
+            calls = new ArrayList<>(run.underWay);
+        }
+        for (ModelCall call : calls) {
+            stop(call, dropped);
+        }
+    }
+
+    /**
+     * Takes a run out of the open ones, and records what waited for its end.
+     *
+     * @param run the run
+     * @param latencyMs how long it took, {@code null} when that is not known
+     */
+    private void finish(Run run, Double latencyMs) {
+        synchronized (lock) {
+            if (!open.remove(run.start.runId(), run)) {
+                return;
+            }
+        }
+        run.start.forget(run);
         for (ModelCall call : run.held) {
             call.interaction.setRunLatencyMs(latencyMs);
             call.record();

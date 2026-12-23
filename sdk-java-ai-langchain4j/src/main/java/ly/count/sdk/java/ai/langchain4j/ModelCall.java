@@ -18,6 +18,7 @@ import java.util.Locale;
 import java.util.Map;
 import ly.count.sdk.java.internal.ai.AiAdapterCalls;
 import ly.count.sdk.java.internal.ai.AiInteraction;
+import ly.count.sdk.java.internal.ai.AiOpenCalls;
 import ly.count.sdk.java.internal.ai.AiRequestConfig;
 import ly.count.sdk.java.internal.ai.AiStatus;
 import ly.count.sdk.java.internal.ai.AiToolCall;
@@ -26,7 +27,7 @@ import ly.count.sdk.java.internal.ai.AiUsage;
 /**
  * One model call, from its request to its answer.
  */
-final class ModelCall {
+final class ModelCall implements AiOpenCalls {
 
     private static final Map<ModelProvider, String> PROVIDERS = new HashMap<>();
 
@@ -47,6 +48,7 @@ final class ModelCall {
     private final ModelProvider library;
     private final String requestedModel;
     private final long started = System.nanoTime();
+    private final long startedAt = System.currentTimeMillis();
 
     /**
      * Starts the timer of a call and reads its request.
@@ -64,6 +66,30 @@ final class ModelCall {
         this.requestedModel = request.modelName();
         this.interaction = new AiInteraction().setApiBaseUrl(baseUrl).setRequestConfig(settings(request)).setTextInput(promptText(request.messages()))
             .setDeviceId(deviceId).setThreadId(threadId != null ? threadId : run.threadId).setTraceId(run.start.runId());
+    }
+
+    /**
+     * Records the call when its end can't be told any more: the SDK stops, its user changes, or the app cancelled the call,
+     * which the library tells no listener.
+     *
+     * @param dropped whether the library gave the call up, some time ago
+     */
+    @Override
+    public void finishOpen(boolean dropped) {
+        run.runs.stop(this, dropped);
+    }
+
+    /**
+     * Ends the call without an answer.
+     *
+     * @param dropped whether the library gave it up some time ago. Nobody knows when, so it has the time of its start and no
+     * duration
+     */
+    void stop(boolean dropped) {
+        end(null, AiStatus.INCOMPLETE, null);
+        if (dropped) {
+            interaction.setEndedAt(startedAt).setLatencyMs(null);
+        }
     }
 
     /**

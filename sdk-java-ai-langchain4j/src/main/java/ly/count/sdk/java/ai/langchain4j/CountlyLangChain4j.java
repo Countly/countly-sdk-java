@@ -20,6 +20,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Properties;
 import java.util.UUID;
+import java.util.concurrent.CancellationException;
 import ly.count.sdk.java.internal.ai.AiAdapterCalls;
 import ly.count.sdk.java.internal.ai.AiStartedCall;
 import ly.count.sdk.java.internal.ai.AiStatus;
@@ -47,6 +48,7 @@ public class CountlyLangChain4j implements ChatModelListener {
     static final String VERSION = readVersion();
     private static final String DEVICE_ID = "countly_device_id";
     private static final String THREAD_ID = "countly_thread_id";
+    private static final int MOST_CAUSES = 20;
 
     private final String deviceId;
     private final String threadId;
@@ -81,9 +83,9 @@ public class CountlyLangChain4j implements ChatModelListener {
      * @return the listeners
      */
     public List<AiServiceListener<?>> aiServiceListeners() {
-        return Arrays.asList((AiServiceStartedListener) this::runStarted, (AiServiceCompletedListener) event -> runEnded(event.invocationContext()),
-            (AiServiceErrorListener) event -> runEnded(event.invocationContext()), (AiServiceCancelledListener) event -> runEnded(event.invocationContext()),
-            (ToolExecutedEventListener) this::toolExecuted);
+        return Arrays.asList((AiServiceStartedListener) this::runStarted, (AiServiceCompletedListener) event -> runEnded(event.invocationContext(), false),
+            (AiServiceErrorListener) event -> runEnded(event.invocationContext(), false),
+            (AiServiceCancelledListener) event -> runEnded(event.invocationContext(), true), (ToolExecutedEventListener) this::toolExecuted);
     }
 
     /**
@@ -103,7 +105,9 @@ public class CountlyLangChain4j implements ChatModelListener {
                 device = null;
             }
             if (run != null) {
-                context.attributes().put(key, new ModelCall(run, context.chatRequest(), context.modelProvider(), baseUrl, device, thread));
+                ModelCall call = new ModelCall(run, context.chatRequest(), context.modelProvider(), baseUrl, device, thread);
+                context.attributes().put(key, call);
+                runs.begin(call, context.attributes());
             }
         } catch (RuntimeException ignored) {
             // recording never reaches the app
@@ -136,12 +140,17 @@ public class CountlyLangChain4j implements ChatModelListener {
     public void onError(ChatModelErrorContext context) {
         try {
             Throwable error = context.error();
-            String message = error == null ? null : error.getMessage();
             Object call = context.attributes().remove(key);
-            if (call != null) {
-                runs.end((ModelCall) call, null, AiStatus.ERROR,
-                    message != null && !message.isEmpty() ? message : error == null ? null : error.getClass().getSimpleName());
+            if (call == null) {
+                return;
             }
+            if (isStop(error)) {
+                runs.stop((ModelCall) call, false);
+                return;
+            }
+            String message = error == null ? null : error.getMessage();
+            runs.end((ModelCall) call, null, AiStatus.ERROR,
+                message != null && !message.isEmpty() ? message : error == null ? null : error.getClass().getSimpleName());
         } catch (RuntimeException ignored) {
             // recording never reaches the app
         }
@@ -156,7 +165,7 @@ public class CountlyLangChain4j implements ChatModelListener {
         try {
             Run run = run(event.invocationContext());
             if (run != null) {
-                runs.begin(run);
+                runs.begin(run, event.invocationContext().invocationId());
             }
         } catch (RuntimeException ignored) {
             // recording never reaches the app
@@ -167,10 +176,11 @@ public class CountlyLangChain4j implements ChatModelListener {
      * Records the kept model calls and the tools no model call asked for, when an AI service invocation ends.
      *
      * @param invocation the invocation
+     * @param cancelled whether the app cancelled it
      */
-    private void runEnded(InvocationContext invocation) {
+    private void runEnded(InvocationContext invocation, boolean cancelled) {
         try {
-            runs.end(idOf(invocation.invocationId()));
+            runs.end(idOf(invocation.invocationId()), cancelled);
         } catch (RuntimeException ignored) {
             // recording never reaches the app
         }
@@ -225,7 +235,25 @@ public class CountlyLangChain4j implements ChatModelListener {
     private Run run(String device, String thread, String otherThread, String id) {
         AiStartedCall start = AiAdapterCalls.start(ADAPTER, VERSION, device != null ? device : deviceId, id);
         String ownThread = thread != null ? thread : threadId;
-        return start == null ? null : new Run(start, ownThread != null ? ownThread : otherThread);
+        return start == null ? null : new Run(runs, start, ownThread != null ? ownThread : otherThread);
+    }
+
+    /**
+     * Whether the app stopped a call itself: it cancelled the call or interrupted the thread that waits for the answer. That
+     * is no error of the model.
+     *
+     * @param error what the call failed with
+     * @return {@code true} when it did
+     */
+    private static boolean isStop(Throwable error) {
+        Throwable cause = error;
+        for (int level = 0; cause != null && level < MOST_CAUSES; level++) {
+            if (cause instanceof InterruptedException || cause instanceof CancellationException) {
+                return true;
+            }
+            cause = cause.getCause();
+        }
+        return Thread.currentThread().isInterrupted();
     }
 
     /**

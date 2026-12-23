@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 import ly.count.sdk.java.internal.AiTestSdk;
@@ -58,7 +59,7 @@ final class FakeLangChain4j {
     /**
      * A model that gives prepared answers, one for each call.
      *
-     * @param answers what each call does
+     * @param answers what each call does. An asynchronous call whose answer is {@code null} goes on for ever
      * @return the model, which tells the listener of its calls
      */
     @SafeVarargs
@@ -68,6 +69,12 @@ final class FakeLangChain4j {
             @Override
             public ChatResponse doChat(ChatRequest request) {
                 return left.remove().get();
+            }
+
+            @Override
+            public CompletableFuture<ChatResponse> doChatAsync(ChatRequest request) {
+                ChatResponse response = left.remove().get();
+                return response == null ? new CompletableFuture<>() : CompletableFuture.completedFuture(response);
             }
 
             @Override
