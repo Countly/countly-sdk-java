@@ -18,13 +18,19 @@ import ly.count.sdk.java.internal.ai.AiUsage;
  */
 final class ResponsesCall extends ObservedCall {
 
+    private static final String CALL = "_call";
     private static final Map<String, Object[]> HOSTED_TOOLS = new HashMap<>();
+    private static final Map<String, String> APP_TOOLS = new HashMap<>();
 
     static {
         HOSTED_TOOLS.put("web_search_call", new Object[] { "web_search", AiToolType.RETRIEVAL });
         HOSTED_TOOLS.put("file_search_call", new Object[] { "file_search", AiToolType.RETRIEVAL });
         HOSTED_TOOLS.put("code_interpreter_call", new Object[] { "code_interpreter", AiToolType.CODE_INTERPRETER });
         HOSTED_TOOLS.put("image_generation_call", new Object[] { "image_generation", AiToolType.FUNCTION_CALL });
+        APP_TOOLS.put("computer_call", "computer");
+        APP_TOOLS.put("local_shell_call", "shell");
+        APP_TOOLS.put("shell_call", "shell");
+        APP_TOOLS.put("apply_patch_call", "apply_patch");
     }
 
     private JsonNode response;
@@ -112,21 +118,40 @@ final class ResponsesCall extends ObservedCall {
     }
 
     /**
-     * The outcome of a hosted tool call.
+     * The outcome of a tool that ran on the server. An MCP call has a status only in newer answers: without one it is over,
+     * because the answer came after it.
      *
      * @param item the output item
      * @return the outcome, {@code null} while it is not known
      */
-    private static AiToolStatus hostedStatus(JsonNode item) {
+    private static AiToolStatus serverStatus(JsonNode item) {
         String status = Json.text(item, "status");
         if ("failed".equals(status) || "incomplete".equals(status) || Json.stated(item, "error") != null) {
             return AiToolStatus.ERROR;
         }
-        return "completed".equals(status) ? AiToolStatus.SUCCESS : null;
+        boolean completed = "completed".equals(status) || (Json.at(item, "status") == null && "mcp_call".equals(Json.text(item, "type")));
+        return completed ? AiToolStatus.SUCCESS : null;
     }
 
     /**
-     * The tool calls of the output items.
+     * The arguments of a call that the app runs. Each kind of call has its own name for them.
+     *
+     * @param item the output item
+     * @return the arguments, {@code null} for none
+     */
+    private static Object appArguments(JsonNode item) {
+        for (String name : new String[] { "arguments", "input", "actions", "action", "operation" }) {
+            JsonNode value = Json.at(item, name);
+            if (value != null) {
+                return Json.arguments(value);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The tool calls of the output items: every item whose type ends in "_call" is one, also of a type that this adapter does
+     * not know.
      *
      * @param output the output items
      * @return the tool calls that have a name
@@ -135,23 +160,25 @@ final class ResponsesCall extends ObservedCall {
         List<AiToolCall> tools = new ArrayList<>();
         for (JsonNode item : output) {
             String type = Json.text(item, "type");
-            String name = Json.text(item, "name");
-            if ("function_call".equals(type) || "custom_tool_call".equals(type)) {
-                if (name != null && !name.isEmpty()) {
-                    tools.add(new AiToolCall(name).setCallId(Json.text(item, "call_id"))
-                        .setArguments(Json.arguments(Json.at(item, "function_call".equals(type) ? "arguments" : "input"))));
-                }
-            } else if ("mcp_call".equals(type)) {
-                if (name != null && !name.isEmpty()) {
-                    String error = Json.errorText(Json.stated(item, "error"));
-                    tools.add(new AiToolCall(name).setType(AiToolType.MCP_TOOL_CALL).setCallId(Json.text(item, "id")).setArguments(Json.arguments(Json.at(item, "arguments")))
-                        .setStatus(error != null ? AiToolStatus.ERROR : AiToolStatus.SUCCESS).setError(error));
-                }
-            } else if (type != null && HOSTED_TOOLS.containsKey(type)) {
-                Object[] hosted = HOSTED_TOOLS.get(type);
-                tools.add(new AiToolCall((String) hosted[0]).setType((AiToolType) hosted[1]).setCallId(Json.text(item, "id")).setStatus(hostedStatus(item))
-                    .setError(Json.errorText(Json.stated(item, "error"))));
+            if (type == null || !type.endsWith(CALL)) {
+                continue;
             }
+            Object[] hosted = HOSTED_TOOLS.get(type);
+            boolean server = hosted != null || "mcp_call".equals(type);
+            String name;
+            if ("mcp_call".equals(type) || "function_call".equals(type) || "custom_tool_call".equals(type)) {
+                name = Json.text(item, "name");
+            } else {
+                name = hosted != null ? (String) hosted[0] : APP_TOOLS.getOrDefault(type, type.substring(0, type.length() - CALL.length()));
+            }
+            if (name == null || name.isEmpty()) {
+                continue;
+            }
+            AiToolCall tool = new AiToolCall(name).setCallId(Json.text(item, server ? "id" : "call_id"));
+            if (server) {
+                tool.setType(hosted != null ? (AiToolType) hosted[1] : AiToolType.MCP_TOOL_CALL).setStatus(serverStatus(item)).setError(Json.errorText(Json.stated(item, "error")));
+            }
+            tools.add(hosted != null ? tool : tool.setArguments(appArguments(item)));
         }
         return tools;
     }

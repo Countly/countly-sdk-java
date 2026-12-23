@@ -2,9 +2,9 @@ package ly.count.sdk.java.ai.openai;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
 import ly.count.sdk.java.internal.ai.AiAdapterCalls;
 import ly.count.sdk.java.internal.ai.AiInteraction;
 import ly.count.sdk.java.internal.ai.AiStartedCall;
@@ -22,7 +22,18 @@ final class ChatCall extends ObservedCall {
     private String finishReason;
     private AiUsage usage;
     private final TextBuffer text = new TextBuffer();
-    private final Map<Long, String[]> tools = new TreeMap<>();
+    private final List<Tool> tools = new ArrayList<>();
+    private final Map<Long, Tool> openTools = new HashMap<>();
+
+    /**
+     * A tool call that is put together from its pieces.
+     */
+    private static final class Tool {
+        private String id;
+        private String name;
+        private JsonNode object;
+        private final StringBuilder text = new StringBuilder();
+    }
 
     /**
      * Starts the timer of a chat completion.
@@ -52,6 +63,50 @@ final class ChatCall extends ObservedCall {
     }
 
     /**
+     * Reads a whole tool call, or a piece of the one that has this index in the stream. A piece with another ID starts a new
+     * call: some servers stream every call under index 0.
+     *
+     * @param piece the JSON of the call
+     * @param index its index
+     */
+    private void readTool(JsonNode piece, long index) {
+        String id = Json.text(piece, "id");
+        Tool tool = openTools.get(index);
+        if (tool == null || (id != null && tool.id != null && !id.equals(tool.id))) {
+            tool = new Tool();
+            openTools.put(index, tool);
+            tools.add(tool);
+        }
+        boolean custom = Json.at(piece, "custom") != null;
+        JsonNode called = Json.at(piece, custom ? "custom" : "function");
+        String name = Json.text(called, "name");
+        JsonNode arguments = Json.at(called, custom ? "input" : "arguments");
+        tool.id = id != null ? id : tool.id;
+        tool.name = name != null ? name : tool.name;
+        if (arguments != null && arguments.isTextual()) {
+            tool.text.append(arguments.asText());
+        } else if (arguments != null) {
+            tool.object = arguments;
+        }
+    }
+
+    /**
+     * The tool calls that have a name, in the order they came.
+     *
+     * @return the tool calls
+     */
+    private List<AiToolCall> toolCalls() {
+        List<AiToolCall> calls = new ArrayList<>();
+        for (Tool tool : tools) {
+            if (tool.name != null) {
+                Object arguments = tool.object != null && tool.text.length() == 0 ? Json.arguments(tool.object) : AiAdapterCalls.jsonArguments(tool.text.toString());
+                calls.add(new AiToolCall(tool.name).setCallId(tool.id).setArguments(arguments));
+            }
+        }
+        return calls;
+    }
+
+    /**
      * Reads a complete chat completion: its model, finish reason, text, tool calls, usage and error.
      *
      * @param completion the JSON of the chat completion
@@ -66,7 +121,7 @@ final class ChatCall extends ObservedCall {
             text.add(Json.text(choice, "message", "content"));
             long index = 0;
             for (JsonNode call : Json.items(choice, "message", "tool_calls")) {
-                tools.put(index++, new String[] { Json.text(call, "function", "name"), Json.text(call, "id"), Json.text(call, "function", "arguments") });
+                readTool(call, index++);
             }
         }
         readUsage(Json.at(completion, "usage"));
@@ -91,20 +146,14 @@ final class ChatCall extends ObservedCall {
         JsonNode choice = Json.at(chunk, "choices", 0);
         if (choice != null) {
             String content = Json.text(choice, "delta", "content");
-            if (content != null && !content.isEmpty()) {
+            if (content != null) {
                 firstOutput();
                 text.add(content);
             }
             for (JsonNode call : Json.items(choice, "delta", "tool_calls")) {
                 firstOutput();
                 Long index = Json.whole(call, "index");
-                String[] entry = tools.computeIfAbsent(index == null ? 0L : index, key -> new String[] { null, null, "" });
-                String id = Json.text(call, "id");
-                String name = Json.text(call, "function", "name");
-                String arguments = Json.text(call, "function", "arguments");
-                entry[1] = id != null ? id : entry[1];
-                entry[0] = name != null ? name : entry[0];
-                entry[2] = (entry[2] == null ? "" : entry[2]) + (arguments == null ? "" : arguments);
+                readTool(call, index == null ? 0 : index);
             }
             String reason = Json.text(choice, "finish_reason");
             if (reason != null) {
@@ -126,15 +175,9 @@ final class ChatCall extends ObservedCall {
     @Override
     AiInteraction build(AiStatus status, String error) {
         String requested = Json.text(request, "model");
-        List<AiToolCall> calls = new ArrayList<>();
-        for (String[] entry : tools.values()) {
-            if (entry[0] != null && !entry[0].isEmpty()) {
-                calls.add(new AiToolCall(entry[0]).setCallId(entry[1]).setArguments(AiAdapterCalls.jsonArguments(entry[2])));
-            }
-        }
         return new AiInteraction().setModel(model != null ? model : requested).setModelRequested(requested).setProvider("openai").setApiBaseUrl(baseUrl)
             .setStatus(status).setFinishReason(finishReason).setError(error).setUsage(usage).setLatencyMs(latencyMs()).setTimeToFirstTokenMs(ttftMs())
-            .setResponseId(responseId).setRequestConfig(requestConfig("max_completion_tokens", "max_tokens")).setTools(calls)
+            .setResponseId(responseId).setRequestConfig(requestConfig("max_completion_tokens", "max_tokens")).setTools(toolCalls())
             .setTextInput(Json.promptText(Json.at(request, "messages"))).setTextOutput(text.text());
     }
 }

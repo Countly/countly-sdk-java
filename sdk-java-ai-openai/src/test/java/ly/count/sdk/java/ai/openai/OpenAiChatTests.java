@@ -97,6 +97,53 @@ public class OpenAiChatTests {
     }
 
     /**
+     * A custom tool is a tool call like a function. Its input is a text.
+     */
+    @Test
+    public void aCustomTool_isAToolCall() {
+        complete("[{'index':0,'message':{'role':'assistant','content':null,'tool_calls':["
+            + "{'id':'call_1','type':'custom','custom':{'name':'run_sql','input':'SELECT 1'}},"
+            + "{'id':'call_2','type':'function','function':{'name':'lookup','arguments':'{\\'id\\':\\'A-7\\'}'}},"
+            + "{'id':'call_3','type':'function','function':{'name':'','arguments':'{}'}}]},'finish_reason':'tool_calls'}]", "");
+        String call = "{'tool_calls':[{'index':0,";
+        stream(call + "'id':'c1','type':'custom','custom':{'name':'run_sql','input':''}}]}", null, "", call + "'custom':{'input':'SELECT '}}]}", null, "",
+            call + "'custom':{'input':'1'}}]}", null, "", "{}", "tool_calls", "");
+
+        Assert.assertEquals(Arrays.asList("run_sql function_call call_1 unknown null input=SELECT 1", "lookup function_call call_2 unknown null id=A-7",
+            "run_sql function_call c1 unknown null input=SELECT 1"), FakeOpenAi.tools());
+    }
+
+    /**
+     * Parallel calls are put together by their IDs: some servers stream every call under index 0, others repeat the ID in every
+     * piece.
+     *
+     * @throws IOException when the SDK can't start
+     */
+    @Test
+    public void streamedCalls_arePutTogetherByTheirIds() throws IOException {
+        String[][] streams = {
+            { "{'index':0,'id':'a','function':{'name':'lookup','arguments':'{\\'id\\':1}'}}", "{'index':0,'id':'b','function':{'name':'lookup','arguments':'{\\'id\\':2}'}}" },
+            { "{'index':0,'id':'a','function':{'name':'lookup','arguments':'{\\'id\\''}}", "{'index':1,'id':'b','function':{'name':'lookup','arguments':'{\\'id\\''}}",
+                "{'index':0,'function':{'arguments':':1}'}}", "{'index':1,'function':{'arguments':':2}'}}" },
+            { "{'index':0,'id':'a','function':{'name':'lookup','arguments':'{\\'id\\''}}", "{'index':0,'id':'a','function':{'arguments':':1}'}}",
+                "{'id':'b','function':{'name':'lookup','arguments':'{\\'id\\''}}", "{'index':0,'id':'','function':{'arguments':':2}'}}" } };
+        for (String[] pieces : streams) {
+            AiTestSdk.start(config -> config.ai.setObservabilityLevel(2));
+            String[] chunks = new String[3 * pieces.length + 3];
+            Arrays.fill(chunks, "");
+            for (int i = 0; i < pieces.length; i++) {
+                chunks[3 * i] = "{'tool_calls':[" + pieces[i] + "]}";
+                chunks[3 * i + 1] = null;
+            }
+            chunks[3 * pieces.length] = "{}";
+            chunks[3 * pieces.length + 1] = "tool_calls";
+            stream(chunks);
+
+            Assert.assertEquals(Arrays.asList("lookup function_call a unknown null id=1", "lookup function_call b unknown null id=2"), FakeOpenAi.tools());
+        }
+    }
+
+    /**
      * Makes a chat call that gets an answer.
      *
      * @param choices the choices, with single quotes

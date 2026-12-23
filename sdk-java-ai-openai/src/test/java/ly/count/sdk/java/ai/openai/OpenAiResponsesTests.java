@@ -4,7 +4,11 @@ import com.openai.core.http.StreamResponse;
 import com.openai.models.responses.ResponseCreateParams;
 import com.openai.models.responses.ResponseStreamEvent;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
 import ly.count.sdk.java.internal.AiTestSdk;
 import org.junit.After;
 import org.junit.Assert;
@@ -72,6 +76,52 @@ public class OpenAiResponsesTests {
         Assert.assertEquals(Arrays.asList("crm_lookup mcp_tool_call mcp_1 error timeout", "crm_lookup mcp_tool_call mcp_1 error no such tool",
             "crm_lookup mcp_tool_call mcp_1 error no order\ntry A-7", "crm_lookup mcp_tool_call mcp_1 error no order",
             "crm_lookup mcp_tool_call mcp_1 error {\"type\":\"http_error\"}", "image_generation function_call ig_1 error The image was blocked"), FakeOpenAi.tools());
+    }
+
+    /**
+     * Every item that is a call is a tool call of the response, the calls that a later version of the API adds too.
+     */
+    @Test
+    public void everyCallItem_isAToolCall() {
+        String ids = "'id':'i1','call_id':'call_1',";
+        respond("[{'type':'function_call_output','id':'o1','call_id':'call_0','output':'done','status':'completed'},"
+            + "{'type':'mcp_approval_request','id':'a1','name':'delete','server_label':'crm','arguments':'{}'},"
+            + "{" + ids + "'type':'computer_call','action':{'type':'click','x':1,'y':2}},"
+            + "{" + ids + "'type':'computer_call','action':{'type':'move'},'actions':[{'type':'move'},{'type':'wait'}]},"
+            + "{" + ids + "'type':'local_shell_call','action':{'type':'exec','command':['ls','-l']}},"
+            + "{" + ids + "'type':'shell_call','action':{'commands':['ls']}},"
+            + "{" + ids + "'type':'apply_patch_call','operation':{'type':'delete_file','path':'a.txt'}},"
+            + "{" + ids + "'type':'tool_search_call','arguments':{'query':'crm'},'execution':'server'},"
+            + "{" + ids + "'type':'clock_call'},{" + ids + "'type':'not_known_yet_call'},"
+            + "{" + ids + "'type':'custom_tool_call','name':'run_sql','input':'SELECT 1'},{" + ids + "'type':'function_call','name':'','arguments':'{}'}]");
+
+        List<String> names = new ArrayList<>();
+        for (Map<String, Object> tool : AiTestSdk.events(FakeOpenAi.TOOL_USED)) {
+            names.add(tool.get("tool_name") + " " + tool.get("type") + " " + tool.get("call_id") + " " + tool.get("status"));
+        }
+        List<String> arguments = new ArrayList<>();
+        for (Map<String, Object> argument : AiTestSdk.events(FakeOpenAi.PARAM)) {
+            arguments.add(argument.get("tool_name") + " " + argument.get("param_name") + "=" + argument.get("param_value"));
+        }
+        String same = " function_call call_1 unknown";
+        Assert.assertEquals(Arrays.asList("computer" + same, "computer" + same, "shell" + same, "shell" + same, "apply_patch" + same, "tool_search" + same,
+            "clock" + same, "not_known_yet" + same, "run_sql" + same), names);
+        Collections.sort(arguments);
+        Assert.assertEquals(Arrays.asList("apply_patch path=a.txt", "apply_patch type=delete_file", "computer input=[{\"type\":\"move\"},{\"type\":\"wait\"}]",
+            "computer type=click", "computer x=1", "computer y=2", "run_sql input=SELECT 1", "shell command=[\"ls\",\"-l\"]", "shell commands=[\"ls\"]", "shell type=exec",
+            "tool_search query=crm"), arguments);
+    }
+
+    /**
+     * An MCP call has a status only in newer answers. Without one it is over, because the answer came after it.
+     */
+    @Test
+    public void anMcpCall_hasTheOutcomeThatItsStatusStates() {
+        String mcp = "{'type':'mcp_call','id':'mcp_1','name':'crm_lookup','server_label':'crm','arguments':'{}'";
+        respond("[" + mcp + "}," + mcp + ",'status':'completed'}," + mcp + ",'status':'failed'}," + mcp + ",'status':'incomplete'}," + mcp + ",'status':'calling'}]");
+
+        String same = "crm_lookup mcp_tool_call mcp_1 ";
+        Assert.assertEquals(Arrays.asList(same + "success null", same + "success null", same + "error null", same + "error null", same + "unknown null"), FakeOpenAi.tools());
     }
 
     /**
