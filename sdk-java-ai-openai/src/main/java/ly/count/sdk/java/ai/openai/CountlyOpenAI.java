@@ -20,7 +20,6 @@ import java.util.Set;
 import java.util.function.Function;
 import ly.count.sdk.java.internal.ai.AiAdapterCalls;
 import ly.count.sdk.java.internal.ai.AiStartedCall;
-import ly.count.sdk.java.internal.ai.AiStatus;
 
 /**
  * Records the model calls of an OpenAI client as Countly AI events: chat completions and responses, with and without
@@ -259,7 +258,7 @@ public final class CountlyOpenAI {
             try {
                 result = forward(method, args);
             } catch (Throwable error) {
-                call.failed(error);
+                call.end(error);
                 throw error;
             }
             try {
@@ -270,10 +269,10 @@ public final class CountlyOpenAI {
                     return Observed.stream(result, call);
                 }
             } catch (RuntimeException e) {
-                call.finish(AiStatus.SUCCESS, null);
+                call.end(null);
                 return result;
             }
-            call.returned(result);
+            call.answered(result);
             return result;
         }
     }

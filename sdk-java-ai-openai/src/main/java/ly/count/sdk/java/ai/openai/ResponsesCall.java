@@ -49,6 +49,7 @@ final class ResponsesCall extends ObservedCall {
     @Override
     void collectResult(JsonNode result) {
         response = result;
+        state(status(result), Json.text(result, "error", "message"));
     }
 
     /**
@@ -66,7 +67,8 @@ final class ResponsesCall extends ObservedCall {
             firstOutput();
         }
         if ("response.completed".equals(type) || "response.incomplete".equals(type) || "response.failed".equals(type)) {
-            response = Json.at(event, "response");
+            collectResult(Json.at(event, "response"));
+            over();
         }
     }
 
@@ -179,15 +181,11 @@ final class ResponsesCall extends ObservedCall {
                 }
             }
         }
-        AiStatus outcome = status;
-        if (status == AiStatus.SUCCESS) {
-            outcome = response != null ? status(response) : AiStatus.INCOMPLETE;
-        }
         JsonNode usage = Json.at(response, "usage");
         String model = Json.text(response, "model");
         return new AiInteraction().setModel(model != null ? model : requested).setModelRequested(requested).setProvider("openai").setApiBaseUrl(baseUrl)
-            .setStatus(outcome).setFinishReason(response != null ? finishReason(response, tools) : null)
-            .setError(error != null ? error : Json.text(response, "error", "message"))
+            .setStatus(status).setFinishReason(response != null ? finishReason(response, tools) : null)
+            .setError(error)
             .setUsage(usage == null ? null : new AiUsage().setInput(Json.whole(usage, "input_tokens")).setOutput(Json.whole(usage, "output_tokens"))
                 .setCacheRead(Json.whole(usage, "input_tokens_details", "cached_tokens")).setReasoning(Json.whole(usage, "output_tokens_details", "reasoning_tokens")))
             .setLatencyMs(latencyMs()).setTimeToFirstTokenMs(ttftMs()).setResponseId(Json.text(response, "id"))

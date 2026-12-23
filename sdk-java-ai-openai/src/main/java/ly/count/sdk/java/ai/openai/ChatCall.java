@@ -102,7 +102,10 @@ final class ChatCall extends ObservedCall {
                 entry[2] = (entry[2] == null ? "" : entry[2]) + (arguments == null ? "" : arguments);
             }
             String reason = Json.text(choice, "finish_reason");
-            finishReason = reason != null ? reason : finishReason;
+            if (reason != null) {
+                finishReason = reason;
+                state(AiStatus.SUCCESS, null);
+            }
         }
         readUsage(Json.at(chunk, "usage"));
     }

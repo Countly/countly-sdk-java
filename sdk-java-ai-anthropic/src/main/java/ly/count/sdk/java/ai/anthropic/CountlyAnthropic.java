@@ -16,7 +16,6 @@ import java.util.Set;
 import java.util.function.Function;
 import ly.count.sdk.java.internal.ai.AiAdapterCalls;
 import ly.count.sdk.java.internal.ai.AiStartedCall;
-import ly.count.sdk.java.internal.ai.AiStatus;
 
 /**
  * Records the message calls of an Anthropic client as Countly AI events, with and without streams, through
@@ -240,7 +239,7 @@ public final class CountlyAnthropic {
             try {
                 result = forward(method, args);
             } catch (Throwable error) {
-                call.failed(error);
+                call.end(error);
                 throw error;
             }
             try {
@@ -251,10 +250,10 @@ public final class CountlyAnthropic {
                     return Observed.stream(result, call);
                 }
             } catch (RuntimeException e) {
-                call.finish(AiStatus.SUCCESS, null);
+                call.end(null);
                 return result;
             }
-            call.returned(result);
+            call.answered(result);
             return result;
         }
     }

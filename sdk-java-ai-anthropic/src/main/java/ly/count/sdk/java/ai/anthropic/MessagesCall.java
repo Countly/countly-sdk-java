@@ -115,8 +115,14 @@ final class MessagesCall extends ObservedCall {
             }
         } else if ("message_delta".equals(type)) {
             String reason = Json.text(event, "delta", "stop_reason");
-            stopReason = reason != null ? reason : stopReason;
+            if (reason != null) {
+                stopReason = reason;
+                state(AiStatus.SUCCESS, null);
+            }
             readUsage(Json.at(event, "usage"));
+        } else if ("message_stop".equals(type)) {
+            state(AiStatus.SUCCESS, null);
+            over();
         }
     }
 

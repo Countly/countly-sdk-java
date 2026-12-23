@@ -213,7 +213,8 @@ public class CountlyOpenAITests {
 
     /**
      * Calls through withRawResponse() are recorded with their real usage: when the answer is parsed, and when it is
-     * only closed. The raw service can be taken from the client or from any service on the way.
+     * only closed. An app that took the body and closed it unread left the answer. The raw service can be taken from the
+     * client or from any service on the way.
      */
     @Test
     public void rawResponses_areRecordedWithTheirRealUsage() {
@@ -240,7 +241,7 @@ public class CountlyOpenAITests {
             assertFields(rows.get(i), "status", "success", "usage_state", "reported", "usage_input", 1200L, "usage_output", 310L, "model", "gpt-4o-mini-2024-07-18",
                 "cost_priced", "priced", "response_id", "chatcmpl-1");
         }
-        assertFields(rows.get(2), "status", "success", "usage_state", "not_reported", "model", "gpt-4o-mini", "cost_priced", "no_usage");
+        assertFields(rows.get(2), "status", "incomplete", "usage_state", "not_reported", "model", "gpt-4o-mini", "cost_priced", "no_usage");
     }
 
     /**

@@ -28,6 +28,10 @@ abstract class ObservedCall implements AiOpenCalls {
     private long lastReadAt = started;
     private long lastReadTime = System.currentTimeMillis();
     private long ended = started;
+    private AiStatus status = null;
+    private String error = null;
+    private boolean stated = false;
+    private boolean over = false;
     private boolean done = false;
 
     /**
@@ -96,12 +100,32 @@ abstract class ObservedCall implements AiOpenCalls {
     }
 
     /**
-     * Reads one stream item without ever throwing.
+     * States the outcome that the answer names. It holds when nothing else is heard of the call.
+     *
+     * @param status the outcome
+     * @param error the error message, {@code null} for none
+     */
+    final void state(AiStatus status, String error) {
+        this.stated = true;
+        this.status = status;
+        this.error = error;
+    }
+
+    /**
+     * Says that nothing can follow in the stream that belongs to the call.
+     */
+    final void over() {
+        over = true;
+    }
+
+    /**
+     * Reads one item of a stream, never throwing, and records the call when it was the last one.
      *
      * @param item the item
      */
     final void onItem(Object item) {
         JsonNode read = Json.tree(item);
+        boolean last;
         synchronized (lock) {
             if (done) {
                 return;
@@ -113,16 +137,23 @@ abstract class ObservedCall implements AiOpenCalls {
             } catch (RuntimeException ignored) {
                 // an item that cannot be read still reaches the app
             }
+            last = over;
+            if (last) {
+                settle(AiStatus.INCOMPLETE);
+            }
+        }
+        if (last) {
+            record(null);
         }
     }
 
     /**
-     * Records a call that returned an answer.
+     * Records a call that got a complete answer: a success, unless the answer states something else.
      *
-     * @param result the answer
+     * @param answer the answer
      */
-    final void returned(Object result) {
-        JsonNode read = Json.tree(result);
+    final void answered(Object answer) {
+        JsonNode read = Json.tree(answer);
         synchronized (lock) {
             if (done) {
                 return;
@@ -132,39 +163,47 @@ abstract class ObservedCall implements AiOpenCalls {
             } catch (RuntimeException ignored) {
                 // an answer that cannot be read is still a successful call
             }
-            end(System.nanoTime());
+            settle(AiStatus.SUCCESS);
         }
-        record(AiStatus.SUCCESS, null, null);
+        record(null);
     }
 
     /**
-     * Records a call that threw: an error, or incomplete when it was cancelled or interrupted.
+     * Records a call that is over: with the outcome that its stream stated, as an error when a failure ended it, and else as
+     * incomplete. A call that the app cancels or leaves makes no error.
      *
-     * @param error what the call threw
+     * @param failure what the library threw, {@code null} when it threw nothing
      */
-    final void failed(Throwable error) {
-        if (error instanceof CancellationException || error instanceof InterruptedException || Thread.currentThread().isInterrupted()) {
-            finish(AiStatus.INCOMPLETE, null);
-            return;
-        }
-        String message = error.getMessage();
-        finish(AiStatus.ERROR, message != null && !message.isEmpty() ? message : error.getClass().getSimpleName());
-    }
-
-    /**
-     * Records the call once; later calls do nothing.
-     *
-     * @param status the outcome
-     * @param error the error message, {@code null} for none
-     */
-    final void finish(AiStatus status, String error) {
+    final void end(Throwable failure) {
+        boolean failed = failure != null && !(failure instanceof CancellationException) && !(failure instanceof InterruptedException)
+            && !Thread.currentThread().isInterrupted();
         synchronized (lock) {
             if (done) {
                 return;
             }
-            end(System.nanoTime());
+            if (failed && !(status == AiStatus.ERROR && error != null)) {
+                String message = failure.getMessage();
+                state(AiStatus.ERROR, message != null && !message.isEmpty() ? message : failure.getClass().getSimpleName());
+            }
+            settle(AiStatus.INCOMPLETE);
         }
-        record(status, error, null);
+        record(null);
+    }
+
+    /**
+     * Settles the outcome of a call whose answer the app leaves. This comes before the library closes the answer: closing can
+     * end the stream for the thread that reads it, which would look like an end of its own.
+     *
+     * @return whether the caller has to {@link #record} the call after the library closed the answer
+     */
+    final boolean leave() {
+        synchronized (lock) {
+            if (done) {
+                return false;
+            }
+            settle(AiStatus.INCOMPLETE);
+            return true;
+        }
     }
 
     /**
@@ -177,8 +216,8 @@ abstract class ObservedCall implements AiOpenCalls {
     }
 
     /**
-     * Records a call that is still open. The app did not read a dropped answer any more, so its call ended with the last
-     * item that was read.
+     * Records a call that is still open, with what is known of it. The app did not read a dropped answer any more, so its
+     * call ended with the last item that was read.
      *
      * @param dropped whether the app dropped the answer
      */
@@ -188,29 +227,29 @@ abstract class ObservedCall implements AiOpenCalls {
             if (done) {
                 return;
             }
-            end(dropped ? lastReadAt : System.nanoTime());
+            settle(AiStatus.INCOMPLETE);
+            ended = dropped ? lastReadAt : ended;
         }
-        record(AiStatus.INCOMPLETE, null, dropped ? lastReadTime : null);
+        record(dropped ? lastReadTime : null);
     }
 
     /**
-     * Marks the call as done, with the lock held. Whoever does it records the call after leaving the lock.
+     * Ends the call, with the lock held. Whoever does it records the call after leaving the lock.
      *
-     * @param at when the call ended
+     * @param otherwise the outcome when the answer stated none
      */
-    private void end(long at) {
+    private void settle(AiStatus otherwise) {
+        status = stated ? status : otherwise;
+        ended = System.nanoTime();
         done = true;
-        ended = at;
     }
 
     /**
-     * Records a call that is done. Nothing changes its state any more, so this needs no lock.
+     * Records a call that is settled. Nothing changes its state any more, so this needs no lock.
      *
-     * @param status the outcome
-     * @param error the error message, {@code null} for none
      * @param endedAt when the call ended, {@code null} for now
      */
-    private void record(AiStatus status, String error, Long endedAt) {
+    final void record(Long endedAt) {
         start.forget(this);
         try {
             AiInteraction interaction = build(status, error);
@@ -224,9 +263,9 @@ abstract class ObservedCall implements AiOpenCalls {
     }
 
     /**
-     * Whether the call was recorded.
+     * Whether the outcome of the call is settled.
      *
-     * @return {@code true} once recorded
+     * @return {@code true} once it is
      */
     final boolean isDone() {
         synchronized (lock) {

@@ -7,7 +7,6 @@ import java.util.Spliterator;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
-import ly.count.sdk.java.internal.ai.AiStatus;
 
 /**
  * The observed forms of a stream and of a raw answer: they behave like the library's and record the call when it
@@ -19,6 +18,24 @@ final class Observed {
     }
 
     /**
+     * Closes an answer for the app and records its call: its outcome is settled before the library closes the answer, and it
+     * is recorded when the answer is closed.
+     *
+     * @param call the observed call
+     * @param close closes the answer
+     */
+    private static void close(ObservedCall call, Runnable close) {
+        boolean left = call.leave();
+        try {
+            close.run();
+        } finally {
+            if (left) {
+                call.record(null);
+            }
+        }
+    }
+
+    /**
      * A stream that records the call when it ends, fails or is closed before its end.
      *
      * @param result the library's stream
@@ -27,7 +44,7 @@ final class Observed {
      */
     static Object stream(Object result, ObservedCall call) {
         if (!(result instanceof StreamResponse)) {
-            call.returned(result);
+            call.answered(result);
             return result;
         }
         StreamForwarder observed = new StreamForwarder((StreamResponse<?>) result, call);
@@ -67,7 +84,7 @@ final class Observed {
         }
 
         /**
-         * Hands out the items observed, records a stream closed before its end as incomplete, and forwards the rest.
+         * Hands out the items observed, records a stream that the app closes, and forwards the rest.
          *
          * @param method the method
          * @param args its arguments
@@ -78,14 +95,11 @@ final class Observed {
         Object handle(Method method, Object[] args) throws Throwable {
             if ("stream".equals(method.getName()) && args.length == 0) {
                 Stream<?> inner = (Stream<?>) forward(method, args);
-                return StreamSupport.stream(new ObservedItems<>(inner.spliterator(), this), false).onClose(inner::close);
+                return StreamSupport.stream(new ObservedItems<>(inner.spliterator(), this), false).onClose(() -> Observed.close(call, inner::close));
             }
             if ("close".equals(method.getName()) && args.length == 0) {
-                try {
-                    return forward(method, args);
-                } finally {
-                    call.finish(AiStatus.INCOMPLETE, null);
-                }
+                close(call, ((StreamResponse<?>) target)::close);
+                return null;
             }
             return forward(method, args);
         }
@@ -129,22 +143,24 @@ final class Observed {
                 return forward(method, args);
             }
             if ("close".equals(name) && args.length == 0) {
-                try {
-                    if (!call.isDone() && !call.stream && !bodyHandedOut) {
-                        call.returned(((HttpResponseFor<?>) target).parse());
-                    }
-                } catch (RuntimeException e) {
-                    call.failed(e);
-                } finally {
-                    try {
-                        forward(method, args);
-                    } finally {
-                        call.finish(call.stream ? AiStatus.INCOMPLETE : AiStatus.SUCCESS, null);
-                    }
+                if (!call.isDone() && !call.stream && !bodyHandedOut) {
+                    readAnswer();
                 }
+                close(call, ((HttpResponseFor<?>) target)::close);
                 return null;
             }
             return forward(method, args);
+        }
+
+        /**
+         * Parses an answer that the app closes unread, because its tokens are spent all the same.
+         */
+        private void readAnswer() {
+            try {
+                call.answered(((HttpResponseFor<?>) target).parse());
+            } catch (RuntimeException e) {
+                call.end(e);
+            }
         }
 
         /**
@@ -161,12 +177,12 @@ final class Observed {
             try {
                 parsed = forward(method, args);
             } catch (Throwable error) {
-                call.failed(error);
+                call.end(error);
                 throw error;
             }
             if (!call.stream) {
                 if (!call.isDone()) {
-                    call.returned(parsed);
+                    call.answered(parsed);
                 }
                 return parsed;
             }
@@ -180,8 +196,8 @@ final class Observed {
     }
 
     /**
-     * The items of a stream: each is read before the app gets it, the end records the call as a success, a failure of
-     * the stream as an error and a failure in the app's own code as incomplete.
+     * The items of a stream: each is read before the app gets it, and the call is recorded when the stream ends or fails. A
+     * failure in the app's own code is no error of the call.
      *
      * @param <T> the item type
      */
@@ -218,15 +234,11 @@ final class Observed {
                     inApp[0] = false;
                 });
             } catch (RuntimeException | Error e) {
-                if (inApp[0]) {
-                    response.call.finish(AiStatus.INCOMPLETE, null);
-                } else {
-                    response.call.failed(e);
-                }
+                response.call.end(inApp[0] ? null : e);
                 throw e;
             }
             if (!advanced) {
-                response.call.finish(AiStatus.SUCCESS, null);
+                response.call.end(null);
             }
             return advanced;
         }
