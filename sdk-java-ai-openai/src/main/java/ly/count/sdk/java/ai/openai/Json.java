@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.openai.core.ObjectMappers;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Supplier;
 import ly.count.sdk.java.internal.ai.AiAdapterCalls;
 
 /**
@@ -34,15 +33,15 @@ final class Json {
     }
 
     /**
-     * The body of a request, read without ever throwing.
+     * The JSON body of a request.
      *
-     * @param body reads the body
-     * @return the body, {@code null} when it cannot be read
+     * @param params the library's request, of any service
+     * @return the JSON, {@code null} when it cannot be read
      */
-    static Object body(Supplier<Object> body) {
+    static JsonNode request(Object params) {
         try {
-            return body.get();
-        } catch (RuntimeException | LinkageError | StackOverflowError e) {
+            return tree(params.getClass().getMethod("_body").invoke(params));
+        } catch (ReflectiveOperationException | RuntimeException e) {
             return null;
         }
     }

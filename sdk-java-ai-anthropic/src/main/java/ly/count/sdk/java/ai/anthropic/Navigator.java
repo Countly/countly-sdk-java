@@ -1,0 +1,151 @@
+package ly.count.sdk.java.ai.anthropic;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import java.lang.invoke.MethodHandle;
+import java.lang.reflect.Method;
+import ly.count.sdk.java.internal.ai.AiAdapterCalls;
+import ly.count.sdk.java.internal.ai.AiStartedCall;
+
+/**
+ * Stands in for a client or a service of the library: it hands out observed what leads to a model call, and records the model
+ * calls. Every form of a call ends in one method that the library's service itself has, so that one is recorded.
+ */
+class Navigator extends Forwarder {
+    private static final String RAW = "$WithRawResponse";
+    final String baseUrl;
+    private final CallFactory calls;
+
+    /**
+     * Makes the observed call of a request.
+     */
+    interface CallFactory {
+        /**
+         * Makes the observed call.
+         *
+         * @param start the start of the call, with its user and its run
+         * @param request the JSON of the request body, {@code null} when it cannot be read
+         * @param baseUrl the base URL of the client, {@code null} when unknown
+         * @param stream whether the call streams its answer
+         * @return the observed call
+         */
+        ObservedCall create(AiStartedCall start, JsonNode request, String baseUrl, boolean stream);
+    }
+
+    /**
+     * Stands in for a client or a service.
+     *
+     * @param target the library's client or service
+     * @param baseUrl the base URL of the client, {@code null} when unknown
+     * @param calls makes the observed calls of a service, {@code null} when the target makes no model call itself
+     */
+    Navigator(Object target, String baseUrl, CallFactory calls) {
+        super(target);
+        this.baseUrl = baseUrl;
+        this.calls = calls;
+    }
+
+    /**
+     * The name of the service that an interface belongs to. The service for raw answers makes the same calls.
+     *
+     * @param type the interface
+     * @return the class name of the service
+     */
+    static String serviceName(Class<?> type) {
+        String name = type.getName();
+        return name.endsWith(RAW) ? name.substring(0, name.length() - RAW.length()) : name;
+    }
+
+    /**
+     * Records the model calls, runs the library's code of the other forms of a call on the observed service, hands out
+     * observed what leads to a model call, and forwards the rest.
+     *
+     * @param self the client or service that the app has
+     * @param method the method
+     * @param args its arguments
+     * @return what the call returns
+     * @throws Throwable what the library's call throws
+     */
+    @Override
+    Object handle(Object self, Method method, Object[] args) throws Throwable {
+        if (calls != null) {
+            MethodHandle code = interfaceCode(self, method);
+            if (code != null) {
+                return code.invokeWithArguments(args);
+            }
+            if ("create".equals(method.getName())) {
+                return record(method, args, false);
+            }
+            if ("createStreaming".equals(method.getName())) {
+                return record(method, args, true);
+            }
+        }
+        return observed(method.getReturnType(), forward(method, args));
+    }
+
+    /**
+     * The observed form of what the library handed out.
+     *
+     * @param type the type that the library's method returns
+     * @param result what it returned
+     * @return the observed form, or the result as it is when it leads to no model call
+     */
+    private Object observed(Class<?> type, Object result) {
+        if (result == null || isObserved(result)) {
+            return result;
+        }
+        try {
+            Navigator next = CountlyAnthropic.navigator(type, result, baseUrl);
+            return next == null ? result : proxy(type, next);
+        } catch (RuntimeException | LinkageError e) {
+            AiAdapterCalls.warn(CountlyAnthropic.ADAPTER, "the calls of a service can't be observed: " + e);
+            return result;
+        }
+    }
+
+    /**
+     * Makes a model call and records it: a raw answer when it is read or closed, a stream when it ends or is closed, any
+     * other answer at once.
+     *
+     * @param method the method
+     * @param args its arguments
+     * @param stream whether the call streams its answer
+     * @return what the library returned, or the observed form of a raw answer or a stream
+     * @throws Throwable what the library threw
+     */
+    private Object record(Method method, Object[] args, boolean stream) throws Throwable {
+        ObservedCall call = start(args, stream);
+        if (call == null) {
+            return forward(method, args);
+        }
+        Object result;
+        try {
+            result = forward(method, args);
+        } catch (Throwable error) {
+            call.end(error);
+            throw error;
+        }
+        return Observed.result(result, call);
+    }
+
+    /**
+     * Starts the record of a model call that is about to be made.
+     *
+     * @param args the arguments of the call, the request comes first
+     * @param stream whether the call streams its answer
+     * @return the observed call, {@code null} when it is not recorded
+     */
+    private ObservedCall start(Object[] args, boolean stream) {
+        try {
+            AiStartedCall start = AiAdapterCalls.start(CountlyAnthropic.ADAPTER, CountlyAnthropic.VERSION, null, null);
+            if (start == null) {
+                return null;
+            }
+            ObservedCall call = calls.create(start, args.length == 0 ? null : Json.request(args[0]), baseUrl, stream);
+            call.keep(null);
+            return call;
+        } catch (RuntimeException | LinkageError | StackOverflowError e) {
+            AiAdapterCalls.warn(CountlyAnthropic.ADAPTER, "a call is not recorded: " + e);
+            return null;
+        }
+    }
+}

@@ -9,10 +9,10 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
+import ly.count.sdk.java.internal.ai.AiAdapterCalls;
 
 /**
- * The observed forms of a stream and of a raw answer: they behave like the library's and record the call when it
- * ends.
+ * The observed forms of a stream and of a raw answer: they behave like the library's and record the call when it ends.
  */
 final class Observed {
 
@@ -38,40 +38,38 @@ final class Observed {
     }
 
     /**
-     * A stream that records the call when it ends, fails or is closed before its end.
+     * The observed form of what a model call returned: a raw answer records the call when the app reads or closes it, a
+     * stream when it ends, fails or is closed. Any other answer is complete, so its call is recorded now.
      *
-     * @param result the library's stream
+     * @param result what the library returned
      * @param call the observed call
-     * @return the observed stream, or the result as it is when it is not a stream
+     * @return the observed form, or the result as it is
      */
-    static Object stream(Object result, ObservedCall call) {
-        if (!(result instanceof StreamResponse)) {
-            call.answered(result);
+    static Object result(Object result, ObservedCall call) {
+        try {
+            if (result instanceof HttpResponseFor) {
+                RawForwarder raw = new RawForwarder((HttpResponseFor<?>) result, call);
+                call.keep(raw);
+                return Forwarder.proxy(HttpResponseFor.class, raw);
+            }
+            if (result instanceof StreamResponse) {
+                StreamForwarder stream = new StreamForwarder((StreamResponse<?>) result, call);
+                call.keep(stream);
+                return Forwarder.proxy(StreamResponse.class, stream);
+            }
+        } catch (RuntimeException | LinkageError e) {
+            AiAdapterCalls.warn(CountlyOpenAI.ADAPTER, "an answer can't be observed: " + e);
+            call.answered(null);
             return result;
         }
-        StreamForwarder observed = new StreamForwarder((StreamResponse<?>) result, call);
-        call.keep(observed);
-        return CountlyOpenAI.proxy(StreamResponse.class, result, observed);
-    }
-
-    /**
-     * A raw answer that records the call with its real usage when the app parses it, reads its body or closes it. The answer
-     * is parsed for the call when the app closes it unread.
-     *
-     * @param result the library's raw answer
-     * @param call the observed call
-     * @return the observed raw answer
-     */
-    static Object rawResponse(HttpResponseFor<?> result, ObservedCall call) {
-        RawForwarder observed = new RawForwarder(result, call);
-        call.keep(observed);
-        return CountlyOpenAI.proxy(HttpResponseFor.class, result, observed);
+        call.answered(result);
+        return result;
     }
 
     /**
      * Forwards the calls of a stream and observes its items.
      */
-    static final class StreamForwarder extends CountlyOpenAI.Forwarder {
+    static final class StreamForwarder extends Forwarder {
         private final ObservedCall call;
 
         /**
@@ -88,13 +86,14 @@ final class Observed {
         /**
          * Hands out the items observed, records a stream that the app closes, and forwards the rest.
          *
+         * @param self the object that the app has
          * @param method the method
          * @param args its arguments
          * @return what the call returns
          * @throws Throwable what the library's call throws
          */
         @Override
-        Object handle(Method method, Object[] args) throws Throwable {
+        Object handle(Object self, Method method, Object[] args) throws Throwable {
             if ("stream".equals(method.getName()) && args.length == 0) {
                 Stream<?> inner = (Stream<?>) forward(method, args);
                 return StreamSupport.stream(new ObservedItems<>(inner.spliterator(), this), false).onClose(() -> Observed.close(call, inner::close));
@@ -110,7 +109,7 @@ final class Observed {
     /**
      * Forwards the calls of a raw answer and records the call from what the app reads of it.
      */
-    static final class RawForwarder extends CountlyOpenAI.Forwarder {
+    static final class RawForwarder extends Forwarder {
         private final ObservedCall call;
         private final AtomicReference<Object> stream = new AtomicReference<>();
         private final AtomicReference<InputStream> body = new AtomicReference<>();
@@ -130,13 +129,14 @@ final class Observed {
         /**
          * Records the call when the answer is parsed, read or closed, and forwards every call.
          *
+         * @param self the object that the app has
          * @param method the method
          * @param args its arguments
          * @return what the call returns
          * @throws Throwable what the library's call throws
          */
         @Override
-        Object handle(Method method, Object[] args) throws Throwable {
+        Object handle(Object self, Method method, Object[] args) throws Throwable {
             String name = method.getName();
             if ("parse".equals(name) && args.length == 0) {
                 readByApp = true;
@@ -206,7 +206,7 @@ final class Observed {
                 return parsed;
             }
             if (stream.get() == null) {
-                stream.compareAndSet(null, Observed.stream(parsed, call));
+                stream.compareAndSet(null, Observed.result(parsed, call));
             }
             return stream.get();
         }

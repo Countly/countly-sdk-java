@@ -15,6 +15,6 @@ Countly.instance().init(config);
 AnthropicClient client = CountlyAnthropic.observe(AnthropicOkHttpClient.fromEnv());
 ```
 
-Message calls made through the returned client are recorded, streamed or not, and through `withRawResponse()` too.
-The async client, the beta services and structured outputs are not recorded.
+Message calls made through the returned client are recorded in every form: streamed or not, with a class for the answer, of the beta service with its tool runner and message threads, and through `withRawResponse()`.
+The async client and the other services are not recorded.
 In backend mode, set `config.ai.setDeviceIdProvider(...)` so each call goes under the user it serves.
