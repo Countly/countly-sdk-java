@@ -155,6 +155,21 @@ public class OpenAiResponsesTests {
     }
 
     /**
+     * The cache writes of a response are a part of its input.
+     */
+    @Test
+    public void cacheWrites_areAPartOfTheInput() {
+        api.answer(FakeOpenAi.response("completed", "[]", ",'model':'gpt-5.6-terra','usage':{'input_tokens':100,"
+            + "'input_tokens_details':{'cached_tokens':20,'cache_write_tokens':30},'output_tokens':5,'output_tokens_details':{'reasoning_tokens':0},'total_tokens':105}"));
+        api.client().responses().create(REQUEST);
+
+        Assert.assertEquals(Collections.singletonList("100 50 20 30 5 0 105"),
+            FakeOpenAi.calls("usage_input", "usage_input_fresh", "usage_cache_read", "usage_cache_write", "usage_output", "usage_reasoning", "usage_total"));
+        Map<String, Object> row = AiTestSdk.events(FakeOpenAi.INTERACTION).get(0);
+        Assert.assertEquals(0.000239, ((Number) row.get("cost_total")).doubleValue(), 1e-12);
+    }
+
+    /**
      * Makes a call that gets a completed response.
      *
      * @param output its output items, with single quotes

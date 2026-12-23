@@ -6,6 +6,8 @@ import com.openai.models.chat.completions.ChatCompletionChunk;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.Map;
 import java.util.stream.Stream;
 import ly.count.sdk.java.internal.AiTestSdk;
 import org.junit.After;
@@ -141,6 +143,20 @@ public class OpenAiChatTests {
 
             Assert.assertEquals(Arrays.asList("lookup function_call a unknown null id=1", "lookup function_call b unknown null id=2"), FakeOpenAi.tools());
         }
+    }
+
+    /**
+     * Cache writes and images are parts of the input, with their own counts.
+     */
+    @Test
+    public void cacheWritesAndImages_arePartsOfTheInput() {
+        complete("[{'index':0,'message':{'role':'assistant','content':'Hi'},'finish_reason':'stop'}]", ",'model':'gpt-5.6-terra','usage':{'prompt_tokens':100,"
+            + "'completion_tokens':5,'total_tokens':105,'prompt_tokens_details':{'cached_tokens':20,'cache_write_tokens':30,'image_tokens':10}}");
+
+        Assert.assertEquals(Collections.singletonList("100 40 20 30 10 5 105"),
+            FakeOpenAi.calls("usage_input", "usage_input_fresh", "usage_cache_read", "usage_cache_write", "usage_input_image", "usage_output", "usage_total"));
+        Map<String, Object> row = AiTestSdk.events(FakeOpenAi.INTERACTION).get(0);
+        Assert.assertEquals(0.000239, ((Number) row.get("cost_total")).doubleValue(), 1e-12);
     }
 
     /**

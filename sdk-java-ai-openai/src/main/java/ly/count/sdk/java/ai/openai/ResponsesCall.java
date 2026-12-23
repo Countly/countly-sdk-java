@@ -246,7 +246,8 @@ final class ResponsesCall extends ObservedCall {
             .setStatus(status).setFinishReason(response != null ? finishReason(response, output) : null)
             .setError(error)
             .setUsage(usage == null ? null : new AiUsage().setInput(Json.whole(usage, "input_tokens")).setOutput(Json.whole(usage, "output_tokens"))
-                .setCacheRead(Json.whole(usage, "input_tokens_details", "cached_tokens")).setReasoning(Json.whole(usage, "output_tokens_details", "reasoning_tokens")))
+                .setCacheRead(Json.whole(usage, "input_tokens_details", "cached_tokens"))
+                .setCacheWrite(Json.whole(usage, "input_tokens_details", "cache_write_tokens")).setReasoning(Json.whole(usage, "output_tokens_details", "reasoning_tokens")))
             .setLatencyMs(latencyMs()).setTimeToFirstTokenMs(ttftMs()).setResponseId(Json.text(response, "id"))
             .setRequestConfig(requestConfig("max_output_tokens")).setTools(tools(output)).setTextInput(Json.promptText(Json.at(request, "input")))
             .setTextOutput(text.text()).setTextReasoning(reasoning.text());

@@ -57,7 +57,9 @@ final class ChatCall extends ObservedCall {
             return;
         }
         usage = new AiUsage().setInput(Json.whole(node, "prompt_tokens")).setOutput(Json.whole(node, "completion_tokens"))
-            .setCacheRead(Json.whole(node, "prompt_tokens_details", "cached_tokens")).setInputAudio(Json.whole(node, "prompt_tokens_details", "audio_tokens"))
+            .setCacheRead(Json.whole(node, "prompt_tokens_details", "cached_tokens"))
+            .setCacheWrite(Json.whole(node, "prompt_tokens_details", "cache_write_tokens"))
+            .setInputAudio(Json.whole(node, "prompt_tokens_details", "audio_tokens")).setInputImage(Json.whole(node, "prompt_tokens_details", "image_tokens"))
             .setReasoning(Json.whole(node, "completion_tokens_details", "reasoning_tokens"))
             .setOutputAudio(Json.whole(node, "completion_tokens_details", "audio_tokens"));
     }
