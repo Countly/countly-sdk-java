@@ -154,11 +154,11 @@ final class Json {
      *
      * @param node the start
      * @param path field names, or positions as integers
-     * @return the number, {@code null} when it is not a whole number
+     * @return the number, {@code null} when it is not a whole number that a long can hold
      */
     static Long whole(JsonNode node, Object... path) {
         JsonNode value = at(node, path);
-        return value != null && value.isIntegralNumber() ? value.asLong() : null;
+        return value != null && value.isIntegralNumber() && value.canConvertToLong() ? value.asLong() : null;
     }
 
     /**
@@ -170,10 +170,7 @@ final class Json {
      */
     static Number number(JsonNode node, Object... path) {
         JsonNode value = at(node, path);
-        if (value == null || !value.isNumber()) {
-            return null;
-        }
-        return value.isIntegralNumber() ? (Number) value.asLong() : (Number) value.asDouble();
+        return value != null && value.isNumber() ? value.numberValue() : null;
     }
 
     /**

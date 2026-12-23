@@ -226,6 +226,16 @@ public class OpenAiChatTests {
     }
 
     /**
+     * A count that is larger than any number of tokens is left out, instead of being recorded as another number.
+     */
+    @Test
+    public void aCountThatNoNumberCanHold_isLeftOut() {
+        complete("[]", ",'usage':{'prompt_tokens':99999999999999999999,'completion_tokens':2}");
+
+        Assert.assertEquals(Collections.singletonList("null 2 2"), FakeOpenAi.calls("usage_input", "usage_output", "usage_total"));
+    }
+
+    /**
      * Makes a chat call that gets an answer.
      *
      * @param choices the choices, with single quotes
