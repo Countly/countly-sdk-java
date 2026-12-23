@@ -1,0 +1,172 @@
+package ly.count.sdk.java.ai.langchain4j;
+
+import dev.langchain4j.agent.tool.ToolExecutionRequest;
+import dev.langchain4j.data.message.AiMessage;
+import dev.langchain4j.data.message.ChatMessage;
+import dev.langchain4j.data.message.Content;
+import dev.langchain4j.data.message.TextContent;
+import dev.langchain4j.data.message.UserMessage;
+import dev.langchain4j.model.ModelProvider;
+import dev.langchain4j.model.chat.request.ChatRequest;
+import dev.langchain4j.model.chat.response.ChatResponse;
+import dev.langchain4j.model.output.FinishReason;
+import dev.langchain4j.model.output.TokenUsage;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import ly.count.sdk.java.internal.ai.AiAdapterCalls;
+import ly.count.sdk.java.internal.ai.AiInteraction;
+import ly.count.sdk.java.internal.ai.AiRequestConfig;
+import ly.count.sdk.java.internal.ai.AiStatus;
+import ly.count.sdk.java.internal.ai.AiToolCall;
+import ly.count.sdk.java.internal.ai.AiUsage;
+
+/**
+ * One model call, from its request to its answer.
+ */
+final class ModelCall {
+
+    private static final Map<ModelProvider, String> PROVIDERS = new HashMap<>();
+
+    static {
+        PROVIDERS.put(ModelProvider.OPEN_AI, "openai");
+        PROVIDERS.put(ModelProvider.AZURE_OPEN_AI, "openai");
+        PROVIDERS.put(ModelProvider.ANTHROPIC, "anthropic");
+        PROVIDERS.put(ModelProvider.GOOGLE_AI_GEMINI, "google");
+        PROVIDERS.put(ModelProvider.GOOGLE_GENAI, "google");
+        PROVIDERS.put(ModelProvider.GOOGLE_VERTEX_AI_GEMINI, "google");
+        PROVIDERS.put(ModelProvider.MISTRAL_AI, "mistral");
+        PROVIDERS.put(ModelProvider.COHERE, "cohere");
+    }
+
+    final Run run;
+    final List<Tool> tools = new ArrayList<>();
+    final AiInteraction interaction;
+    private final ModelProvider library;
+    private final String requestedModel;
+    private final long started = System.nanoTime();
+
+    /**
+     * Starts the timer of a call and reads its request.
+     *
+     * @param run the run it belongs to, or its own
+     * @param request the request
+     * @param library the provider LangChain4j names
+     * @param baseUrl the base URL the model calls, {@code null} when unknown
+     * @param deviceId the device ID the app gave for this call alone, {@code null} for the one of the run
+     * @param threadId the conversation the app gave for this call alone, {@code null} for the one of the run
+     */
+    ModelCall(Run run, ChatRequest request, ModelProvider library, String baseUrl, String deviceId, String threadId) {
+        this.run = run;
+        this.library = library;
+        this.requestedModel = request.modelName();
+        this.interaction = new AiInteraction().setApiBaseUrl(baseUrl).setRequestConfig(settings(request)).setTextInput(promptText(request.messages()))
+            .setDeviceId(deviceId).setThreadId(threadId != null ? threadId : run.threadId).setTraceId(run.start.runId());
+    }
+
+    /**
+     * Adds the outcome of the call and what the answer says.
+     *
+     * @param response the answer, {@code null} when there is none
+     * @param status the outcome
+     * @param error the error message, {@code null} for none
+     */
+    void end(ChatResponse response, AiStatus status, String error) {
+        interaction.setLatencyMs((System.nanoTime() - started) / 1_000_000.0).setStatus(status).setError(error);
+        String model = response != null && response.modelName() != null ? response.modelName() : requestedModel;
+        interaction.setModel(model).setProvider(AiAdapterCalls.providerFromModel(model) == null && library != null ? PROVIDERS.get(library) : null);
+        if (response == null) {
+            return;
+        }
+        TokenUsage tokens = response.tokenUsage();
+        interaction.setResponseId(response.id()).setFinishReason(finishReason(response.finishReason()))
+            .setUsage(tokens == null ? null : new AiUsage().setInput(tokens.inputTokenCount()).setOutput(tokens.outputTokenCount()));
+        AiMessage message = response.aiMessage();
+        if (message == null) {
+            return;
+        }
+        interaction.setTextOutput(message.text()).setTextReasoning(message.thinking());
+        for (ToolExecutionRequest request : message.toolExecutionRequests()) {
+            if (Tool.isNamed(request)) {
+                tools.add(new Tool(request));
+            }
+        }
+    }
+
+    /**
+     * Records the call, with the tools it asked for and what is known of their outcomes.
+     */
+    void record() {
+        List<AiToolCall> calls = new ArrayList<>();
+        for (Tool tool : tools) {
+            calls.add(tool.call);
+        }
+        run.start.recordInteraction(interaction.setTools(calls));
+    }
+
+    /**
+     * The settings of a call.
+     *
+     * @param request the request
+     * @return the settings
+     */
+    private static AiRequestConfig settings(ChatRequest request) {
+        return new AiRequestConfig().setTemperature(request.temperature()).setTopP(request.topP()).setMaxTokens(request.maxOutputTokens())
+            .setFrequencyPenalty(request.frequencyPenalty()).setPresencePenalty(request.presencePenalty());
+    }
+
+    /**
+     * The finish reason in the words the providers use.
+     *
+     * @param reason LangChain4j's reason
+     * @return the reason, {@code null} when not reported
+     */
+    private static String finishReason(FinishReason reason) {
+        if (reason == null) {
+            return null;
+        }
+        return reason == FinishReason.TOOL_EXECUTION ? "tool_calls" : reason.name().toLowerCase(Locale.ROOT);
+    }
+
+    /**
+     * The preview text of the messages: the text of the user and assistant messages.
+     *
+     * @param messages the messages
+     * @return the text, {@code null} when there is none
+     */
+    private static String promptText(List<ChatMessage> messages) {
+        List<String[]> roles = new ArrayList<>();
+        for (ChatMessage message : messages) {
+            if (message instanceof UserMessage) {
+                roles.add(new String[] { "user", userText((UserMessage) message) });
+            } else if (message instanceof AiMessage) {
+                roles.add(new String[] { "assistant", ((AiMessage) message).text() });
+            }
+        }
+        return AiAdapterCalls.messagesText(roles);
+    }
+
+    /**
+     * The text of a user message: its text parts, one space apart.
+     *
+     * @param message the message
+     * @return the text
+     */
+    private static String userText(UserMessage message) {
+        if (message.hasSingleText()) {
+            return message.singleText();
+        }
+        StringBuilder out = new StringBuilder();
+        for (Content content : message.contents()) {
+            if (content instanceof TextContent && ((TextContent) content).text() != null && !((TextContent) content).text().isEmpty()) {
+                if (out.length() > 0) {
+                    out.append(' ');
+                }
+                out.append(((TextContent) content).text());
+            }
+        }
+        return out.toString();
+    }
+}
