@@ -170,6 +170,42 @@ public class OpenAiResponsesTests {
     }
 
     /**
+     * A stream that is left before its final event keeps what had arrived: the ID and the model of the response, its text, its
+     * reasoning and its tool calls.
+     */
+    @Test
+    public void aStreamLeftEarly_keepsWhatHadArrived() {
+        String place = ",'item_id':'i1','output_index':1,'content_index':0,'logprobs':[],'delta':";
+        String summary = ",'item_id':'rs_1','output_index':0,'summary_index':0,'delta':";
+        String function = ",'output_index':2,'item':{'type':'function_call','id':'fc_1','call_id':'call_9','name':'lookup','status':'in_progress','arguments':";
+        stream(CREATED, FakeOpenAi.event("response.output_item.added", ",'output_index':0,'item':{'type':'reasoning','id':'rs_1','summary':[]}"),
+            FakeOpenAi.event("response.reasoning_summary_text.delta", summary + "'Check '"), FakeOpenAi.event("response.reasoning_summary_text.delta", summary + "'the order'"),
+            FakeOpenAi.event("response.output_item.added", ",'output_index':1,'item':{'type':'message','id':'i1','role':'assistant','status':'in_progress','content':[]}"),
+            FakeOpenAi.event("response.output_text.delta", place + "'Hel'"), FakeOpenAi.event("response.output_text.delta", place + "'lo'"),
+            FakeOpenAi.event("response.output_item.added", function + "''}"), FakeOpenAi.event("response.output_item.done", function + "'{\\'id\\':\\'A-7\\'}'}"),
+            FakeOpenAi.event("response.output_item.added",
+                ",'output_index':3,'item':{'type':'mcp_call','id':'mcp_1','name':'crm_lookup','server_label':'crm','arguments':'','status':'in_progress'}"));
+
+        Assert.assertEquals(Collections.singletonList("incomplete not_reported resp_1 gpt-4o-2024-08-06 gpt-4o Hello Check the order"), FakeOpenAi.calls("status", "finish_reason",
+            "response_id", "model", "model_requested", "text_output_preview", "text_reasoning_preview"));
+        Assert.assertEquals(Arrays.asList("lookup function_call call_9 unknown null id=A-7", "crm_lookup mcp_tool_call mcp_1 unknown null"), FakeOpenAi.tools());
+    }
+
+    /**
+     * The final event has the whole answer, so it replaces what the stream had brought. A final event without an output, such as
+     * the one of a failed response, does not.
+     */
+    @Test
+    public void theFinalEvent_replacesWhatTheStreamBrought() {
+        String delta = FakeOpenAi.event("response.output_text.delta", ",'item_id':'i1','output_index':0,'content_index':0,'logprobs':[],'delta':'Hel'");
+        String message = "[{'type':'message','id':'i1','role':'assistant','status':'completed','content':[{'type':'output_text','text':'Hello','annotations':[]}]}]";
+        stream(CREATED, delta, FakeOpenAi.event("response.completed", ",'response':" + FakeOpenAi.response("completed", message, "")));
+        stream(CREATED, delta, FakeOpenAi.event("response.failed", ",'response':" + FakeOpenAi.response("failed", "[]", ",'error':{'code':'server_error','message':'It broke'}")));
+
+        Assert.assertEquals(Arrays.asList("success Hello", "error Hel"), FakeOpenAi.calls("status", "text_output_preview"));
+    }
+
+    /**
      * Makes a call that gets a completed response.
      *
      * @param output its output items, with single quotes

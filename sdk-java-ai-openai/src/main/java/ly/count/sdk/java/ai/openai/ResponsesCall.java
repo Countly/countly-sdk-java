@@ -7,6 +7,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import ly.count.sdk.java.internal.ai.AiInteraction;
 import ly.count.sdk.java.internal.ai.AiStartedCall;
 import ly.count.sdk.java.internal.ai.AiStatus;
@@ -36,6 +37,9 @@ final class ResponsesCall extends ObservedCall {
     }
 
     private JsonNode response;
+    private final Map<Long, JsonNode> items = new TreeMap<>();
+    private TextBuffer text = new TextBuffer();
+    private TextBuffer reasoning = new TextBuffer();
 
     /**
      * Starts the timer of a response.
@@ -50,19 +54,49 @@ final class ResponsesCall extends ObservedCall {
     }
 
     /**
-     * Keeps the complete response.
+     * Reads a complete response, or the last state of a streamed one.
      *
      * @param result the JSON of the response
      */
     @Override
     void collectResult(JsonNode result) {
         response = result;
+        List<JsonNode> output = Json.items(result, "output");
+        if (!output.isEmpty()) {
+            collectOutput(output);
+        }
         state(status(result), Json.errorText(Json.stated(result, "error")));
     }
 
     /**
+     * Reads the whole output of a response, in place of what its stream had brought.
+     *
+     * @param output the output items
+     */
+    private void collectOutput(List<JsonNode> output) {
+        items.clear();
+        text = new TextBuffer();
+        reasoning = new TextBuffer();
+        for (JsonNode item : output) {
+            items.put((long) items.size(), item);
+            String type = Json.text(item, "type");
+            if ("message".equals(type)) {
+                for (JsonNode part : Json.items(item, "content")) {
+                    if ("output_text".equals(Json.text(part, "type"))) {
+                        text.add(Json.text(part, "text"));
+                    }
+                }
+            } else if ("reasoning".equals(type)) {
+                for (JsonNode part : Json.items(item, "summary")) {
+                    reasoning.add(Json.text(part, "text"));
+                }
+            }
+        }
+    }
+
+    /**
      * Reads one stream event: a delta marks the first output, a final event carries the response, an error event states the
-     * error of the call.
+     * error of the call. What the other events bring is kept for a stream that is left before its final event.
      *
      * @param event the JSON of the event
      */
@@ -78,6 +112,15 @@ final class ResponsesCall extends ObservedCall {
         if ("response.completed".equals(type) || "response.incomplete".equals(type) || "response.failed".equals(type)) {
             collectResult(Json.at(event, "response"));
             over();
+        } else if ("response.created".equals(type) || "response.in_progress".equals(type)) {
+            response = Json.at(event, "response");
+        } else if ("response.output_item.added".equals(type) || "response.output_item.done".equals(type)) {
+            Long index = Json.whole(event, "output_index");
+            items.put(index == null ? 0 : index, Json.at(event, "item"));
+        } else if ("response.output_text.delta".equals(type)) {
+            text.add(Json.text(event, "delta"));
+        } else if ("response.reasoning_summary_text.delta".equals(type)) {
+            reasoning.add(Json.text(event, "delta"));
         } else if ("error".equals(type)) {
             state(AiStatus.ERROR, Json.errorText(event));
         }
@@ -222,24 +265,7 @@ final class ResponsesCall extends ObservedCall {
     @Override
     AiInteraction build(AiStatus status, String error) {
         String requested = Json.text(request, "model");
-        JsonNode response = this.response;
-        List<JsonNode> output = Json.items(response, "output");
-        TextBuffer text = new TextBuffer();
-        TextBuffer reasoning = new TextBuffer();
-        for (JsonNode item : output) {
-            String type = Json.text(item, "type");
-            if ("message".equals(type)) {
-                for (JsonNode part : Json.items(item, "content")) {
-                    if ("output_text".equals(Json.text(part, "type"))) {
-                        text.add(Json.text(part, "text"));
-                    }
-                }
-            } else if ("reasoning".equals(type)) {
-                for (JsonNode part : Json.items(item, "summary")) {
-                    reasoning.add(Json.text(part, "text"));
-                }
-            }
-        }
+        List<JsonNode> output = new ArrayList<>(items.values());
         JsonNode usage = Json.at(response, "usage");
         String model = Json.text(response, "model");
         return new AiInteraction().setModel(model != null ? model : requested).setModelRequested(requested).setProvider("openai").setApiBaseUrl(baseUrl)
