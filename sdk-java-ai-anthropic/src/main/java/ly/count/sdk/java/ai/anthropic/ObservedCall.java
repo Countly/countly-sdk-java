@@ -52,7 +52,7 @@ abstract class ObservedCall implements AiOpenCalls {
     /**
      * Reads a complete answer.
      *
-     * @param result the JSON of the answer, {@code null} when it can't be read
+     * @param result the JSON of the answer
      */
     abstract void collectResult(JsonNode result);
 
@@ -148,9 +148,10 @@ abstract class ObservedCall implements AiOpenCalls {
     }
 
     /**
-     * Records a call that got a complete answer: a success, unless the answer states something else.
+     * Records a call that got a complete answer: a success, unless the answer states something else. The outcome of a call
+     * whose answer can't be read is not known.
      *
-     * @param answer the answer
+     * @param answer the answer, {@code null} when it can't be read
      */
     final void answered(Object answer) {
         JsonNode read = Json.tree(answer);
@@ -158,12 +159,16 @@ abstract class ObservedCall implements AiOpenCalls {
             if (done) {
                 return;
             }
+            AiStatus otherwise = null;
             try {
-                collectResult(read);
+                if (read != null) {
+                    collectResult(read);
+                    otherwise = AiStatus.SUCCESS;
+                }
             } catch (RuntimeException ignored) {
-                // an answer that cannot be read is still a successful call
+                // the app has the answer, only the record lacks it
             }
-            settle(AiStatus.SUCCESS);
+            settle(otherwise);
         }
         record(null);
     }
@@ -236,7 +241,7 @@ abstract class ObservedCall implements AiOpenCalls {
     /**
      * Ends the call, with the lock held. Whoever does it records the call after leaving the lock.
      *
-     * @param otherwise the outcome when the answer stated none
+     * @param otherwise the outcome when the answer stated none, {@code null} when it is not known
      */
     private void settle(AiStatus otherwise) {
         status = stated ? status : otherwise;

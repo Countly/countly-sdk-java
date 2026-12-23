@@ -2,8 +2,10 @@ package ly.count.sdk.java.ai.anthropic;
 
 import com.anthropic.core.http.HttpResponseFor;
 import com.anthropic.core.http.StreamResponse;
+import java.io.InputStream;
 import java.lang.reflect.Method;
 import java.util.Spliterator;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
@@ -53,8 +55,8 @@ final class Observed {
     }
 
     /**
-     * A raw answer that records the call with its real usage when it is parsed, or when it is closed: then it parses
-     * the answer itself, unless the app read the body on its own.
+     * A raw answer that records the call with its real usage when the app parses it, reads its body or closes it. The answer
+     * is parsed for the call when the app closes it unread.
      *
      * @param result the library's raw answer
      * @param call the observed call
@@ -106,12 +108,13 @@ final class Observed {
     }
 
     /**
-     * Forwards the calls of a raw answer and records the call from the parsed answer.
+     * Forwards the calls of a raw answer and records the call from what the app reads of it.
      */
     static final class RawForwarder extends CountlyAnthropic.Forwarder {
         private final ObservedCall call;
-        private volatile boolean bodyHandedOut = false;
-        private volatile Object observedStream = null;
+        private final AtomicReference<Object> stream = new AtomicReference<>();
+        private final AtomicReference<InputStream> body = new AtomicReference<>();
+        private volatile boolean readByApp = false;
 
         /**
          * Forwards to a library raw answer.
@@ -125,7 +128,7 @@ final class Observed {
         }
 
         /**
-         * Records the call when the answer is parsed or closed, and forwards every call.
+         * Records the call when the answer is parsed, read or closed, and forwards every call.
          *
          * @param method the method
          * @param args its arguments
@@ -136,14 +139,15 @@ final class Observed {
         Object handle(Method method, Object[] args) throws Throwable {
             String name = method.getName();
             if ("parse".equals(name) && args.length == 0) {
+                readByApp = true;
                 return parse(method, args);
             }
             if ("body".equals(name) && args.length == 0) {
-                bodyHandedOut = true;
-                return forward(method, args);
+                readByApp = true;
+                return body((InputStream) forward(method, args));
             }
             if ("close".equals(name) && args.length == 0) {
-                if (!call.isDone() && !call.stream && !bodyHandedOut) {
+                if (!readByApp && !call.stream && !call.isDone()) {
                     readAnswer();
                 }
                 close(call, ((HttpResponseFor<?>) target)::close);
@@ -153,14 +157,29 @@ final class Observed {
         }
 
         /**
-         * Parses an answer that the app closes unread, because its tokens are spent all the same.
+         * Parses an answer that the app closes unread, because its tokens are spent all the same. The app sees no failure of
+         * this, so it is no error of the call.
          */
         private void readAnswer() {
             try {
                 call.answered(((HttpResponseFor<?>) target).parse());
             } catch (RuntimeException e) {
-                call.end(e);
+                call.answered(null);
             }
+        }
+
+        /**
+         * Observes the body, once: each body of an answer reads the same bytes on.
+         *
+         * @param read the library's body
+         * @return the observed body
+         */
+        private InputStream body(InputStream read) {
+            ReadAlong observed = new ReadAlong(read, this, call);
+            if (body.compareAndSet(null, observed)) {
+                call.keep(observed);
+            }
+            return body.get();
         }
 
         /**
@@ -186,12 +205,10 @@ final class Observed {
                 }
                 return parsed;
             }
-            synchronized (this) {
-                if (observedStream == null) {
-                    observedStream = stream(parsed, call);
-                }
-                return observedStream;
+            if (stream.get() == null) {
+                stream.compareAndSet(null, Observed.stream(parsed, call));
             }
+            return stream.get();
         }
     }
 
