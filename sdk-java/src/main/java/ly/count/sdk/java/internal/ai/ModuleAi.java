@@ -54,7 +54,7 @@ public class ModuleAi extends ModuleBase {
 
     private final AtomicBoolean warnedProcessId = new AtomicBoolean(false);
     private final AiOpenCallList openCalls = new AiOpenCallList();
-    Ai aiInterface = null;
+    volatile Ai aiInterface = null;
     private volatile InternalConfig sdkConfig = null;
     // set once at init and read by whichever app thread records, so they are volatile for that thread to see them
     private volatile int level = 0;
@@ -1028,12 +1028,13 @@ public class ModuleAi extends ModuleBase {
         }
 
         /**
-         * The module the SDK runs, for the adapters' calls.
+         * The module the SDK runs, for the adapters' calls. While the SDK starts, a module is found before it is initialized.
          *
          * @return the running module, {@code null} while the SDK does not run
          */
         ModuleAi runningModule() {
-            return runningInstance("[Ai] adapter");
+            ModuleAi running = runningInstance("[Ai] adapter");
+            return running == null || running.aiInterface == null ? null : running;
         }
 
         /**
