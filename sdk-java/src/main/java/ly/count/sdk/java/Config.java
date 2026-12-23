@@ -1315,7 +1315,19 @@ public class Config {
      * @return {@code this} instance for method chaining
      */
     public Config setMetricOverride(Map<String, String> metricOverride) {
-        this.metricOverride.putAll(metricOverride);
+        if (metricOverride == null) {
+            if (configLog != null) {
+                configLog.e("[Config] Metric override cannot be null");
+            }
+            return this;
+        }
+        metricOverride.forEach((name, value) -> {
+            if (name != null && value != null) {
+                this.metricOverride.put(name, value);
+            } else if (configLog != null) {
+                configLog.e("[Config] Metric override [" + name + "] has no name or no value, it is ignored");
+            }
+        });
         return this;
     }
 
@@ -1327,7 +1339,13 @@ public class Config {
      * @return {@code this} instance for method chaining
      */
     public Config setSdkPlatform(String platform) {
-        this.sdkPlatform = platform;
+        if (platform == null) {
+            if (configLog != null) {
+                configLog.e("[Config] Sdk platform cannot be null");
+            }
+        } else {
+            this.sdkPlatform = platform;
+        }
         return this;
     }
 
