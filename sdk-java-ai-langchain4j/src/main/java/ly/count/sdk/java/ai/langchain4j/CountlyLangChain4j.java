@@ -35,11 +35,12 @@ import ly.count.sdk.java.internal.ai.AiToolStatus;
  * }</pre>
  * Every model call of one AI service invocation shares its run ID. While the invocation runs its model calls are kept,
  * so that each one carries the run's duration and the outcomes of its tools; they are recorded when the invocation
- * ends. A model called on its own is recorded when it answers.
+ * ends. A model called on its own is recorded when it answers. An AI service that a part of another one calls, like a tool
+ * of it, belongs to the run of that one.
  * <p>
- * In backend mode the device ID comes from the invocation parameter "countly_device_id", the device ID given here, or the
- * configuration's device ID provider, which is asked on the app's thread when the invocation or the call starts. A
- * single model call can have the same name among its listener attributes. The conversation comes from
+ * In backend mode the device ID comes from the invocation parameter "countly_device_id", the outer service, the device ID
+ * given here, or the configuration's device ID provider, which is asked on the app's thread when the invocation or the call
+ * starts. A single model call can have the same name among its listener attributes. The conversation comes from
  * "countly_thread_id" in the same places, or from the chat memory ID.
  */
 public class CountlyLangChain4j implements ChatModelListener {

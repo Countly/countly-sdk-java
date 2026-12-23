@@ -17,7 +17,8 @@ import ly.count.sdk.java.internal.ai.AiToolType;
 import ly.count.sdk.java.internal.ai.AiUsage;
 
 /**
- * One response of the Responses API, with or without a stream: read from the final response.
+ * One response of the Responses API, with or without a stream. The last event of a stream holds the whole response. When the
+ * app leaves the stream before that, the events that it read are what is known.
  */
 final class ResponsesCall extends ObservedCall {
 
