@@ -93,6 +93,24 @@ public class AnthropicStreamTests {
     }
 
     /**
+     * The longest preview says whether the streamed text went on after it.
+     *
+     * @throws IOException when the SDK can't start
+     */
+    @Test
+    public void theLongestPreview_saysWhetherTheTextWasLonger() throws IOException {
+        AiTestSdk.start(config -> config.ai.setObservabilityLevel(2).ai.setTextPreviewLength(8192));
+        String longest = String.join("", Collections.nCopies(8192, "a"));
+        String delta = "{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"%s\"}}";
+        api.stream(String.format(delta, longest));
+        api.stream(String.format(delta, longest), String.format(delta, "a"));
+        Assert.assertEquals(1, open().stream().count());
+        Assert.assertEquals(2, open().stream().count());
+
+        Assert.assertEquals(Arrays.asList("complete", "truncated"), FakeAnthropic.calls("text_output_preview_state"));
+    }
+
+    /**
      * Opens the next stream of the server.
      *
      * @return the observed stream

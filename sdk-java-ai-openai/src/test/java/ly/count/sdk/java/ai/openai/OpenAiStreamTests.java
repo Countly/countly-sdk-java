@@ -6,10 +6,12 @@ import com.openai.models.responses.ResponseCreateParams;
 import com.openai.models.responses.ResponseStreamEvent;
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
@@ -201,6 +203,37 @@ public class OpenAiStreamTests {
 
         Assert.assertEquals(Arrays.asList("success stop 7", "incomplete not_reported 7", "error error 7", "incomplete not_reported null"),
             FakeOpenAi.calls("status", "finish_reason", "usage_input"));
+    }
+
+    /**
+     * The longest preview says whether the streamed text went on after it, also when each piece is half an emoji: the preview
+     * counts an emoji once.
+     */
+    @Test
+    public void theLongestPreview_saysWhetherTheTextWasLonger() {
+        AiTestSdk.start(folder, config -> config.ai.setObservabilityLevel(2).ai.setTextPreviewLength(8192));
+        String letters = String.join("", Collections.nCopies(64, "a"));
+        for (String[] pieces : new String[][] { { letters }, { "\\ud83d", "\\ude00" } }) {
+            int characters = pieces.length == 1 ? 64 : 1;
+            for (int more = 0; more < 2; more++) {
+                List<String> chunks = new ArrayList<>();
+                for (int i = 0; i < 8192 / characters + more; i++) {
+                    for (String piece : pieces) {
+                        chunks.add(FakeOpenAi.chunk(piece, null));
+                    }
+                }
+                chunks.add(FakeOpenAi.chunk(null, "stop"));
+                open(new FakeOpenAi.Chunks(chunks.toArray(new String[0]))).stream().forEach(chunk -> {
+                });
+            }
+        }
+
+        List<String> previews = new ArrayList<>();
+        for (Map<String, Object> row : AiTestSdk.events(FakeOpenAi.INTERACTION)) {
+            String preview = (String) row.get("text_output_preview");
+            previews.add(preview.codePointCount(0, preview.length()) + " " + row.get("text_output_preview_state"));
+        }
+        Assert.assertEquals(Arrays.asList("8192 complete", "8192 truncated", "8192 complete", "8192 truncated"), previews);
     }
 
     /**
