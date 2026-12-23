@@ -192,7 +192,7 @@ final class ChatCall extends ObservedCall {
     @Override
     AiInteraction build(AiStatus status, String error) {
         String requested = Json.text(request, "model");
-        return new AiInteraction().setModel(model != null ? model : requested).setModelRequested(requested).setProvider("openai").setApiBaseUrl(baseUrl)
+        return new AiInteraction().setModel(model != null ? model : requested).setModelRequested(requested).setProvider(provider(model)).setApiBaseUrl(baseUrl)
             .setStatus(status).setFinishReason(finishReason).setError(error).setUsage(usage).setLatencyMs(latencyMs()).setTimeToFirstTokenMs(ttftMs())
             .setResponseId(responseId).setRequestConfig(requestConfig("max_completion_tokens", "max_tokens")).setTools(toolCalls())
             .setTextInput(Json.promptText(Json.at(request, "messages"))).setTextOutput(text.text());

@@ -1,8 +1,10 @@
 package ly.count.sdk.java.ai.openai;
 
 import com.openai.core.http.StreamResponse;
+import com.openai.errors.InternalServerException;
 import com.openai.errors.SseException;
 import com.openai.models.chat.completions.ChatCompletionChunk;
+import com.openai.models.responses.ResponseCreateParams;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Arrays;
@@ -10,6 +12,7 @@ import java.util.Collections;
 import java.util.Map;
 import java.util.stream.Stream;
 import ly.count.sdk.java.internal.AiTestSdk;
+import okhttp3.mockwebserver.MockResponse;
 import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
@@ -177,6 +180,27 @@ public class OpenAiChatTests {
         Assert.assertEquals(Arrays.asList("success stop First", "success stop First", "success stop First", "incomplete not_reported First"),
             FakeOpenAi.calls("status", "finish_reason", "text_output_preview"));
         Assert.assertEquals(Collections.emptyList(), FakeOpenAi.tools());
+    }
+
+    /**
+     * Other vendors and gateways offer the same API: the vendor in the name of the model that answered is the provider, else the
+     * one in the name of the requested model, else OpenAI.
+     */
+    @Test
+    public void theProvider_isTheVendorInTheModelName() {
+        String[][] models = { { "deepseek-chat", "deepseek-chat" }, { "my-deployment", "grok-4" }, { "meta-llama/llama-3.3-70b", "served-model" },
+            { "my-deployment", "served-model" } };
+        for (String[] model : models) {
+            api.answer(FakeOpenAi.completion("[]", ",'model':'" + model[1] + "'"));
+            api.client().chat().completions().create(FakeOpenAi.chat().toBuilder().model(model[0]).build());
+            api.answer(FakeOpenAi.response("completed", "[]", ",'model':'" + model[1] + "'"));
+            api.client().responses().create(ResponseCreateParams.builder().model(model[0]).input("Hi").build());
+        }
+        api.server.enqueue(new MockResponse().setResponseCode(503).setBody("{}"));
+        Assert.assertThrows(InternalServerException.class,
+            () -> api.client().chat().completions().create(FakeOpenAi.chat().toBuilder().model("deepseek-chat").build()));
+
+        Assert.assertEquals(Arrays.asList("deepseek", "deepseek", "xai", "xai", "meta", "meta", "openai", "openai", "deepseek"), FakeOpenAi.calls("provider"));
     }
 
     /**

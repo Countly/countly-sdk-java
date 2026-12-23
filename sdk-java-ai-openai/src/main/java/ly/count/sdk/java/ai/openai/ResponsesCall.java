@@ -268,7 +268,7 @@ final class ResponsesCall extends ObservedCall {
         List<JsonNode> output = new ArrayList<>(items.values());
         JsonNode usage = Json.at(response, "usage");
         String model = Json.text(response, "model");
-        return new AiInteraction().setModel(model != null ? model : requested).setModelRequested(requested).setProvider("openai").setApiBaseUrl(baseUrl)
+        return new AiInteraction().setModel(model != null ? model : requested).setModelRequested(requested).setProvider(provider(model)).setApiBaseUrl(baseUrl)
             .setStatus(status).setFinishReason(response != null ? finishReason(response, output) : null)
             .setError(error)
             .setUsage(usage == null ? null : new AiUsage().setInput(Json.whole(usage, "input_tokens")).setOutput(Json.whole(usage, "output_tokens"))

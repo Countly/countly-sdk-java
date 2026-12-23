@@ -320,6 +320,18 @@ abstract class ObservedCall implements AiOpenCalls {
     }
 
     /**
+     * The vendor of the model: other vendors and gateways offer the same API.
+     *
+     * @param model the model that answered, {@code null} when it is not known
+     * @return the vendor in its name, else in the name of the requested model, else the vendor of the library
+     */
+    final String provider(String model) {
+        String answered = AiAdapterCalls.providerFromModel(model);
+        String requested = answered != null ? answered : AiAdapterCalls.providerFromModel(Json.text(request, "model"));
+        return requested != null ? requested : CountlyOpenAI.ADAPTER;
+    }
+
+    /**
      * The settings of the call, read from its request body.
      *
      * @param maxTokensNames the names the API gives the output token limit, in order

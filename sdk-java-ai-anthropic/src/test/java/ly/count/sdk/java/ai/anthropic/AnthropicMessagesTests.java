@@ -4,6 +4,7 @@ import com.anthropic.core.http.StreamResponse;
 import com.anthropic.errors.SseException;
 import com.anthropic.models.messages.RawMessageStreamEvent;
 import java.io.IOException;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.stream.Stream;
 import ly.count.sdk.java.internal.AiTestSdk;
@@ -52,6 +53,22 @@ public class AnthropicMessagesTests {
         Assert.assertThrows(SseException.class, () -> read(api.client().messages().createStreaming(FakeAnthropic.message())));
 
         Assert.assertEquals(Collections.singletonList("error Overloaded Hel"), FakeAnthropic.calls("status", "error", "text_output_preview"));
+    }
+
+    /**
+     * Other vendors and gateways offer the same API: the vendor in the name of the model that answered is the provider, else the
+     * one in the name of the requested model, else Anthropic.
+     */
+    @Test
+    public void theProvider_isTheVendorInTheModelName() {
+        String[][] models = { { "deepseek-chat", "deepseek-chat" }, { "my-deployment", "grok-4" }, { "meta-llama/llama-3.3-70b", "served-model" },
+            { "my-deployment", "served-model" } };
+        for (String[] model : models) {
+            api.answer(FakeAnthropic.MESSAGE.replace("claude-sonnet-4-5-20250929", model[1]));
+            api.client().messages().create(FakeAnthropic.message().toBuilder().model(model[0]).build());
+        }
+
+        Assert.assertEquals(Arrays.asList("deepseek", "xai", "meta", "anthropic"), FakeAnthropic.calls("provider"));
     }
 
     /**

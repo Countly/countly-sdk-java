@@ -152,7 +152,7 @@ final class MessagesCall extends ObservedCall {
             Object arguments = entry[2] instanceof StringBuilder ? AiAdapterCalls.jsonArguments(entry[2].toString()) : entry[2];
             calls.add(new AiToolCall(name).setCallId((String) entry[1]).setArguments(arguments));
         }
-        return new AiInteraction().setModel(model != null ? model : requested).setModelRequested(requested).setProvider("anthropic").setApiBaseUrl(baseUrl)
+        return new AiInteraction().setModel(model != null ? model : requested).setModelRequested(requested).setProvider(provider(model)).setApiBaseUrl(baseUrl)
             .setStatus(status).setFinishReason(stopReason).setError(error).setUsage(counts).setLatencyMs(latencyMs()).setTimeToFirstTokenMs(ttftMs())
             .setResponseId(messageId).setRequestConfig(requestConfig("max_tokens")).setTools(calls).setTextInput(Json.promptText(Json.at(request, "messages")))
             .setTextOutput(text.text()).setTextReasoning(thinking.text());
