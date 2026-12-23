@@ -66,6 +66,11 @@ class SourcesTest(unittest.TestCase):
         fenced = "## 26.9.0\r\n* Add the repository:\r\n```markdown\r\n## Not a release\r\n```\r\n## 26.8.0\r\n"
         self.assertEqual(changelog_section(fenced, "26.9.0"), "* Add the repository:\n```markdown\n## Not a release\n```\n")
 
+    def test_a_section_with_a_snippet_on_one_line_or_a_block_on_a_bullet_ends_at_the_next_heading(self):
+        """Only a line that leaves its code block open or closes one counts, wherever the backticks stand in it."""
+        self.assertEqual(changelog_section("## 26.9.0\n* Run:\n```make```\n## 26.8.0\n* Old.\n", "26.9.0"), "* Run:\n```make```\n")
+        self.assertEqual(changelog_section("## 26.9.0\n* ```markdown\n## No release\n  ```\n## 26.8.0\n* Old.\n", "26.9.0"), "* ```markdown\n## No release\n  ```\n")
+
     def test_relative_links_of_the_notes_point_to_the_files_at_the_tag(self):
         """The announcement and the release page are read outside the repository, where a relative link leads nowhere."""
         self.write("CHANGELOG.md", "## 26.8.1\n* See the [UI](sdk-java-ui/CHANGELOG.md).\n")
