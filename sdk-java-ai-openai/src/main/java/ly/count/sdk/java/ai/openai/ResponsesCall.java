@@ -87,7 +87,7 @@ final class ResponsesCall extends ObservedCall {
                     }
                 }
             } else if ("reasoning".equals(type)) {
-                for (JsonNode part : Json.items(item, "summary")) {
+                for (JsonNode part : Json.items(item, Json.stated(item, "summary") != null ? "summary" : "content")) {
                     reasoning.add(Json.text(part, "text"));
                 }
             }
@@ -119,7 +119,7 @@ final class ResponsesCall extends ObservedCall {
             items.put(index == null ? 0 : index, Json.at(event, "item"));
         } else if ("response.output_text.delta".equals(type)) {
             text.add(Json.text(event, "delta"));
-        } else if ("response.reasoning_summary_text.delta".equals(type)) {
+        } else if ("response.reasoning_summary_text.delta".equals(type) || "response.reasoning_text.delta".equals(type)) {
             reasoning.add(Json.text(event, "delta"));
         } else if ("error".equals(type)) {
             state(AiStatus.ERROR, Json.errorText(event));

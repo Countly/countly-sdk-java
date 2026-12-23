@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 import ly.count.sdk.java.internal.AiTestSdk;
@@ -201,6 +202,27 @@ public class OpenAiChatTests {
             () -> api.client().chat().completions().create(FakeOpenAi.chat().toBuilder().model("deepseek-chat").build()));
 
         Assert.assertEquals(Arrays.asList("deepseek", "deepseek", "xai", "xai", "meta", "meta", "openai", "openai", "deepseek"), FakeOpenAi.calls("provider"));
+    }
+
+    /**
+     * OpenAI compatible servers add the reasoning text of a model under one of two names, or under both. It counts as the first
+     * output of a stream.
+     */
+    @Test
+    public void theReasoningTextOfACompatibleServer_isRecorded() {
+        for (String fields : new String[] { "'reasoning_content':'Six times seven'", "'reasoning':'Six times seven'",
+            "'reasoning_content':'Six times seven','reasoning':'Six times seven'", "'reasoning_content':'','reasoning':'Six times seven'" }) {
+            complete("[{'index':0,'message':{'role':'assistant','content':'42'," + fields + "},'finish_reason':'stop'}]", "");
+            stream("{" + fields + "}", null, "", "{'content':'42'}", "stop", "");
+        }
+        Assert.assertEquals(Collections.nCopies(8, "42 Six times seven"), FakeOpenAi.calls("text_output_preview", "text_reasoning_preview"));
+
+        stream("{'reasoning':'Six '}", null, "", "{'reasoning':'times'}", null, "");
+        stream("{'role':'assistant','reasoning':{'effort':'low'}}", null, "", "{'reasoning':''}", null, "", "{'reasoning':null}", null, "");
+        Assert.assertEquals(Arrays.asList("null Six times", "null null"), FakeOpenAi.calls("text_output_preview", "text_reasoning_preview").subList(8, 10));
+        List<Map<String, Object>> rows = AiTestSdk.events(FakeOpenAi.INTERACTION);
+        Assert.assertTrue(rows.get(8).containsKey("latency_ttft"));
+        Assert.assertFalse(rows.get(9).containsKey("latency_ttft"));
     }
 
     /**

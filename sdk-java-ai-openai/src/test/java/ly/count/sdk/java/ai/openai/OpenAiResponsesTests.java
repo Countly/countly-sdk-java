@@ -206,6 +206,21 @@ public class OpenAiResponsesTests {
     }
 
     /**
+     * The reasoning text of a response is its summary, or the whole text when it has no summary. A stream brings the whole text
+     * in events of its own.
+     */
+    @Test
+    public void theReasoning_isTheSummaryOrTheWholeText() {
+        String content = ",'content':[{'type':'reasoning_text','text':'Six times seven'}]}]";
+        respond("[{'type':'reasoning','id':'rs_1','summary':[]" + content);
+        respond("[{'type':'reasoning','id':'rs_1','summary':[{'type':'summary_text','text':'A product'}]" + content);
+        String place = ",'item_id':'rs_1','output_index':0,'content_index':0,'delta':";
+        stream(CREATED, FakeOpenAi.event("response.reasoning_text.delta", place + "'Six times '"), FakeOpenAi.event("response.reasoning_text.delta", place + "'seven'"));
+
+        Assert.assertEquals(Arrays.asList("Six times seven", "A product", "Six times seven"), FakeOpenAi.calls("text_reasoning_preview"));
+    }
+
+    /**
      * Makes a call that gets a completed response.
      *
      * @param output its output items, with single quotes

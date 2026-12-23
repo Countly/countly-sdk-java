@@ -22,6 +22,7 @@ final class ChatCall extends ObservedCall {
     private String finishReason;
     private AiUsage usage;
     private final TextBuffer text = new TextBuffer();
+    private final TextBuffer reasoning = new TextBuffer();
     private final List<Tool> tools = new ArrayList<>();
     private final Map<Long, Tool> openTools = new HashMap<>();
 
@@ -80,6 +81,17 @@ final class ChatCall extends ObservedCall {
     }
 
     /**
+     * The reasoning text that OpenAI compatible servers add to a message or to a piece of one.
+     *
+     * @param message the JSON of the message
+     * @return the text, {@code null} for none
+     */
+    private static String reasoningOf(JsonNode message) {
+        String text = Json.text(message, "reasoning_content");
+        return text != null ? text : Json.text(message, "reasoning");
+    }
+
+    /**
      * Reads a whole tool call, or a piece of the one that has this index in the stream. A piece with another ID starts a new
      * call: some servers stream every call under index 0.
      *
@@ -124,7 +136,7 @@ final class ChatCall extends ObservedCall {
     }
 
     /**
-     * Reads a complete chat completion: its model, finish reason, text, tool calls, usage and error.
+     * Reads a complete chat completion: its model, finish reason, text, reasoning, tool calls, usage and error.
      *
      * @param completion the JSON of the chat completion
      */
@@ -136,6 +148,7 @@ final class ChatCall extends ObservedCall {
         if (choice != null) {
             finishReason = Json.text(choice, "finish_reason");
             text.add(Json.text(choice, "message", "content"));
+            reasoning.add(reasoningOf(Json.at(choice, "message")));
             long index = 0;
             for (JsonNode call : Json.items(choice, "message", "tool_calls")) {
                 readTool(call, index++);
@@ -163,9 +176,11 @@ final class ChatCall extends ObservedCall {
         JsonNode choice = firstChoice(chunk);
         if (choice != null) {
             String content = Json.text(choice, "delta", "content");
-            if (content != null) {
+            String thought = reasoningOf(Json.at(choice, "delta"));
+            if (content != null || thought != null) {
                 firstOutput();
                 text.add(content);
+                reasoning.add(thought);
             }
             for (JsonNode call : Json.items(choice, "delta", "tool_calls")) {
                 firstOutput();
@@ -195,6 +210,6 @@ final class ChatCall extends ObservedCall {
         return new AiInteraction().setModel(model != null ? model : requested).setModelRequested(requested).setProvider(provider(model)).setApiBaseUrl(baseUrl)
             .setStatus(status).setFinishReason(finishReason).setError(error).setUsage(usage).setLatencyMs(latencyMs()).setTimeToFirstTokenMs(ttftMs())
             .setResponseId(responseId).setRequestConfig(requestConfig("max_completion_tokens", "max_tokens")).setTools(toolCalls())
-            .setTextInput(Json.promptText(Json.at(request, "messages"))).setTextOutput(text.text());
+            .setTextInput(Json.promptText(Json.at(request, "messages"))).setTextOutput(text.text()).setTextReasoning(reasoning.text());
     }
 }
