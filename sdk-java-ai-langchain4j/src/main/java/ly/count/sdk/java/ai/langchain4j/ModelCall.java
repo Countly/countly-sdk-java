@@ -29,6 +29,7 @@ import ly.count.sdk.java.internal.ai.AiUsage;
  */
 final class ModelCall implements AiOpenCalls {
 
+    private static final int LONGEST_PREVIEW = 2 * 8192;
     private static final Map<ModelProvider, String> PROVIDERS = new HashMap<>();
 
     static {
@@ -49,6 +50,7 @@ final class ModelCall implements AiOpenCalls {
     private final String requestedModel;
     private final long started = System.nanoTime();
     private final long startedAt = System.currentTimeMillis();
+    private double latencyMs = 0;
 
     /**
      * Starts the timer of a call and reads its request.
@@ -88,8 +90,18 @@ final class ModelCall implements AiOpenCalls {
     void stop(boolean dropped) {
         end(null, AiStatus.INCOMPLETE, null);
         if (dropped) {
+            latencyMs = 0;
             interaction.setEndedAt(startedAt).setLatencyMs(null);
         }
+    }
+
+    /**
+     * Says that the run of the call was over before the call was. It took at least as long as the call did.
+     *
+     * @param latencyMs how long the run took
+     */
+    void endAfterRun(double latencyMs) {
+        interaction.setRunLatencyMs(Math.max(latencyMs, this.latencyMs));
     }
 
     /**
@@ -100,7 +112,8 @@ final class ModelCall implements AiOpenCalls {
      * @param error the error message, {@code null} for none
      */
     void end(ChatResponse response, AiStatus status, String error) {
-        interaction.setLatencyMs((System.nanoTime() - started) / 1_000_000.0).setStatus(status).setError(error);
+        latencyMs = (System.nanoTime() - started) / 1_000_000.0;
+        interaction.setLatencyMs(latencyMs).setStatus(status).setError(error);
         String model = response != null && response.modelName() != null ? response.modelName() : requestedModel;
         interaction.setModel(model).setProvider(AiAdapterCalls.providerFromModel(model) == null && library != null ? PROVIDERS.get(library) : null);
         if (response == null) {
@@ -157,7 +170,9 @@ final class ModelCall implements AiOpenCalls {
     }
 
     /**
-     * The preview text of the messages: the text of the user and assistant messages.
+     * The preview text of the messages: the text of the user and assistant messages. It is cut when it is longer than a
+     * preview can be, which has at most 8192 characters of one or two {@code char} values: a run keeps the text of each of its
+     * calls, and each holds the whole conversation so far.
      *
      * @param messages the messages
      * @return the text, {@code null} when there is none
@@ -171,7 +186,8 @@ final class ModelCall implements AiOpenCalls {
                 roles.add(new String[] { "assistant", ((AiMessage) message).text() });
             }
         }
-        return AiAdapterCalls.messagesText(roles);
+        String text = AiAdapterCalls.messagesText(roles);
+        return text == null || text.length() <= LONGEST_PREVIEW ? text : text.substring(0, LONGEST_PREVIEW + 1);
     }
 
     /**

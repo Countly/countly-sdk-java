@@ -23,7 +23,6 @@ import dev.langchain4j.observability.api.event.ToolExecutedEvent;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
@@ -43,6 +42,7 @@ final class FakeLangChain4j {
     static final String TOOL_USED = "[CLY]_llm_tool_used";
     static final String PARAM = "[CLY]_llm_tool_usage_parameter";
 
+    final List<ChatModelListener> listeners = new ArrayList<>();
     private final CountlyLangChain4j countly;
     private final DefaultAiServiceListenerRegistrar services = new DefaultAiServiceListenerRegistrar();
 
@@ -53,6 +53,7 @@ final class FakeLangChain4j {
      */
     FakeLangChain4j(CountlyLangChain4j countly) {
         this.countly = countly;
+        listeners.add(countly);
         services.register(countly.aiServiceListeners());
     }
 
@@ -60,7 +61,7 @@ final class FakeLangChain4j {
      * A model that gives prepared answers, one for each call.
      *
      * @param answers what each call does. An asynchronous call whose answer is {@code null} goes on for ever
-     * @return the model, which tells the listener of its calls
+     * @return the model, which tells the listeners of its calls
      */
     @SafeVarargs
     final ChatModel model(Supplier<ChatResponse>... answers) {
@@ -79,7 +80,7 @@ final class FakeLangChain4j {
 
             @Override
             public List<ChatModelListener> listeners() {
-                return Collections.singletonList(countly);
+                return listeners;
             }
 
             @Override
@@ -167,7 +168,18 @@ final class FakeLangChain4j {
      * @return the call
      */
     Call call(InvocationContext invocation) {
-        Call call = new Call(invocation == null ? null : invocation.invocationId());
+        return call(invocation, "Hi");
+    }
+
+    /**
+     * Tells the listener that a model call starts.
+     *
+     * @param invocation the context of its invocation, {@code null} for a call on its own
+     * @param prompt the text of the user
+     * @return the call
+     */
+    Call call(InvocationContext invocation, String prompt) {
+        Call call = new Call(invocation == null ? null : invocation.invocationId(), prompt);
         countly.onRequest(ChatModelRequestContext.builder().chatRequest(call.request).modelProvider(ModelProvider.OPEN_AI).attributes(call.attributes)
             .invocationId(call.invocationId).build());
         return call;
@@ -208,16 +220,18 @@ final class FakeLangChain4j {
      */
     final class Call {
         private final UUID invocationId;
-        private final ChatRequest request = ChatRequest.builder().messages(UserMessage.from("Hi")).modelName("gpt-4o-mini").build();
+        private final ChatRequest request;
         private final Map<Object, Object> attributes = new ConcurrentHashMap<>();
 
         /**
          * Makes a call.
          *
          * @param invocationId the ID of its invocation, {@code null} for none
+         * @param prompt the text of the user
          */
-        private Call(UUID invocationId) {
+        private Call(UUID invocationId, String prompt) {
             this.invocationId = invocationId;
+            this.request = ChatRequest.builder().messages(UserMessage.from(prompt)).modelName("gpt-4o-mini").build();
         }
 
         /**

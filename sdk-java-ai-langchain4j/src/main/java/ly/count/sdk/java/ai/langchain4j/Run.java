@@ -11,13 +11,17 @@ import ly.count.sdk.java.internal.ai.AiStartedCall;
  */
 final class Run implements AiOpenCalls {
 
+    final Runs runs;
     final AiStartedCall start;
     final String threadId;
-    final long started = System.nanoTime();
+    final boolean ends;
+    final long started;
     final List<ModelCall> underWay = new ArrayList<>();
     final List<ModelCall> held = new ArrayList<>();
     final List<Tool> unmatched = new ArrayList<>();
-    final Runs runs;
+    int count = 0;
+    boolean over = false;
+    Double latencyMs = null;
 
     /**
      * Starts a run.
@@ -25,11 +29,37 @@ final class Run implements AiOpenCalls {
      * @param runs the runs it is one of
      * @param start its start, with its user and its ID
      * @param threadId its conversation, {@code null} for none
+     * @param ends whether its end will be told, because its start was. Nothing waits for an end that is not
      */
-    Run(Runs runs, AiStartedCall start, String threadId) {
+    Run(Runs runs, AiStartedCall start, String threadId, boolean ends) {
+        this(runs, start, threadId, ends, System.nanoTime());
+    }
+
+    /**
+     * Goes on with a run whose first part is recorded, because the SDK stopped or its user changed.
+     *
+     * @param first the first part
+     * @param start the start of the second part
+     */
+    Run(Run first, AiStartedCall start) {
+        this(first.runs, start, first.threadId, first.ends, first.started);
+    }
+
+    /**
+     * Sets what does not change.
+     *
+     * @param runs the runs it is one of
+     * @param start its start
+     * @param threadId its conversation, {@code null} for none
+     * @param ends whether its end will be told
+     * @param started when it started, in nanoseconds
+     */
+    private Run(Runs runs, AiStartedCall start, String threadId, boolean ends, long started) {
         this.runs = runs;
         this.start = start;
         this.threadId = threadId;
+        this.ends = ends;
+        this.started = started;
     }
 
     /**

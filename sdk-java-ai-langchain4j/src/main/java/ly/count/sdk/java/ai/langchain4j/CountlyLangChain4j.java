@@ -18,6 +18,7 @@ import dev.langchain4j.observability.api.listener.ToolExecutedEventListener;
 import java.io.InputStream;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
@@ -96,18 +97,26 @@ public class CountlyLangChain4j implements ChatModelListener {
     @Override
     public void onRequest(ChatModelRequestContext context) {
         try {
-            String device = text(context.attributes().get(DEVICE_ID));
-            String thread = text(context.attributes().get(THREAD_ID));
-            String invocationId = idOf(context.invocationId());
+            Map<Object, Object> attributes = context.attributes();
+            if (attributes.containsKey(key)) {
+                // the model has this listener twice
+                return;
+            }
+            String device = text(attributes.get(DEVICE_ID));
+            String thread = text(attributes.get(THREAD_ID));
+            UUID invocationId = context.invocationId();
             Run run = runs.find(invocationId);
-            if (run == null) {
-                run = run(device, thread, null, invocationId);
+            if (run == null && invocationId == null) {
+                run = run(device, thread, null, null, false);
                 device = null;
+            } else if (run == null) {
+                run = run(null, null, null, invocationId, false);
+                run = run == null ? null : runs.begin(run, invocationId);
             }
             if (run != null) {
                 ModelCall call = new ModelCall(run, context.chatRequest(), context.modelProvider(), baseUrl, device, thread);
-                context.attributes().put(key, call);
-                runs.begin(call, context.attributes());
+                attributes.put(key, call);
+                runs.begin(call, attributes);
             }
         } catch (RuntimeException ignored) {
             // recording never reaches the app
@@ -163,10 +172,7 @@ public class CountlyLangChain4j implements ChatModelListener {
      */
     private void runStarted(AiServiceStartedEvent event) {
         try {
-            Run run = run(event.invocationContext());
-            if (run != null) {
-                runs.begin(run, event.invocationContext().invocationId());
-            }
+            begin(event.invocationContext(), true);
         } catch (RuntimeException ignored) {
             // recording never reaches the app
         }
@@ -180,7 +186,7 @@ public class CountlyLangChain4j implements ChatModelListener {
      */
     private void runEnded(InvocationContext invocation, boolean cancelled) {
         try {
-            runs.end(idOf(invocation.invocationId()), cancelled);
+            runs.end(invocation.invocationId(), cancelled);
         } catch (RuntimeException ignored) {
             // recording never reaches the app
         }
@@ -197,8 +203,8 @@ public class CountlyLangChain4j implements ChatModelListener {
             if (!Tool.isNamed(request)) {
                 return;
             }
-            Run known = runs.find(idOf(event.invocationContext().invocationId()));
-            Run run = known != null ? known : run(event.invocationContext());
+            Run known = runs.find(event.invocationContext().invocationId());
+            Run run = known != null ? known : begin(event.invocationContext(), false);
             if (run != null) {
                 runs.end(run, new Tool(request), event.isError() ? AiToolStatus.ERROR : AiToolStatus.SUCCESS, event.isError() ? event.resultText() : null);
             }
@@ -211,16 +217,18 @@ public class CountlyLangChain4j implements ChatModelListener {
      * Settles whose an invocation is. The chat memory names its conversation when the app names none.
      *
      * @param invocation the invocation
+     * @param ends whether its end will be told, because it starts now
      * @return its run, {@code null} when it can't be recorded
      */
-    private Run run(InvocationContext invocation) {
+    private Run begin(InvocationContext invocation, boolean ends) {
         if (invocation == null || invocation.invocationId() == null) {
             return null;
         }
         InvocationParameters parameters = invocation.invocationParameters();
         Object memoryId = invocation.chatMemoryId();
-        return run(parameters == null ? null : text(parameters.get(DEVICE_ID)), parameters == null ? null : text(parameters.get(THREAD_ID)),
-            memoryId == null || "default".equals(memoryId) ? null : memoryId.toString(), idOf(invocation.invocationId()));
+        Run run = run(parameters == null ? null : text(parameters.get(DEVICE_ID)), parameters == null ? null : text(parameters.get(THREAD_ID)),
+            memoryId == null || "default".equals(memoryId) ? null : memoryId.toString(), invocation.invocationId(), ends);
+        return run == null ? null : runs.begin(run, invocation.invocationId());
     }
 
     /**
@@ -229,13 +237,15 @@ public class CountlyLangChain4j implements ChatModelListener {
      * @param device the device ID that was given for it, {@code null} for the one of this listener
      * @param thread the conversation that was given for it, {@code null} for the one of this listener
      * @param otherThread the conversation when there is no other, {@code null} for none
-     * @param id the ID of the run, {@code null} for a new one
+     * @param id the ID of the run, {@code null} for a new one. Only its text is kept: the object lives for as long as the
+     * invocation
+     * @param ends whether its end will be told
      * @return the run, {@code null} while the SDK does not run
      */
-    private Run run(String device, String thread, String otherThread, String id) {
-        AiStartedCall start = AiAdapterCalls.start(ADAPTER, VERSION, device != null ? device : deviceId, id);
+    private Run run(String device, String thread, String otherThread, UUID id, boolean ends) {
+        AiStartedCall start = AiAdapterCalls.start(ADAPTER, VERSION, device != null ? device : deviceId, id == null ? null : id.toString());
         String ownThread = thread != null ? thread : threadId;
-        return start == null ? null : new Run(runs, start, ownThread != null ? ownThread : otherThread);
+        return start == null ? null : new Run(runs, start, ownThread != null ? ownThread : otherThread, ends);
     }
 
     /**
@@ -264,16 +274,6 @@ public class CountlyLangChain4j implements ChatModelListener {
      */
     private static String text(Object value) {
         return value instanceof String && !((String) value).isEmpty() ? (String) value : null;
-    }
-
-    /**
-     * The text of an invocation ID. The ID object itself is not kept: it lives for as long as the invocation.
-     *
-     * @param id the ID, {@code null} for none
-     * @return its text
-     */
-    private static String idOf(UUID id) {
-        return id == null ? null : id.toString();
     }
 
     /**
