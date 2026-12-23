@@ -182,7 +182,7 @@ final class Runs {
      *
      * @param run the run
      * @param tool the tool that ran
-     * @param status its outcome
+     * @param status its outcome, {@code null} when it is not known
      * @param error its error, {@code null} for none
      */
     void end(Run run, Tool tool, AiToolStatus status, String error) {

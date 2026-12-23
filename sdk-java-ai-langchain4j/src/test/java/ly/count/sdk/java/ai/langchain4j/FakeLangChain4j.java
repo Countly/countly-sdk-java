@@ -157,8 +157,17 @@ final class FakeLangChain4j {
      * @param error the text of its failure, {@code null} when it worked
      */
     void ran(InvocationContext invocation, ToolExecutionRequest request, String error) {
-        services.fireEvent(ToolExecutedEvent.builder().invocationContext(invocation).request(request).resultText(error == null ? "shipped" : error)
+        ran(ToolExecutedEvent.builder().invocationContext(invocation).request(request).resultText(error == null ? "shipped" : error)
             .isError(error != null).build());
+    }
+
+    /**
+     * Tells the listeners that a tool ran.
+     *
+     * @param event what is told
+     */
+    void ran(ToolExecutedEvent event) {
+        services.fireEvent(event);
     }
 
     /**

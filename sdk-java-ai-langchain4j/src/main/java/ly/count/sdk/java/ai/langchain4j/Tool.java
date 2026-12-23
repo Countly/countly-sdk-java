@@ -77,7 +77,7 @@ final class Tool {
     /**
      * Sets the outcome. The last one counts when a tool runs again.
      *
-     * @param status the outcome
+     * @param status the outcome, {@code null} when it is not known
      * @param error its error, {@code null} for none
      */
     void end(AiToolStatus status, String error) {
