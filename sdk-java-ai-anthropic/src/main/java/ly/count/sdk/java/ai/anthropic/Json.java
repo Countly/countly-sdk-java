@@ -134,7 +134,7 @@ final class Json {
      * @param content the content
      * @return the text, {@code null} when it has none
      */
-    private static String linesOf(JsonNode content) {
+    static String linesOf(JsonNode content) {
         if (content == null || content.isTextual()) {
             return text(content);
         }
