@@ -5,6 +5,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import ly.count.sdk.java.Config;
@@ -234,6 +235,56 @@ public class EventQueueTests {
         validateEvent(eventQueue.eventQueueMemoryCache.get(0), "test-joinEvents-1", null, 1, null, null);
     }
 
+    /**
+     * The stored events are separated by ":::", which a text of an event can hold as well, next to quotes and
+     * backslashes. Such an event comes back whole, with the events around it.
+     */
+    @Test
+    public void restoreFromDisk_keepsTheDelimiterInsideATextOfAnEvent() {
+        init(TestUtils.getConfigEvents(1000));
+        Map<String, Object> segmentation = TestUtils.map("note", "Use :::note\nhello\n:::", "json", "{\"a\":\"\\\"}:::{\"\\", "end", ":::", "\":::", "key");
+        Countly.instance().events().recordEvent("before");
+        Countly.instance().events().recordEvent("a:::b", segmentation);
+        Countly.instance().events().recordEvent("after");
+        Countly.instance().stop();
+
+        Countly.instance().init(TestUtils.getConfigEvents(1000));
+        SDKCore.instance.module(ModuleEvents.class).checkEventQueueToSend(true);
+
+        List<EventImpl> sent = TestUtils.readEventsFromRequest();
+        Assert.assertEquals(3, sent.size());
+        Assert.assertEquals("before", sent.get(0).key);
+        Assert.assertEquals("a:::b", sent.get(1).key);
+        Assert.assertEquals(segmentation, sent.get(1).segmentation);
+        Assert.assertEquals("after", sent.get(2).key);
+    }
+
+    /**
+     * Stored events are restored in the order of their times, also when they are weeks apart, as the events of an AI
+     * call that is recorded with an earlier end time are.
+     */
+    @Test
+    public void restoreFromDisk_ordersEventsThatAreWeeksApart() throws IOException {
+        init(TestUtils.getConfigEvents(2));
+        long day = 86_400_000L;
+        List<String> stored = new ArrayList<>();
+        List<Long> expected = new ArrayList<>();
+        for (int i = 0; i < 60; i++) {
+            // 60 days, 17 days apart from one event to the next
+            stored.add("{\"key\":\"a\",\"timestamp\":" + (1_700_000_000_000L + i * 17 % 60 * day) + "}");
+            expected.add(1_700_000_000_000L + i * day);
+        }
+        writeToEventQueue(String.join(EventQueue.DELIMITER, stored), false);
+
+        eventQueue.restoreFromDisk();
+
+        List<Long> restored = new ArrayList<>();
+        for (EventImpl event : eventQueue.getEQ()) {
+            restored.add(event.timestamp);
+        }
+        Assert.assertEquals(expected, restored);
+    }
+
     static void writeToEventQueue(String fileContent, boolean delete) throws IOException {
         File file = new File(TestUtils.getTestSDirectory(), FILE_NAME_PREFIX + FILE_NAME_SEPARATOR + EVENT_QUEUE_FILE_NAME);
         file.createNewFile();
@@ -244,6 +295,28 @@ public class EventQueueTests {
         BufferedWriter writer = Files.newBufferedWriter(file.toPath());
         writer.write(fileContent);
         writer.close();
+    }
+
+    /**
+     * Half of an emoji in one event must not keep the event queue from being stored.
+     * All events are in the stored queue after the SDK stops, are restored by the next start and are sent, the half
+     * character as U+FFFD.
+     */
+    @Test
+    public void halfACharacter_keepsNoEventFromBeingStoredAndSent() {
+        init(TestUtils.getConfigEvents(1000));
+        Countly.instance().events().recordEvent("before");
+        Countly.instance().events().recordEvent("half", TestUtils.map("text", "a\uD83D", "whole", "\uD83D\uDE00"));
+        Countly.instance().events().recordEvent("after");
+        Countly.instance().stop();
+        Assert.assertEquals(Arrays.asList("before", "half", "after"), TestUtils.keysInEQ());
+
+        Countly.instance().init(TestUtils.getConfigEvents(1000));
+        SDKCore.instance.module(ModuleEvents.class).checkEventQueueToSend(true);
+
+        List<EventImpl> sent = TestUtils.readEventsFromRequest();
+        Assert.assertEquals(3, sent.size());
+        Assert.assertEquals(TestUtils.map("text", "a\uFFFD", "whole", "\uD83D\uDE00"), sent.get(1).segmentation);
     }
 
     private EventImpl createEvent(String key, Map<String, Object> segmentation, int count, Double sum, Double dur) {

@@ -1,0 +1,11 @@
+// Signature format: 4.0
+package ly.count.sdk.java.ai.langchain4j {
+
+  public class CountlyLangChain4j implements dev.langchain4j.model.chat.listener.ChatModelListener {
+    ctor public CountlyLangChain4j();
+    ctor public CountlyLangChain4j(String!, String!, String!);
+    method public List<dev.langchain4j.observability.api.listener.AiServiceListener<? extends java.lang.Object!>!>! aiServiceListeners();
+  }
+
+}
+

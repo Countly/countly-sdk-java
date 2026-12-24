@@ -35,6 +35,9 @@ public class CountlyTimer {
                         L.e("[SDKCore] Global timer must be locked");
                     }
                 }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                L.w("[CountlyTimer] stopTimer, interrupted while waiting for the running tick, it ends on its own");
             } catch (Throwable t) {
                 L.e("[SDKCore] Error while stopping global timer " + t);
             }

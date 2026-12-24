@@ -2,12 +2,16 @@ package ly.count.sdk.java.internal;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
 import org.junit.After;
+import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -569,12 +573,12 @@ public class ModuleViewsTests {
      * - start session
      * - start view A - firstView true- event is created
      * - wait a moment
-     * - end session - this call ends existing views so it stops A
+     * - end session - this call ends existing views so it stops A, and sends both events of A
      * - start view B - firstView true - event is created
      * - start session
      * - start view C - firstView false - event is created
      *
-     * There should be 5 events
+     * There should be 2 events in a request and 3 in the queue
      * </pre>
      *
      * @throws InterruptedException for wait
@@ -595,11 +599,13 @@ public class ModuleViewsTests {
 
         Countly.instance().views().startView("C");
 
-        validateView("A", 0.0, 0, 5, true, true, null, "idv1", "");
-        validateView("A", 1.0, 1, 5, false, false, null, "idv1", "");
-        validateView("B", 0.0, 2, 5, true, true, null, "idv2", "idv1");
-        validateView("B", 0.0, 3, 5, false, false, null, "idv2", "idv1");
-        validateView("C", 0.0, 4, 5, false, true, null, "idv3", "idv2");
+        List<EventImpl> sent = TestUtils.readEventsFromRequest(1, TestUtils.DEVICE_ID);
+        Assert.assertEquals(2, sent.size());
+        TestUtils.validateEvent(sent.get(0), ModuleViews.KEY_VIEW_EVENT, TestUtils.map("name", "A", "segment", TestUtils.getOS(), "start", "1", "visit", "1"), 1, 0.0, 0.0, "idv1", "", null, null);
+        TestUtils.validateEvent(sent.get(1), ModuleViews.KEY_VIEW_EVENT, TestUtils.map("name", "A", "segment", TestUtils.getOS()), 1, 0.0, 1.0, "idv1", "", null, null);
+        validateView("B", 0.0, 0, 3, true, true, null, "idv2", "idv1");
+        validateView("B", 0.0, 1, 3, false, false, null, "idv2", "idv1");
+        validateView("C", 0.0, 2, 3, false, true, null, "idv3", "idv2");
     }
 
     /**
@@ -840,6 +846,32 @@ public class ModuleViewsTests {
         Countly.instance().views().stopAllViews(TestUtils.map("bool", false));
         validateView("A", 0.0, 3, 5, false, false, TestUtils.map(clearedSegmentation, "all", "glob", "int", Integer.MIN_VALUE, "bool", false), "idv1", "idv1");
         validateView("B", 1.0, 4, 5, false, false, TestUtils.map(clearedSegmentation, "all", "glob", "int", Integer.MIN_VALUE, "bool", false), "idv2", "idv1");
+    }
+
+    /**
+     * The map with the segmentation of a view belongs to the app. A null value in it, which a view can't have, costs only
+     * itself, and the map can be one that can't be changed, also when it has a key that the SDK sets itself.
+     */
+    @Test
+    public void aSegmentationThatCanNotBeChanged_losesOnlyWhatAViewCanNotHave() {
+        Map<String, Object> given = new HashMap<>(TestUtils.map("name", "mine", "level", 5, "list", new ArrayList<>()));
+        given.put("user", null);
+        Map<String, Object> segmentation = Collections.unmodifiableMap(given);
+
+        Countly.instance().init(TestUtils.getConfigViews(segmentation));
+        Countly.instance().views().startView("A", segmentation);
+        Countly.instance().views().addSegmentationToViewWithName("A", segmentation);
+        Countly.instance().views().stopViewWithName("A", segmentation);
+        Countly.instance().views().setGlobalViewSegmentation(segmentation);
+        Countly.instance().views().updateGlobalViewSegmentation(segmentation);
+        Countly.instance().views().startAutoStoppedView("B", segmentation);
+        Countly.instance().views().stopAllViews(segmentation);
+
+        validateView("A", 0.0, 0, 4, true, true, TestUtils.map("level", 5), "idv1", "");
+        validateView("A", 0.0, 1, 4, false, false, TestUtils.map("level", 5), "idv1", "");
+        validateView("B", 0.0, 2, 4, false, true, TestUtils.map("level", 5), "idv2", "idv1");
+        validateView("B", 0.0, 3, 4, false, false, TestUtils.map("level", 5), "idv2", "idv1");
+        Assert.assertEquals(4, given.size());
     }
 
     static void validateView(String viewName, Double viewDuration, int idx, int size, boolean start, boolean visit, Map<String, Object> customSegmentation, String id, String pvid) {

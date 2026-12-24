@@ -4,9 +4,11 @@ import java.io.File;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import ly.count.sdk.java.Config;
@@ -113,6 +115,135 @@ public class BackendModeTests {
 
         segments = event.getJSONObject("segmentation");
         Assert.assertEquals(TestUtils.keysValues[1], segments.get("name"));
+    }
+
+    /**
+     * The segmentation of a view stays the app's own: it is not changed, so one that cannot be changed works too.
+     */
+    @Test
+    public void recordView_leavesTheSegmentationOfTheAppAsItIs() {
+        ModuleBackendMode.BackendMode backendMode = moduleBackendMode.new BackendMode();
+        Map<String, Object> given = new HashMap<>();
+        given.put("plan", "pro");
+
+        backendMode.recordView("u1", "home", given, 1_646_640_780_130L);
+        backendMode.recordView("u1", "home", Collections.unmodifiableMap(given), 1_646_640_780_130L);
+
+        Assert.assertEquals(Collections.singletonMap("plan", "pro"), given);
+        JSONArray events = moduleBackendMode.eventQueues.get("u1");
+        Assert.assertEquals(2, events.length());
+        for (Object event : events) {
+            Assert.assertEquals(TestUtils.map("plan", "pro", "name", "home"), ((JSONObject) event).getJSONObject("segmentation").toMap());
+        }
+    }
+
+    /**
+     * A time in nanoseconds names no date. Such a record gets the current time, as one without a time does, and the
+     * last millisecond of the year 9999 is still a date.
+     */
+    @Test
+    public void aTimeThatIsNoDate_isReplacedByTheCurrentTime() {
+        ModuleBackendMode.BackendMode backendMode = moduleBackendMode.new BackendMode();
+        Map<String, String> direct = Collections.singletonMap("key", "value");
+        Map<String, Object> properties = TestUtils.map("name", "A");
+        long lastDate = 253_402_300_799_999L;
+        for (long given : new long[] { 1_767_225_600_000_000_000L, Long.MAX_VALUE, lastDate + 1, 0, -5, lastDate }) {
+            end();
+            long earliest = System.currentTimeMillis();
+            backendMode.recordEvent("u1", "login", 1, null, null, null, given);
+            backendMode.recordView("u1", "home", null, given);
+            backendMode.sessionBegin("u1", Collections.emptyMap(), null, given);
+            backendMode.sessionUpdate("u1", 1, given);
+            backendMode.recordException("u1", "message", "stack", null, null, given);
+            backendMode.recordUserProperties("u1", new HashMap<>(properties), given);
+            backendMode.recordDirectRequest("u1", direct, given);
+            List<Long> times = new ArrayList<>();
+            for (Object event : moduleBackendMode.eventQueues.get("u1")) {
+                times.add(((JSONObject) event).getLong("timestamp"));
+            }
+            moduleBackendMode.eventQueues.clear();
+            backendMode.sessionEnd("u1", 1, given);
+            for (Request request : SDKCore.instance.requestQueueMemory) {
+                times.add(Long.parseLong(request.params.get("timestamp")));
+            }
+
+            Assert.assertEquals(8, times.size());
+            for (long time : times) {
+                if (given == lastDate) {
+                    Assert.assertEquals(lastDate, time);
+                } else {
+                    Assert.assertTrue(given + " became " + time, time >= earliest && time <= System.currentTimeMillis() + 1000);
+                }
+            }
+        }
+    }
+
+    /**
+     * A number that is not finite costs only itself: every record keeps the rest, nothing is thrown into the app and
+     * the maps the app gave stay as they are.
+     */
+    @Test
+    public void aNumberThatIsNotFinite_costsOnlyItself() {
+        ModuleBackendMode.BackendMode backendMode = moduleBackendMode.new BackendMode();
+        Map<String, Object> given = Collections.unmodifiableMap(TestUtils.map("nan", Double.NaN, "infinite", Float.POSITIVE_INFINITY, "level", 5));
+
+        backendMode.recordEvent("u1", "login", 1, Double.NaN, Double.POSITIVE_INFINITY, given, 1_646_640_780_130L);
+        backendMode.recordEvent("u1", "logout", 1, 1.5, 2.5, null, 1_646_640_780_130L);
+        JSONArray events = moduleBackendMode.eventQueues.get("u1");
+        Assert.assertEquals(2, events.length());
+        Assert.assertEquals("{\"level\":5}", events.getJSONObject(0).getJSONObject("segmentation").toString());
+        Assert.assertFalse(events.getJSONObject(0).has("sum"));
+        Assert.assertFalse(events.getJSONObject(0).has("dur"));
+        Assert.assertEquals(1.5, events.getJSONObject(1).getDouble("sum"), 0);
+        Assert.assertEquals(2.5, events.getJSONObject(1).getDouble("dur"), 0);
+
+        moduleBackendMode.eventQueues.clear();
+        backendMode.recordException("u1", "message", "stack", given, null, 1_646_640_780_130L);
+        backendMode.recordUserProperties("u1", given, 1_646_640_780_130L);
+        backendMode.sessionUpdate("u1", Double.NaN, 1_646_640_780_130L);
+        backendMode.sessionEnd("u1", Double.POSITIVE_INFINITY, 1_646_640_780_130L);
+        List<Params> sent = new ArrayList<>();
+        for (Request request : SDKCore.instance.requestQueueMemory) {
+            sent.add(request.params);
+        }
+        Assert.assertEquals(4, sent.size());
+        Assert.assertEquals("{\"level\":5}", new JSONObject(sent.get(0).get("crash")).getJSONObject("_custom").toString());
+        Assert.assertEquals("{\"custom\":{\"level\":5}}", sent.get(1).get("user_details"));
+        Assert.assertEquals("0.0", sent.get(2).get("session_duration"));
+        Assert.assertEquals("0.0", sent.get(3).get("session_duration"));
+    }
+
+    /**
+     * An entry without a key costs only itself: every record keeps the rest, and nothing is thrown into the app.
+     */
+    @Test
+    public void anEntryWithoutAKey_costsOnlyItself() {
+        ModuleBackendMode.BackendMode backendMode = moduleBackendMode.new BackendMode();
+        Map<String, Object> given = new HashMap<>(TestUtils.map("level", 5));
+        given.put(null, "no key");
+        Map<String, String> texts = new HashMap<>(Collections.singletonMap("_os", "linux"));
+        texts.put(null, "no key");
+
+        backendMode.recordEvent("u1", "login", 1, 1.0, 1.0, given, 1_646_640_780_130L);
+        backendMode.recordView("u1", "home", given, 1_646_640_780_130L);
+        JSONArray events = moduleBackendMode.eventQueues.get("u1");
+        Assert.assertEquals("{\"level\":5}", events.getJSONObject(0).getJSONObject("segmentation").toString());
+        Assert.assertEquals(5, events.getJSONObject(1).getJSONObject("segmentation").getInt("level"));
+
+        moduleBackendMode.eventQueues.clear();
+        backendMode.recordException("u1", "message", "stack", given, texts, 1_646_640_780_130L);
+        backendMode.recordUserProperties("u1", given, 1_646_640_780_130L);
+        backendMode.sessionBegin("u1", texts, null, 1_646_640_780_130L);
+        List<Params> sent = new ArrayList<>();
+        for (Request request : SDKCore.instance.requestQueueMemory) {
+            sent.add(request.params);
+        }
+        Assert.assertEquals(3, sent.size());
+        JSONObject crash = new JSONObject(sent.get(0).get("crash"));
+        Assert.assertEquals("{\"level\":5}", crash.getJSONObject("_custom").toString());
+        Assert.assertEquals("linux", crash.getString("_os"));
+        Assert.assertEquals("{\"custom\":{\"level\":5}}", sent.get(1).get("user_details"));
+        Assert.assertEquals("{\"_os\":\"linux\"}", sent.get(2).get("metrics"));
     }
 
     /**

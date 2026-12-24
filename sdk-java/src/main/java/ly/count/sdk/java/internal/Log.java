@@ -67,7 +67,7 @@ public class Log {
 
     static {
         Map<String, Integer> consent = new HashMap<>();
-        mapLogLineConsent(consent, CoreFeature.Events, "ModuleEvents", "Events", "EventImpl", "EventQueue", "TimedEvents");
+        mapLogLineConsent(consent, CoreFeature.Events, "ModuleEvents", "Events", "EventImpl", "EventQueue", "TimedEvents", "ModuleAi", "Ai");
         mapLogLineConsent(consent, CoreFeature.Sessions, "ModuleSessions", "SessionImpl");
         mapLogLineConsent(consent, CoreFeature.Views, "ModuleViews", "Views", "ViewImpl", "View");
         mapLogLineConsent(consent, CoreFeature.CrashReporting, "ModuleCrash", "Crashes", "CrashImpl");
@@ -1029,9 +1029,13 @@ public class Log {
                 return;
             }
             if (oneBatchAtATime) {
+                boolean linesLeft = hasLinesToDeliver(budget > 0);
+                if (linesLeft) {
+                    //asked for before the look at the queue, as the waiting batch can be sent right after it
+                    logDeliveryAwaitsSentBatch.set(true);
+                }
                 if (forgetLogBatchesNoLongerQueued(queue) > 0) {
-                    if (hasLinesToDeliver(budget > 0)) {
-                        logDeliveryAwaitsSentBatch.set(true);
+                    if (linesLeft) {
                         d("[Log] deliverHeldLogBatches, a log batch is still waiting in the request queue, delivering the rest once it is sent");
                     }
                     return;

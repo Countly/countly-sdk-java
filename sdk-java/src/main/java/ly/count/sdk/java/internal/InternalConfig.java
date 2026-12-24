@@ -158,7 +158,7 @@ public class InternalConfig extends Config {
      * @return the settings, never {@code null}
      */
     @Nonnull
-    ConfigurationProvider getConfigurationProvider() {
+    public ConfigurationProvider getConfigurationProvider() {
         ConfigurationProvider provider = configProvider;
         if (provider != null) {
             return provider;

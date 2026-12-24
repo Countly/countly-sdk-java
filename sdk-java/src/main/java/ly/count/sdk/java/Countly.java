@@ -19,6 +19,7 @@ import ly.count.sdk.java.internal.ModuleRemoteConfig;
 import ly.count.sdk.java.internal.ModuleUserProfile;
 import ly.count.sdk.java.internal.ModuleViews;
 import ly.count.sdk.java.internal.SDKCore;
+import ly.count.sdk.java.internal.ai.ModuleAi;
 
 /**
  * Main Countly SDK API class.
@@ -48,9 +49,16 @@ public class Countly implements Usage {
             return INSTANCE.sdk == null;
         }
 
-        private static void empty() {
-            INSTANCE.L = null;
-            INSTANCE.sdk = null;
+        /**
+         * Lets the next init start, unless one started already after another thread stopped the same instance.
+         *
+         * @param stopped the core that was stopped
+         */
+        private static void empty(SDKCore stopped) {
+            if (INSTANCE.sdk == stopped) {
+                INSTANCE.L = null;
+                INSTANCE.sdk = null;
+            }
         }
     }
 
@@ -158,12 +166,17 @@ public class Countly implements Usage {
      * or {@link #stop()} to keep data
      */
     public static void stop(boolean clearData) {
-        if (isInitialized()) {
-            if (cly.L != null) {
-                cly.L.i("[Countly] Stopping SDK");
+        SDKCore running = cly.sdk;
+        Log logger = cly.L;
+        if (running != null) {
+            if (logger != null) {
+                logger.i("[Countly] Stopping SDK");
             }
-            cly.sdk.stop(clearData);
-            SingletonHolder.empty();
+            try {
+                running.stop(clearData);
+            } finally {
+                SingletonHolder.empty(running);
+            }
         } else {
             //todo fix in the future
             //if(cly.L != null) {
@@ -173,7 +186,10 @@ public class Countly implements Usage {
     }
 
     /**
-     * Stop Countly SDK. Stops all tasks.
+     * Stop Countly SDK. Stops all tasks. Model calls that an AI adapter observes and that are still open are recorded as
+     * incomplete.
+     * In backend mode it first sends what is queued, for at most one request timeout. The queues of backend mode are
+     * only in memory, so call it before the process ends: what is not sent by then is lost.
      */
     public void stop() {
         stop(false);
@@ -524,6 +540,20 @@ public class Countly implements Usage {
             return SDKCore.dormantContent;
         }
         return sdk.content();
+    }
+
+    /**
+     * <code>Ai</code> interface to record model calls, tool calls and ratings of answers for AI Analytics. The events
+     * need the events consent, in backend mode the app checks the consent of its users. Options are on {@link Config#ai}.
+     *
+     * @return {@link ModuleAi.Ai} instance, never {@code null}: before init, one that ignores calls
+     */
+    public ModuleAi.Ai ai() {
+        if (!isInitialized()) {
+            Log.recordLogCodeWhileNotInitialized("w101");
+            return SDKCore.dormantAi;
+        }
+        return sdk.ai();
     }
 
     /**

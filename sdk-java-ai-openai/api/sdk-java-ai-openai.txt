@@ -1,0 +1,12 @@
+// Signature format: 4.0
+package ly.count.sdk.java.ai.openai {
+
+  public final class CountlyOpenAI {
+    method public static com.openai.client.OpenAIClient! observe(com.openai.client.OpenAIClient!);
+    method public static com.openai.client.OpenAIClient! observe(com.openai.client.OpenAIClient!, String!);
+    method public static com.openai.client.OpenAIClientAsync! observe(com.openai.client.OpenAIClientAsync!);
+    method public static com.openai.client.OpenAIClientAsync! observe(com.openai.client.OpenAIClientAsync!, String!);
+  }
+
+}
+

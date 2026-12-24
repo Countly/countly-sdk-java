@@ -8,6 +8,7 @@ import java.io.InputStream;
 import java.io.UnsupportedEncodingException;
 import java.lang.reflect.Field;
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -18,11 +19,15 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import java.util.zip.GZIPOutputStream;
+import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 
 /**
  * Utility class
@@ -147,13 +152,38 @@ public class Utils {
      */
     protected static String urlencode(final String str, Log L, final String encoding) {
         try {
-            return URLEncoder.encode(str, encoding);
+            return URLEncoder.encode(wholeCharacters(str), encoding);
         } catch (UnsupportedEncodingException e) {
             if (L != null) {
                 L.e("[Utils] urlencode, No " + encoding + " encoding?" + e);
             }
             return "";
         }
+    }
+
+    /**
+     * Text that UTF-8 can hold. An emoji, like many other characters, is two chars in Java; one of them without the
+     * other, as a cut in the middle leaves it, becomes U+FFFD.
+     *
+     * @param text the text
+     * @return the text, the same instance when it has no half of a character
+     */
+    @Nonnull
+    static String wholeCharacters(@Nonnull final String text) {
+        StringBuilder fixed = null;
+        int i = 0;
+        while (i < text.length()) {
+            // a char that is one half by itself comes back as it is, a whole character as one number above the halves
+            int character = text.codePointAt(i);
+            if (character >= Character.MIN_SURROGATE && character <= Character.MAX_SURROGATE) {
+                if (fixed == null) {
+                    fixed = new StringBuilder(text);
+                }
+                fixed.setCharAt(i, '\uFFFD');
+            }
+            i += Character.charCount(character);
+        }
+        return fixed == null ? text : fixed.toString();
     }
 
     /**
@@ -320,7 +350,8 @@ public class Utils {
 
     /**
      * Given value is valid if it is one of the following types: <br>
-     * Boolean, Integer, Long, String, Double, Float, BigDecimal <br>
+     * Boolean, Integer, Long, String, Double, Float, BigDecimal, BigInteger <br>
+     * and, for a number, if it is finite <br>
      * <br>
      * If value is null returns false
      *
@@ -328,7 +359,7 @@ public class Utils {
      * @return true if value is valid, false otherwise
      */
     public static boolean isValidDataType(Object value) {
-        if (value == null) {
+        if (value == null || !fitsJson(value)) {
             return false;
         }
 
@@ -339,7 +370,85 @@ public class Utils {
                 value instanceof String ||
                 value instanceof Double ||
                 value instanceof BigDecimal ||
+                value instanceof BigInteger ||
                 value instanceof Float;
+    }
+
+    /**
+     * Whether JSON can hold a value. A number that is not finite (NaN, infinity, or one that a double reads as infinite)
+     * and an entry of a map without a key cannot be sent, neither alone nor in a map, a collection or an array, however
+     * deep.
+     *
+     * @param value the value, {@code null} for none
+     * @return {@code false} when it is or holds something that cannot be sent
+     */
+    static boolean fitsJson(@Nullable final Object value) {
+        if (value instanceof Number) {
+            double number = ((Number) value).doubleValue();
+            return !Double.isNaN(number) && !Double.isInfinite(number);
+        }
+        if (value instanceof Map) {
+            Map<?, ?> map = (Map<?, ?>) value;
+            return map.keySet().stream().allMatch(Objects::nonNull) && map.values().stream().allMatch(Utils::fitsJson);
+        }
+        Collection<?> items = itemsOf(value);
+        return items == null || items.stream().allMatch(Utils::fitsJson);
+    }
+
+    /**
+     * A value without what JSON cannot hold, see {@link #fitsJson(Object)}. Everything next to that stays, and the given
+     * maps, collections and arrays are not changed.
+     *
+     * @param value the value, {@code null} for none
+     * @return the value itself when all of it can be sent, else a copy without the rest, {@code null} for a number that is
+     *     not finite
+     */
+    @Nullable
+    static Object fitForJson(@Nullable final Object value) {
+        if (fitsJson(value)) {
+            return value;
+        }
+        if (value instanceof Number) {
+            return null;
+        }
+        if (value instanceof Map) {
+            Map<Object, Object> kept = new LinkedHashMap<>((Map<?, ?>) value);
+            kept.keySet().removeIf(Objects::isNull);
+            kept.values().removeIf(item -> item instanceof Number && !fitsJson(item));
+            kept.replaceAll((name, item) -> fitForJson(item));
+            return kept;
+        }
+        List<Object> kept = new ArrayList<>(itemsOf(value));
+        kept.removeIf(item -> item instanceof Number && !fitsJson(item));
+        kept.replaceAll(Utils::fitForJson);
+        return value instanceof Object[] ? kept.toArray() : kept;
+    }
+
+    /**
+     * The items of a collection or an array.
+     *
+     * @param value the value
+     * @return the items, {@code null} for any other value
+     */
+    @Nullable
+    private static Collection<?> itemsOf(@Nullable final Object value) {
+        if (value instanceof Collection) {
+            return (Collection<?>) value;
+        }
+        if (value instanceof Object[]) {
+            return Arrays.asList((Object[]) value);
+        }
+        if (value instanceof double[]) {
+            return Arrays.stream((double[]) value).boxed().collect(Collectors.toList());
+        }
+        if (value instanceof float[]) {
+            List<Object> items = new ArrayList<>();
+            for (float item : (float[]) value) {
+                items.add(item);
+            }
+            return items;
+        }
+        return null;
     }
 
     /**
@@ -436,9 +545,9 @@ public class Utils {
     }
 
     /**
-     * Removes invalid data types from segments
+     * Removes invalid data types and entries without a key from segments
      *
-     * @param segments to check
+     * @param segments to check, changed in place
      * @param L logger
      */
     public static void removeInvalidDataFromSegments(Map<String, Object> segments, Log L) {
@@ -448,7 +557,7 @@ public class Utils {
         }
 
         List<String> toRemove = segments.entrySet().stream()
-            .filter(entry -> !Utils.isValidDataType(entry.getValue()))
+            .filter(entry -> entry.getKey() == null || !Utils.isValidDataType(entry.getValue()))
             .map(Map.Entry::getKey)
             .collect(Collectors.toList());
 

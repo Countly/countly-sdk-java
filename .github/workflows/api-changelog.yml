@@ -25,7 +25,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
-          API_FILES: sdk-java/api/sdk-java.txt=CHANGELOG.md sdk-java-ui/api/sdk-java-ui.txt=sdk-java-ui/CHANGELOG.md sdk-java/api/requests/=CHANGELOG.md
+          API_FILES: sdk-java/api/sdk-java.txt=CHANGELOG.md sdk-java-ui/api/sdk-java-ui.txt=sdk-java-ui/CHANGELOG.md sdk-java-ai-openai/api/sdk-java-ai-openai.txt=sdk-java-ai-openai/CHANGELOG.md sdk-java-ai-anthropic/api/sdk-java-ai-anthropic.txt=sdk-java-ai-anthropic/CHANGELOG.md sdk-java-ai-langchain4j/api/sdk-java-ai-langchain4j.txt=sdk-java-ai-langchain4j/CHANGELOG.md sdk-java/api/requests/=CHANGELOG.md
         run: |
           changed=$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[] | select(.status != "added") | .filename')
           changes() {

@@ -39,7 +39,7 @@ jobs:
           # Runs SpotBugs on the published modules that the checkout in $1 has, writing SARIF to $2.
           analyze() {
             modules=()
-            for module in :sdk-java :sdk-java-ui; do
+            for module in :sdk-java :sdk-java-ui :sdk-java-ai-openai :sdk-java-ai-anthropic :sdk-java-ai-langchain4j; do
               if [ -d "$1/${module#:}" ]; then
                 modules+=("$module")
               fi
