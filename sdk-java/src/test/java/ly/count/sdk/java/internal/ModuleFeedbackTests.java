@@ -1,6 +1,7 @@
 package ly.count.sdk.java.internal;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -503,6 +504,22 @@ public class ModuleFeedbackTests {
         validateRecordingWidgetsManually(createFeedbackWidget(FeedbackWidgetType.survey, "nps1", "npsID1", new String[] { "sa" }), null, widgetResult, 0, true, expectedWidgetResult);
         validateRecordingWidgetsManually(createFeedbackWidget(FeedbackWidgetType.rating, "survey", "npsID331", new String[] { "sa" }), null, widgetResult, 1, true, expectedWidgetResult);
         validateRecordingWidgetsManually(createFeedbackWidget(FeedbackWidgetType.nps, "rating", "npsI44D1", new String[] { "sa" }), null, widgetResult, 2, true, expectedWidgetResult);
+    }
+
+    /**
+     * "reportFeedbackWidgetManually" with a result map that belongs to the app and can't be changed
+     * the result is reported without its null value, and nothing is thrown into the app
+     */
+    @Test
+    public void reportFeedbackWidgetManually_unchangeableResult() {
+        init(TestUtils.getConfigFeedback(Config.Feature.Events));
+        Map<String, Object> result = new HashMap<>(TestUtils.map("rating", 5));
+        result.put("comment", null);
+
+        Countly.instance().feedback().reportFeedbackWidgetManually(createFeedbackWidget(FeedbackWidgetType.rating, "test", "testId", new String[] {}), null, Collections.unmodifiableMap(result));
+
+        Assert.assertEquals(5, TestUtils.getCurrentEQ().get(0).segmentation.get("rating"));
+        Assert.assertEquals(2, result.size());
     }
 
     /**

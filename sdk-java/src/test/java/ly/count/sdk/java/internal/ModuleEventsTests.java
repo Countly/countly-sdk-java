@@ -1,11 +1,17 @@
 package ly.count.sdk.java.internal;
 
 import java.io.IOException;
+import java.math.BigDecimal;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
+import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Assert;
 import org.junit.Test;
@@ -52,6 +58,120 @@ public class ModuleEventsTests {
 
         //check if event was recorded correctly and size of event queue is equal to size of events in queue
         TestUtils.validateEventInEQ(eKeys[0], segmentation, 1, 45.9, 32.0, 0, 1, "_CLY_", null, "", null);
+    }
+
+    /**
+     * The events of an AI call are stored once the call is complete, and by a stop that comes before that.
+     */
+    @Test
+    public void recordAiEvent_isStoredByTheEndOfItsCallAndByAStop() {
+        init(TestUtils.getConfigEvents(1000));
+        Assert.assertTrue(moduleEvents.recordAiEvent("[CLY]_llm_interaction", TestUtils.map("run_id", "run-1"), 1_700_000_000_000L));
+        Assert.assertEquals(0, TestUtils.getCurrentEQ().size());
+        moduleEvents.storeEvents();
+        Assert.assertEquals(1, TestUtils.getCurrentEQ().size());
+
+        Assert.assertTrue(moduleEvents.recordAiEvent("[CLY]_llm_tool_used", TestUtils.map("run_id", "run-1"), 1_700_000_000_000L));
+        Countly.instance().stop();
+        Assert.assertEquals(Arrays.asList("[CLY]_llm_interaction", "[CLY]_llm_tool_used"), TestUtils.keysInEQ());
+
+        init(TestUtils.getConfigEvents(1000));
+        Assert.assertEquals(2, moduleEvents.eventQueue.eqSize());
+    }
+
+    /**
+     * An event recorded on another thread while the queued events are moved into a request is not lost: it is in that
+     * request or stays queued. The two ways the queue is moved are the size and timer check and a content trigger.
+     */
+    @Test(timeout = 30_000)
+    public void anEventRecordedWhileTheQueueIsMoved_isKept() throws InterruptedException {
+        for (boolean contentTrigger : new boolean[] { false, true }) {
+            Countly.instance().halt();
+            AtomicBoolean armed = new AtomicBoolean(false);
+            Thread late = new Thread(() -> Countly.instance().events().recordEvent("late"));
+            Config config = TestUtils.getConfigEvents(1000);
+            config.setLogListener((message, level) -> {
+                if (message.contains("Writing EQ to json file") && armed.compareAndSet(true, false)) {
+                    late.start();
+                    // it either finishes here or waits for the queue to be moved
+                    while (late.isAlive() && late.getState() != Thread.State.BLOCKED) {
+                        Thread.yield();
+                    }
+                }
+            });
+            init(config);
+            Countly.instance().events().recordEvent("early");
+            armed.set(true);
+
+            if (contentTrigger) {
+                moduleEvents.moveEventsToRequestQueue(() -> {
+                });
+            } else {
+                moduleEvents.checkEventQueueToSend(true);
+            }
+            late.join();
+
+            List<String> kept = TestUtils.keysInEQ();
+            for (EventImpl event : TestUtils.readEventsFromRequest()) {
+                kept.add(event.key);
+            }
+            Assert.assertEquals(Arrays.asList("late", "early"), kept);
+            Assert.assertEquals(1, moduleEvents.eventQueue.eqSize());
+        }
+    }
+
+    /**
+     * A number that is not finite costs only itself: a segmentation value is left out like any other value that cannot
+     * be sent, a sum and a duration as if they were not given. The event keeps the rest, its IDs too, and is sent.
+     */
+    @Test
+    public void recordEvent_leavesOutNumbersThatAreNotFinite() {
+        init(TestUtils.getConfigEvents(3));
+
+        BigDecimal large = new BigDecimal("123456789012345678901234567890");
+        Map<String, Object> segmentation = TestUtils.map("nan", Double.NaN, "infinite", Float.POSITIVE_INFINITY, "huge", new BigDecimal("1e400"), "large", large, "weight", 67);
+        Countly.instance().events().recordEvent(eKeys[0], segmentation, 1, Double.NaN, Double.POSITIVE_INFINITY);
+        Countly.instance().events().startEvent(eKeys[1]);
+        Countly.instance().events().endEvent(eKeys[1], null, 1, Double.NEGATIVE_INFINITY);
+        Countly.instance().events().recordEvent(eKeys[2], null, 1, 1.5, 2.5);
+
+        List<EventImpl> sent = TestUtils.readEventsFromRequest();
+        Assert.assertEquals(3, sent.size());
+        EventImpl first = sent.get(0);
+        Assert.assertEquals(TestUtils.map("large", large.toBigInteger(), "weight", 67), first.segmentation);
+        Assert.assertNull(first.sum);
+        Assert.assertNull(first.duration);
+        Assert.assertNotNull(first.id);
+        Assert.assertNull(sent.get(1).sum);
+        Assert.assertEquals(first.id, sent.get(1).peid);
+        Assert.assertEquals(1.5, sent.get(2).sum, 0);
+        Assert.assertEquals(2.5, sent.get(2).duration, 0);
+        // three segmentation values, and the two sums and the duration
+        JSONObject codes = SDKCore.instance.healthCheckCounter.snapshot().optJSONObject("lc");
+        Assert.assertEquals(3, codes.getInt("w206"));
+        Assert.assertEquals(3, codes.getInt("w750"));
+    }
+
+    /**
+     * An entry of a segmentation without a key costs only itself. It does not throw into the app, and it keeps neither its
+     * event nor the next ones from being stored and sent.
+     */
+    @Test
+    public void recordEvent_leavesOutAnEntryWithoutAKey() {
+        init(TestUtils.getConfigEvents(3));
+        Map<String, Object> given = new HashMap<>(TestUtils.map("weight", 67));
+        given.put(null, "no key");
+        Map<String, Object> segmentation = Collections.unmodifiableMap(given);
+
+        Countly.instance().events().recordEvent(eKeys[0], segmentation);
+        Countly.instance().events().recordEvent(FeedbackWidgetType.survey.eventKey, segmentation);
+        Countly.instance().events().recordEvent(eKeys[1]);
+
+        List<EventImpl> sent = TestUtils.readEventsFromRequest();
+        Assert.assertEquals(3, sent.size());
+        Assert.assertEquals(TestUtils.map("weight", 67), sent.get(0).segmentation);
+        Assert.assertEquals(TestUtils.map("weight", 67), sent.get(1).segmentation);
+        Assert.assertEquals(eKeys[1], sent.get(2).key);
     }
 
     /**

@@ -2,11 +2,9 @@ package ly.count.sdk.java.internal;
 
 import java.io.PrintWriter;
 import java.io.StringWriter;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import org.json.JSONArray;
@@ -67,18 +65,21 @@ public class ModuleBackendMode extends ModuleBase {
     private void recordEventInternal(String deviceID, String key, int count, Double sum, Double dur, Map<String, Object> segmentation, Long timestamp) {
         L.d(String.format("recordEventInternal: deviceID = %s, key = %s,, count = %d, sum = %f, dur = %f, segmentation = %s, timestamp = %d", deviceID, key, count, sum, dur, segmentation, timestamp));
 
-        if (timestamp == null || timestamp < 1) {
-            timestamp = TimeUtils.uniqueTimestampMs();
-        }
+        timestamp = validTimestamp(timestamp);
 
-        removeInvalidDataFromSegments(segmentation);
+        segmentation = removeInvalidDataFromSegments(segmentation);
 
-        JSONObject jsonObject = buildEventJSONObject(key, count, sum, dur, segmentation, timestamp);
+        queueEvent(deviceID, buildEventJSONObject(key, count, sum, dur, segmentation, timestamp));
+    }
 
-        if (!eventQueues.containsKey(deviceID)) {
-            eventQueues.put(deviceID, new JSONArray());
-        }
-        eventQueues.get(deviceID).put(jsonObject);
+    /**
+     * Adds an event to the queue of its device ID, and moves every queue into requests when they hold enough events.
+     *
+     * @param deviceID the device ID
+     * @param event the event
+     */
+    private synchronized void queueEvent(String deviceID, JSONObject event) {
+        eventQueues.computeIfAbsent(deviceID, id -> new JSONArray()).put(event);
         ++eventQSize;
 
         if (eventQSize >= internalConfig.getConfigurationProvider().getEventQueueSizeThreshold()) {
@@ -86,18 +87,30 @@ public class ModuleBackendMode extends ModuleBase {
         }
     }
 
+    /**
+     * Adds an event of the AI module to the queue of its device ID, with its segmentation as given, nested JSON
+     * objects included.
+     *
+     * @param deviceID the device ID the event goes under
+     * @param key the event key
+     * @param segmentation the segmentation
+     * @param timestamp the time of the event in milliseconds
+     */
+    public void recordAiEvent(String deviceID, String key, Map<String, Object> segmentation, long timestamp) {
+        L.d("[BackendMode] recordAiEvent: deviceID = " + deviceID + ", key = " + key);
+        queueEvent(deviceID, buildEventJSONObject(key, 1, null, null, segmentation, timestamp));
+    }
+
     private void sessionBeginInternal(String deviceID, Map<String, String> metrics, Map<String, String> location, Long timestamp) {
         L.d(String.format("sessionBeginInternal: deviceID = %s, timestamp = %d", deviceID, timestamp));
 
-        if (timestamp == null || timestamp < 1) {
-            timestamp = TimeUtils.uniqueTimestampMs();
-        }
+        timestamp = validTimestamp(timestamp);
 
         Request request = new Request();
         request.params.add("device_id", deviceID);
         request.params.add("begin_session", 1);
 
-        JSONObject metricsJson = new JSONObject(metrics);
+        JSONObject metricsJson = new JSONObject((Map<?, ?>) Utils.fitForJson(metrics));
         request.params.add("metrics", metricsJson);
         addRequiredParameters(request);
 
@@ -115,9 +128,7 @@ public class ModuleBackendMode extends ModuleBase {
     private void sessionUpdateInternal(String deviceID, Double duration, Long timestamp) {
         L.d(String.format("sessionUpdateInternal: deviceID = %s, duration = %f, timestamp = %d", deviceID, duration, timestamp));
 
-        if (timestamp == null || timestamp < 1) {
-            timestamp = TimeUtils.uniqueTimestampMs();
-        }
+        timestamp = validTimestamp(timestamp);
 
         Request request = new Request();
         request.params.add("device_id", deviceID);
@@ -131,13 +142,10 @@ public class ModuleBackendMode extends ModuleBase {
     private void sessionEndInternal(String deviceID, double duration, Long timestamp) {
         L.d(String.format("sessionEndInternal: deviceID = %s, duration = %f, timestamp = %d", deviceID, duration, timestamp));
 
-        if (timestamp == null || timestamp < 1) {
-            timestamp = TimeUtils.uniqueTimestampMs();
-        }
+        timestamp = validTimestamp(timestamp);
 
         //Add events against device ID to request Q
         addEventsAgainstDeviceIdToRequestQ(deviceID);
-        eventQueues.remove(deviceID);
 
         Request request = new Request();
         request.params.add("device_id", deviceID);
@@ -152,11 +160,9 @@ public class ModuleBackendMode extends ModuleBase {
     public void recordExceptionInternal(String deviceID, String message, String stacktrace, Map<String, Object> segmentation, Map<String, String> crashDetails, Long timestamp) {
         L.d(String.format("recordExceptionInternal: deviceID = %s, message = %s, stacktrace = %s, segmentation = %s, timestamp = %d", deviceID, message, stacktrace, segmentation, timestamp));
 
-        if (timestamp == null || timestamp < 1) {
-            timestamp = TimeUtils.uniqueTimestampMs();
-        }
+        timestamp = validTimestamp(timestamp);
 
-        removeInvalidDataFromSegments(segmentation);
+        segmentation = removeInvalidDataFromSegments(segmentation);
 
         JSONObject crash = new JSONObject();
         crash.put("_error", stacktrace);
@@ -164,9 +170,10 @@ public class ModuleBackendMode extends ModuleBase {
         crash.put("_name", message);
 
         if (crashDetails != null && !crashDetails.isEmpty()) {
-            removeInvalidDataFromSegments(segmentation);
             for (Map.Entry<String, String> entry : crashDetails.entrySet()) {
-                crash.put(entry.getKey(), entry.getValue());
+                if (entry.getKey() != null) {
+                    crash.put(entry.getKey(), entry.getValue());
+                }
             }
         }
 
@@ -183,11 +190,9 @@ public class ModuleBackendMode extends ModuleBase {
     private void recordUserPropertiesInternal(String deviceID, Map<String, Object> userProperties, Long timestamp) {
         L.d(String.format("recordUserPropertiesInternal: deviceID = %s, userProperties = %s, timestamp = %d", deviceID, userProperties, timestamp));
 
-        if (timestamp == null || timestamp < 1) {
-            timestamp = TimeUtils.uniqueTimestampMs();
-        }
+        timestamp = validTimestamp(timestamp);
 
-        removeInvalidDataFromSegments(userProperties);
+        userProperties = removeInvalidDataFromSegments(userProperties);
 
         Map<String, Object> userDetail = new ConcurrentHashMap<>();
         Map<String, Object> customDetail = new ConcurrentHashMap<>();
@@ -225,9 +230,7 @@ public class ModuleBackendMode extends ModuleBase {
     void recordDirectRequestInternal(String deviceID, Map<String, String> requestData, Long timestamp) {
         L.d(String.format("recordDirectRequestInternal: deviceID = %s, requestJson = %s, timestamp = %d", deviceID, requestData, timestamp));
 
-        if (timestamp == null || timestamp < 1) {
-            timestamp = TimeUtils.uniqueTimestampMs();
-        }
+        timestamp = validTimestamp(timestamp);
 
         Request request = new Request();
         request.params.add("device_id", deviceID);
@@ -245,6 +248,36 @@ public class ModuleBackendMode extends ModuleBase {
         addRequestToRequestQ(request);
     }
 
+    /**
+     * The time of a record: the one the app gave, or the current time when it gave none or one that names no date, as
+     * a time in nanoseconds does not.
+     *
+     * @param given the time the app gave in milliseconds, {@code null} for none
+     * @return the time in milliseconds
+     */
+    private long validTimestamp(Long given) {
+        if (given == null) {
+            return TimeUtils.uniqueTimestampMs();
+        }
+        if (given < 1 || given > TimeUtils.LAST_DATE_MS) {
+            L.w("[BackendMode] the timestamp [" + given + "] is not valid, the current time is used");
+            L.recordLogCode("w750");
+            return TimeUtils.uniqueTimestampMs();
+        }
+        return given;
+    }
+
+    /**
+     * Warns about a number of a record that is not finite. JSON cannot hold it, so it is left out.
+     *
+     * @param name what the number is
+     * @param value the number
+     */
+    private void warnNotFinite(String name, Double value) {
+        L.w("[BackendMode] the " + name + " [" + value + "] is not a finite number, it is left out");
+        L.recordLogCode("w750");
+    }
+
     private JSONObject buildEventJSONObject(String key, int count, Double sum, Double dur, Map<String, Object> segmentation, Long timestamp) {
         Calendar calendar = Calendar.getInstance();
         calendar.setTimeInMillis(timestamp);
@@ -254,13 +287,19 @@ public class ModuleBackendMode extends ModuleBase {
         JSONObject jsonObject = new JSONObject();
         jsonObject.put("key", key);
 
-        jsonObject.put("sum", sum);
+        if (Utils.fitsJson(sum)) {
+            jsonObject.put("sum", sum);
+        } else {
+            warnNotFinite("sum", sum);
+        }
 
         if (count > 0) {
             jsonObject.put("count", count);
         }
-        if (dur != null) {
+        if (Utils.fitsJson(dur)) {
             jsonObject.put("dur", dur);
+        } else {
+            warnNotFinite("duration", dur);
         }
 
         jsonObject.put("segmentation", segmentation);
@@ -297,8 +336,14 @@ public class ModuleBackendMode extends ModuleBase {
         request.params.add("tz", Device.dev.getTimezoneOffset());
     }
 
+    /**
+     * Moves the queued events of a device ID into a request. They leave the queue in the same step, so an event that
+     * another thread records meanwhile stays queued.
+     *
+     * @param deviceID the device ID
+     */
     private synchronized void addEventsAgainstDeviceIdToRequestQ(String deviceID) {
-        JSONArray events = eventQueues.get(deviceID);
+        JSONArray events = eventQueues.remove(deviceID);
         if (events == null || events.isEmpty()) {
             return;
         }
@@ -327,26 +372,33 @@ public class ModuleBackendMode extends ModuleBase {
     }
 
     private void addRequestToRequestQ(Request request) {
-        synchronized (SDKCore.instance.lockBRQStorage) {
+        // not the static instance, which is gone when a call ends after the SDK stopped
+        SDKCore core = internalConfig.sdk;
+        synchronized (core.lockBRQStorage) {
             L.d("[BackendMode] addRequestToRequestQ");
-            if (internalConfig.getConfigurationProvider().getRequestQueueMaxSize() == SDKCore.instance.requestQueueMemory.size()) {
+            if (internalConfig.getConfigurationProvider().getRequestQueueMaxSize() == core.requestQueueMemory.size()) {
                 L.d("[BackendMode] addRequestToRequestQ: In Memory request queue is full, dropping oldest request: " + request.params.toString());
-                SDKCore.instance.requestQueueMemory.remove();
+                core.requestQueueMemory.remove();
             }
 
-            SDKCore.instance.requestQueueMemory.add(request);
-            SDKCore.instance.networking.check(internalConfig);
+            core.requestQueueMemory.add(request);
+            core.networking.check(internalConfig);
         }
     }
 
+    /**
+     * The values that can be sent: with a key, of a supported type, and finite when they are numbers.
+     *
+     * @param segments the values the app gave, which are not changed
+     * @return a copy with the valid ones, or the given map when it is {@code null} or empty
+     */
     protected Map<String, Object> removeInvalidDataFromSegments(Map<String, Object> segments) {
 
         if (segments == null || segments.isEmpty()) {
             return segments;
         }
 
-        int i = 0;
-        List<String> toRemove = new ArrayList<>();
+        Map<String, Object> valid = new HashMap<>(segments);
         for (Map.Entry<String, Object> item : segments.entrySet()) {
             Object type = item.getValue();
 
@@ -354,20 +406,15 @@ public class ModuleBackendMode extends ModuleBase {
                 || type instanceof Integer
                 || type instanceof Long
                 || type instanceof String
-                || type instanceof Double
-                || type instanceof Float;
+                || (type instanceof Double || type instanceof Float) && Utils.fitsJson(type);
 
-            if (!isValidDataType) {
-                toRemove.add(item.getKey());
-                L.w("[BackendMode] RemoveSegmentInvalidDataTypes: In segmentation Data type '" + type + "' of item '" + item.getValue() + "' isn't valid.");
+            if (item.getKey() == null || !isValidDataType) {
+                valid.remove(item.getKey());
+                L.w("[BackendMode] RemoveSegmentInvalidDataTypes: In segmentation Data type '" + type + "' of item '" + item.getKey() + "' isn't valid.");
             }
         }
 
-        for (String k : toRemove) {
-            segments.remove(k);
-        }
-
-        return segments;
+        return valid;
     }
 
     public class BackendMode {
@@ -396,13 +443,10 @@ public class ModuleBackendMode extends ModuleBase {
                 return;
             }
 
-            if (segmentation == null) {
-                segmentation = new HashMap<>();
-            }
+            Map<String, Object> viewSegmentation = segmentation == null ? new HashMap<>() : new HashMap<>(segmentation);
+            viewSegmentation.put("name", name);
 
-            segmentation.put("name", name);
-
-            recordEventInternal(deviceID, "[CLY]_view", 1, null, null, segmentation, timestamp);
+            recordEventInternal(deviceID, "[CLY]_view", 1, null, null, viewSegmentation, timestamp);
         }
 
         /**
@@ -481,7 +525,7 @@ public class ModuleBackendMode extends ModuleBase {
                 return;
             }
 
-            if (duration < 0) {
+            if (duration < 0 || !Utils.fitsJson(duration)) {
                 duration = 0;
             }
 
@@ -507,7 +551,7 @@ public class ModuleBackendMode extends ModuleBase {
                 return;
             }
 
-            if (duration < 0) {
+            if (duration < 0 || !Utils.fitsJson(duration)) {
                 duration = 0;
             }
 
@@ -637,14 +681,11 @@ public class ModuleBackendMode extends ModuleBase {
         /**
          * Return queue size
          *
-         * @return sum of request queue size and event queue size
+         * @return sum of request queue size and event queue size, 0 while the SDK does not run, as both queues are in memory only
          */
         public int getQueueSize() {
-            int queueSize = 0;
-            int eSize = eventQueues.size();
-            int rSize = SDKCore.instance.requestQueueMemory.size();
-
-            return rSize + eSize;
+            SDKCore core = SDKCore.instance;
+            return core == null ? 0 : core.requestQueueMemory.size() + eventQueues.size();
         }
 
         protected ModuleBase getModule() {

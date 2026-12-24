@@ -6,9 +6,9 @@ import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import ly.count.sdk.java.Countly;
@@ -268,6 +268,11 @@ public class SessionImpl implements Session, Storable, EventImpl.EventRecorder {
             Storage.pushAsync(config, this);
         }
 
+        ModuleEvents events = config.sdk.runningModule(CoreFeature.Events, ModuleEvents.class);
+        if (events != null) {
+            events.addEventsToRequestQ(did);
+        }
+
         Long duration = updateDuration(now);
 
         Future<Boolean> ret = ModuleRequests.sessionEnd(config, this, duration, did, removed -> {
@@ -444,14 +449,16 @@ public class SessionImpl implements Session, Storable, EventImpl.EventRecorder {
 
         Map<String, Object> crashSegments = null;
         if (segments != null && !segments.isEmpty()) {
-            crashSegments = new ConcurrentHashMap<>(segments);
+            crashSegments = new HashMap<>(segments);
         }
 
-        for (String log : logs) {
-            crashesModule.addBreadcrumbInternal(log);
+        if (logs != null) {
+            for (String log : logs) {
+                crashesModule.addBreadcrumbInternal(log);
+            }
         }
 
-        crashesModule.recordExceptionInternal(t, fatal, crashSegments, name);
+        crashesModule.recordExceptionInternal(t, !fatal, crashSegments, name);
         return this;
     }
 

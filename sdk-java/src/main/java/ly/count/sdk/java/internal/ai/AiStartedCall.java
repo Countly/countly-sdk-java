@@ -1,0 +1,107 @@
+package ly.count.sdk.java.internal.ai;
+
+import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
+
+/**
+ * A model call or a run that an adapter observes, from its start. Whose it is, is settled on the thread that starts it,
+ * because the record is often written later, on another thread or while the app serves another user. It is recorded only
+ * while the SDK that ran at its start still does, so it never reaches the user of a later start.
+ */
+public final class AiStartedCall {
+
+    private final ModuleAi module;
+    private final String adapter;
+    private final String adapterVersion;
+    private final String deviceId;
+    private final String runId;
+
+    /**
+     * Keeps what was settled at the start.
+     *
+     * @param module the module of the SDK that runs
+     * @param adapter the name of the adapter
+     * @param adapterVersion the version of the adapter artifact
+     * @param deviceId the device ID in backend mode, {@code null} otherwise
+     * @param runId the run ID
+     */
+    AiStartedCall(@Nonnull ModuleAi module, @Nonnull String adapter, @Nonnull String adapterVersion, @Nullable String deviceId, @Nonnull String runId) {
+        this.module = module;
+        this.adapter = adapter;
+        this.adapterVersion = adapterVersion;
+        this.deviceId = deviceId;
+        this.runId = runId;
+    }
+
+    /**
+     * The device ID the call is recorded for.
+     *
+     * @return the device ID, {@code null} outside backend mode
+     */
+    @Nullable
+    public String deviceId() {
+        return deviceId;
+    }
+
+    /**
+     * The ID of the run the call belongs to.
+     *
+     * @return the run ID
+     */
+    @Nonnull
+    public String runId() {
+        return runId;
+    }
+
+    /**
+     * Has the SDK finish calls that are not recorded yet: when it stops, before its user changes, or when the app dropped
+     * the object that it reads the answer from. Calling this again replaces that object.
+     *
+     * @param calls the calls, which must not refer to that object themselves
+     * @param readByApp the object the app reads the answer from, {@code null} while only the adapter waits for it
+     */
+    public void keep(@Nonnull AiOpenCalls calls, @Nullable Object readByApp) {
+        module.openCalls().keep(calls, readByApp);
+    }
+
+    /**
+     * Ends {@link #keep(AiOpenCalls, Object)}, as everything of these calls is recorded.
+     *
+     * @param calls the calls
+     */
+    public void forget(@Nonnull AiOpenCalls calls) {
+        module.openCalls().forget(calls);
+    }
+
+    /**
+     * Records a model call for the user and the run of its start, unless it names its own.
+     *
+     * @param interaction the model call
+     * @return the IDs of the recorded generation, {@code null} when nothing was recorded
+     */
+    @Nullable
+    public AiPromptInfo recordInteraction(@Nonnull AiInteraction interaction) {
+        interaction.deviceId = interaction.deviceId != null ? interaction.deviceId : deviceId;
+        interaction.runId = interaction.runId != null ? interaction.runId : runId;
+        try {
+            return module.recordInteraction(interaction, adapter, adapter, adapterVersion);
+        } catch (RuntimeException e) {
+            AiAdapterCalls.logError(adapter, e);
+            return null;
+        }
+    }
+
+    /**
+     * Records tool calls that no model asked for, for the user of their start, unless they name their own.
+     *
+     * @param run the run and its tool calls
+     */
+    public void recordToolCalls(@Nonnull AiToolRun run) {
+        run.deviceId = run.deviceId != null ? run.deviceId : deviceId;
+        try {
+            module.recordToolCalls(run, adapter, adapter, adapterVersion);
+        } catch (RuntimeException e) {
+            AiAdapterCalls.logError(adapter, e);
+        }
+    }
+}

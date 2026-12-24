@@ -468,6 +468,47 @@ public class LogTests {
     }
 
     /**
+     * A batch can be sent right after the delivery found it waiting. Its send resumes the delivery all the same, so the held
+     * lines never wait for the next timer tick.
+     */
+    @Test
+    public void aBatchSentWhileTheDeliveryLooksAtIt_letsTheNextOneGo() throws Exception {
+        Log log = new Log(OFF, null);
+        handedOver.add(log);
+        log.setLogGatheringProviders(settings(LogGatheringState.GATHERING, "gather_race", "e", 10), () -> ~0, new Log.LogBatchQueue() {
+            /**
+             * Hands the batch to the played request queue.
+             */
+            @Override
+            public Long queueLogBatch(@Nonnull String payload) {
+                return queue.queueLogBatch(payload);
+            }
+
+            /**
+             * Finds the batch waiting, and sends it before the delivery hears of that.
+             */
+            @Override
+            public boolean isQueued(@Nonnull Long requestId) {
+                boolean waits = queue.isQueued(requestId);
+                if (waits) {
+                    sendOldestBatch(log);
+                }
+                return waits;
+            }
+        });
+        for (int i = 0; i < 35; i++) {
+            log.e("line " + i);
+        }
+        log.onSdkInitFinished();
+        for (int i = 0; i < 10; i++) {
+            awaitDelivery(log);
+        }
+
+        Assert.assertEquals(4, queuedBatches.size());
+        Assert.assertEquals(0, log.heldLogLineCount());
+    }
+
+    /**
      * A removed consent drops the held lines that needed it, so nothing gathered for a feature goes
      * out once its consent is withdrawn, and the lines dropped are reported in {@code d}.
      */

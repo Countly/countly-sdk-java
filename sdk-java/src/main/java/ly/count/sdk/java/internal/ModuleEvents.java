@@ -4,6 +4,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -91,6 +92,8 @@ public class ModuleEvents extends ModuleBase {
         if (clear) {
             eventQueue.clear();
             timedEvents.clear();
+        } else {
+            eventQueue.store();
         }
     }
 
@@ -99,17 +102,16 @@ public class ModuleEvents extends ModuleBase {
      *
      * @param deviceId the device ID the events belong to, {@code null} for the current one
      */
-    private synchronized void addEventsToRequestQ(@Nullable String deviceId) {
+    synchronized void addEventsToRequestQ(@Nullable String deviceId) {
         L.d("[ModuleEvents] addEventsToRequestQ");
 
-        if (eventQueue.getEQ().isEmpty()) {
+        List<EventImpl> events = eventQueue.takeAll();
+        if (events.isEmpty()) {
             L.d("[ModuleEvents] addEventsToRequestQ, eventQueueMemoryCache is empty, skipping");
             return;
         }
 
-        Request request = eventsRequest(deviceId);
-        eventQueue.clear();
-        ModuleRequests.pushAsync(internalConfig, request);
+        ModuleRequests.pushAsync(internalConfig, eventsRequest(events, deviceId));
     }
 
     /**
@@ -119,27 +121,27 @@ public class ModuleEvents extends ModuleBase {
      * @param onStored called once the request is stored, or right away when no event is queued
      */
     synchronized void moveEventsToRequestQueue(@Nonnull Runnable onStored) {
-        if (eventQueue.getEQ().isEmpty()) {
+        List<EventImpl> events = eventQueue.takeAll();
+        if (events.isEmpty()) {
             onStored.run();
             return;
         }
 
-        Request request = eventsRequest(null);
-        eventQueue.clear();
-        ModuleRequests.pushAsync(internalConfig, request, false, stored -> onStored.run());
+        ModuleRequests.pushAsync(internalConfig, eventsRequest(events, null), false, stored -> onStored.run());
     }
 
     /**
+     * @param events the events, taken from the queue
      * @param deviceId the device ID the events belong to, {@code null} for the current one
-     * @return a request with every queued event
+     * @return a request with the events
      */
     @Nonnull
-    private Request eventsRequest(@Nullable String deviceId) {
+    private Request eventsRequest(@Nonnull List<EventImpl> events, @Nullable String deviceId) {
         Request request = new Request();
         if (deviceId != null) {
             request.params.add("device_id", deviceId);
         }
-        request.params.arr("events").put(eventQueue.getEQ()).add();
+        request.params.arr("events").put(events).add();
         request.own(ModuleEvents.class);
         return request;
     }
@@ -185,9 +187,13 @@ public class ModuleEvents extends ModuleBase {
             }
 
             segmentation = filteredCustomEventSegmentation(key, segmentation, configProvider);
+        } else if (segmentation != null) {
+            segmentation = new HashMap<>(segmentation);
         }
 
         String keyAsGiven = key;
+        Double finiteSum = finiteOrNull(sum, "sum", key);
+        Double finiteDuration = finiteOrNull(dur, "duration", key);
 
         L.d("[ModuleEvents] recordEventInternal, Recording event with key: [" + key + "] and provided event ID of:[" + eventIdOverride + "] and segmentation with:[" + (segmentation == null ? "null" : segmentation.size()) + "] keys");
 
@@ -222,8 +228,67 @@ public class ModuleEvents extends ModuleBase {
             this.previousEventId = eventId;
         }
 
-        addEventToQueue(new EventImpl(key, count, sum, dur, segmentation, L, eventId, pvid, cvid, previousEventIdToSend));
+        addEventToQueue(new EventImpl(key, count, finiteSum, finiteDuration, segmentation, L, eventId, pvid, cvid, previousEventIdToSend));
         notifyContentTrigger(keyAsGiven, eventId, segmentation);
+    }
+
+    /**
+     * The sum or the duration of an event. One that is not a finite number cannot be sent and is left out.
+     *
+     * @param value the value, {@code null} for none
+     * @param name what the value is, for the log
+     * @param key the key of the event, for the log
+     * @return the value, {@code null} when it is not finite
+     */
+    @Nullable
+    private Double finiteOrNull(@Nullable Double value, @Nonnull String name, @Nonnull String key) {
+        if (Utils.fitsJson(value)) {
+            return value;
+        }
+        L.w("[ModuleEvents] recordEventInternal, the " + name + " [" + value + "] of the event [" + key + "] is not a finite number, it is left out");
+        L.recordLogCode("w750", HealthCheckCounter.AREA_EVENTS);
+        return null;
+    }
+
+    /**
+     * Records an event of the AI module with its own segmentation and time. The server's tracking switch applies; the
+     * custom event settings, the event filters and the segmentation limits do not, and the chain of previous custom
+     * event IDs is not moved. The event waits in memory until {@link #storeEvents()}, which the AI module calls once
+     * for all events of a call.
+     *
+     * @param key the event key
+     * @param segmentation the segmentation, used as given
+     * @param timestamp the time of the event in milliseconds
+     * @return {@code true} when the event was queued
+     */
+    public boolean recordAiEvent(@Nonnull String key, @Nonnull Map<String, Object> segmentation, long timestamp) {
+        if (!internalConfig.getConfigurationProvider().getTrackingEnabled()) {
+            L.w("[ModuleEvents] recordAiEvent, tracking is disabled by the SDK behavior settings, event [" + key + "] will not be recorded");
+            L.recordLogCode("w505", HealthCheckCounter.AREA_EVENTS);
+            return false;
+        }
+
+        ModuleUserProfile.saveIfSentAutomatically(internalConfig);
+
+        String eventId = idGenerator.generateId();
+        EventImpl event = new EventImpl(key, 1, null, null, segmentation, L, eventId, null, internalConfig.viewIdProvider.getCurrentViewId(), null);
+        TimeUtils.Instant instant = TimeUtils.getCurrentInstant(timestamp);
+        event.timestamp = instant.timestamp;
+        event.hour = instant.hour;
+        event.dow = instant.dow;
+
+        L.d("[ModuleEvents] recordAiEvent, Recording event with key: [" + key + "] and segmentation with:[" + segmentation.size() + "] keys");
+        eventQueue.addUnstored(event);
+        checkEventQueueToSend(false);
+        notifyContentTrigger(key, eventId, segmentation);
+        return true;
+    }
+
+    /**
+     * Stores the queued events with one write.
+     */
+    public void storeEvents() {
+        eventQueue.store();
     }
 
     /**

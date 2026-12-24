@@ -1,13 +1,20 @@
 package ly.count.sdk.java.internal;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
 import ly.count.sdk.java.Session;
 import ly.count.sdk.java.View;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
@@ -266,6 +273,80 @@ public class SessionImplTests {
     }
 
     /**
+     * The end of a session sends the queued events before the end request, the event of the view that ends with the
+     * session included, so they do not wait for the timer or a full queue.
+     */
+    @Test
+    public void end_sendsTheQueuedEventsFirst() {
+        Countly.instance().init(TestUtils.getConfigSessions(Config.Feature.Events, Config.Feature.Views).setEventQueueSizeToSend(100));
+        Session session = Countly.session().begin();
+        session.view("view");
+        Countly.instance().events().recordEvent("last");
+
+        session.end();
+
+        assertEquals(Arrays.asList("begin_session", "[CLY]_view,last,[CLY]_view", "end_session"), queuedRequests(TestUtils.DEVICE_ID));
+        TestUtils.validateEQSize(0);
+    }
+
+    /**
+     * The events of a session that ends under the device ID it had are sent under that ID too.
+     */
+    @Test
+    public void end_underTheOldDeviceId_sendsTheQueuedEventsUnderIt() {
+        Countly.instance().init(TestUtils.getConfigSessions(Config.Feature.Events).setEventQueueSizeToSend(100));
+        SessionImpl session = (SessionImpl) Countly.session().begin();
+        Countly.instance().events().recordEvent("last");
+
+        session.endAutomatically(null, null, "old");
+
+        assertEquals(Arrays.asList("", "last", "end_session"), queuedRequests("old"));
+    }
+
+    /**
+     * A session that an earlier run left open is ended after the events of that run are sent.
+     *
+     * @throws InterruptedException when the wait for the clock is interrupted
+     */
+    @Test
+    public void end_ofAnEarlierRun_sendsItsEventsFirst() throws InterruptedException {
+        Countly.instance().init(TestUtils.getConfigSessions(Config.Feature.Events).setEventQueueSizeToSend(100));
+        Session session = Countly.session().begin();
+        Countly.instance().events().recordEvent("last");
+        Countly.instance().stop();
+        // the IDs of the tests before can be ahead of the clock, and a session of the future is not ended
+        while (System.currentTimeMillis() < ((SessionImpl) session).storageId()) {
+            Thread.sleep(1);
+        }
+
+        Countly.instance().init(TestUtils.getConfigSessions(Config.Feature.Events).setEventQueueSizeToSend(100));
+
+        assertEquals(Arrays.asList("begin_session", "last", "end_session"), queuedRequests(TestUtils.DEVICE_ID));
+    }
+
+    /**
+     * What each queued request holds.
+     *
+     * @param deviceId the device ID the requests are expected under
+     * @return the keys of the events of a request, or which session request it is, empty for a request of another device ID
+     */
+    private static List<String> queuedRequests(String deviceId) {
+        List<String> requests = new ArrayList<>();
+        for (Map<String, String> request : TestUtils.getCurrentRQ()) {
+            String content = "";
+            if (deviceId.equals(request.get("device_id"))) {
+                if (request.containsKey("events")) {
+                    content = new JSONArray(request.get("events")).toList().stream().map(event -> (String) ((Map<?, ?>) event).get("key")).collect(Collectors.joining(","));
+                } else {
+                    content = request.containsKey("end_session") ? "end_session" : "begin_session";
+                }
+            }
+            requests.add(content);
+        }
+        return requests;
+    }
+
+    /**
      * "end" with backend mode enabled
      * Try to end a session, validate that it is not started and ended
      * returned result should be not started, updated and ended
@@ -449,6 +530,37 @@ public class SessionImplTests {
     @Test
     public void addCrashReport_crashReportingNotEnabled() {
         addCrashReport_base(TestUtils.getConfigSessions(), 0);
+    }
+
+    /**
+     * "addCrashReport" with and without the fatal flag
+     * a report is sent as fatal only when the app says so
+     */
+    @Test
+    public void addCrashReport_fatalOnlyWhenTheAppSaysSo() {
+        Countly.instance().init(TestUtils.getConfigSessions(Config.Feature.CrashReporting));
+
+        Countly.session().addCrashReport(new IllegalStateException("the app went down"), true);
+        Countly.session().addCrashReport(new IllegalStateException("the app went on"), false);
+
+        Assert.assertFalse(new JSONObject(TestUtils.getCurrentRQ()[0].get("crash")).getBoolean("_nonfatal"));
+        Assert.assertTrue(new JSONObject(TestUtils.getCurrentRQ()[1].get("crash")).getBoolean("_nonfatal"));
+    }
+
+    /**
+     * "addCrashReport" with a null value in the segments and without logs
+     * nothing is thrown into the app, and the crash is sent with the rest
+     */
+    @Test
+    public void addCrashReport_nullValueAndNullLogs() {
+        Countly.instance().init(TestUtils.getConfigSessions(Config.Feature.CrashReporting));
+        Map<String, String> segments = new HashMap<>();
+        segments.put("user", null);
+        segments.put("level", "5");
+
+        Countly.session().addCrashReport(new IllegalStateException("boom"), false, "name", segments, (String[]) null);
+
+        Assert.assertEquals("{\"level\":\"5\"}", new JSONObject(TestUtils.getCurrentRQ()[0].get("crash")).getJSONObject("_custom").toString());
     }
 
     /**

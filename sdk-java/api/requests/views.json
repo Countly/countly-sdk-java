@@ -28,21 +28,6 @@
       "app_key": "parity-app-key",
       "device_id": "parity-device-001",
       "dow": "<masked>",
-      "end_session": "1",
-      "hour": "<masked>",
-      "sdk_name": "java-native",
-      "sdk_version": "<masked>",
-      "session_id": "<masked>",
-      "timestamp": "<masked>",
-      "tz": "<masked>"
-    }
-  },
-  {
-    "path": "/i",
-    "params": {
-      "app_key": "parity-app-key",
-      "device_id": "parity-device-001",
-      "dow": "<masked>",
       "events": [
         {
           "count": 1,
@@ -97,6 +82,21 @@
       "hour": "<masked>",
       "sdk_name": "java-native",
       "sdk_version": "<masked>",
+      "timestamp": "<masked>",
+      "tz": "<masked>"
+    }
+  },
+  {
+    "path": "/i",
+    "params": {
+      "app_key": "parity-app-key",
+      "device_id": "parity-device-001",
+      "dow": "<masked>",
+      "end_session": "1",
+      "hour": "<masked>",
+      "sdk_name": "java-native",
+      "sdk_version": "<masked>",
+      "session_id": "<masked>",
       "timestamp": "<masked>",
       "tz": "<masked>"
     }

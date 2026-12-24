@@ -1,5 +1,38 @@
 ## XX.XX.XX
+* Added AI observability for AI Analytics through "Countly.instance().ai()". It needs the events consent and works in backend mode too, where each call can name its device ID:
+  * "recordInteraction(AiInteraction)" records a model call, its usage, cost and tool calls, and returns its IDs as "AiPromptInfo"
+  * "recordToolCalls(AiToolRun)" records the tool calls of a run that called no model
+  * "recordFeedback(AiFeedback)" records a rating of an answer, of a whole run or of one model call
+  * their texts, such as an error, a comment or a tool name, are cut to 256 characters when the server sets no value size limit
+* Added the init time configuration "Config.ai":
+  * the observability level, 0 by default, so no prompt, answer or tool argument leaves the app
+  * the text preview and tool argument lengths, and the environment, source and tags of every AI event
+  * model prices, a run ID provider, a prompt callback and, for backend mode, a device ID provider
+
 * Mitigated an issue where events sent by content were recorded without their duration, which left the average visible time of in-app messages and the average completion time of surveys empty.
+* Mitigated an issue where, when the default charset of the JVM was not UTF-8 (as on Windows before Java 18), text outside that charset in events that were waiting to be sent was stored as question marks.
+* Mitigated an issue where a text that ended in half of an emoji, for example after the app cut it, kept the event queue from being stored, so queued events were lost when the app stopped.
+* Mitigated an issue where a time in backend mode that names no date, for example one in nanoseconds, was sent as it was. The current time is used instead.
+* Mitigated an issue where a number that is not finite, such as "NaN", in an event, a crash or a user property threw an exception into the app and kept the queued events from being sent.
+* Mitigated an issue where an event that was recorded on one thread while another thread moved the queued events into a request could be lost.
+* Mitigated an issue where an event with ":::" in one of its texts was lost when the app restarted before the event was sent.
+* Mitigated an issue where stored events that were more than 24 days apart were restored in the wrong order, or kept the SDK from recording events after a restart.
+* Mitigated an issue where a user property that was changed while the SDK sent the pending ones could be lost or sent twice.
+* Mitigated an issue where an event that was recorded in backend mode while another thread moved the queued events into a request could be lost.
+* Mitigated an issue where the end of a session did not send the queued events, which waited for the next timer tick or a full queue.
+* Mitigated an issue where a failure while the SDK was stopping reached the application, left SDK threads running and kept the SDK from being initialized again.
+* Mitigated an issue where the events and requests that backend mode still held when the SDK stopped were lost. "stop" now sends them first, for at most one request timeout.
+* Mitigated an issue where a view in backend mode added its name to the segmentation map of the app, which threw an exception into the app when that map could not be changed.
+* Mitigated an issue where log lines that the server had asked for could wait for the next timer tick, although the ones before them were already sent.
+* Mitigated an issue where a null callback given to "remoteConfigRegisterGlobalCallback" threw an exception at the end of each remote config download.
+* Mitigated an issue where a null value in the segmentation of a view, or a segmentation map that can not be changed, threw an exception into the app.
+* Mitigated an issue where an entry without a key in the segmentation of an event threw an exception into the app, then and for every later event, and kept the queued events from being sent.
+* Mitigated an issue where a user property without a key threw an exception into the app each time the properties were saved, and kept the other ones from being sent.
+* Mitigated an issue where the deprecated "addCrashReport" threw an exception into the app for a null value in its segments and for null logs.
+* Mitigated an issue where the result of a feedback widget that the app reports itself threw an exception into the app when it had an empty entry and its map can not be changed.
+* Mitigated an issue where a null value given to "Config.setMetricOverride" threw an exception into the app, and a null platform given to "Config.setSdkPlatform" threw one when a view was recorded.
+* Mitigated an issue where the deprecated "addCrashReport" swapped its fatal flag, so a crash given as fatal was sent as nonfatal and the other way round.
+* Mitigated an issue where "getQueueSize" of backend mode threw an exception into the app after the SDK had stopped.
 
 ## 26.12.0
 * !! Major breaking change !! New versions of `ly.count.sdk:java` and `ly.count.sdk:java-ui` are published at `https://maven.countly.com` instead of Maven Central. Add the repository once.

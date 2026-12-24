@@ -145,6 +145,22 @@ public class ModuleRemoteConfigTests {
     }
 
     /**
+     * "remoteConfigRegisterGlobalCallback" with a null callback
+     * Validating that it is not registered, because a finished download would have to call it
+     * The callback of the download itself should be called.
+     */
+    @Test
+    public void remoteConfigRegisterGlobalCallback_null() {
+        Countly.instance().init(TestUtils.getConfigRemoteConfigs().remoteConfigRegisterGlobalCallback(null));
+        SDKCore.instance.config.immediateRequestGenerator = () -> remoteConfigRequestMaker(new JSONObject(), null, null, null);
+        List<RequestResult> results = new ArrayList<>();
+
+        Countly.instance().remoteConfig().downloadAllKeys((rResult, error, fullValueUpdate, downloadedValues) -> results.add(rResult));
+
+        Assert.assertEquals(Collections.singletonList(RequestResult.Success), results);
+    }
+
+    /**
      * "registerDownloadCallback"
      * Validating that the callback is registered
      * Download callbacks size should be 1 at the end.

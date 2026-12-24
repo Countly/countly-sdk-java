@@ -1,5 +1,6 @@
 package ly.count.sdk.java.internal;
 
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -8,6 +9,7 @@ import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
 import ly.count.sdk.java.Crash;
 import ly.count.sdk.java.CrashProcessor;
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Assert;
@@ -257,6 +259,72 @@ public class CrashFlowTests {
         CrashImpl noMain = new CrashImpl(logger);
         noMain.addTraces(null, traces);
         Assert.assertFalse(noMain.getData().getString("_error").contains("Thread [main]:"));
+    }
+
+    /**
+     * A number that is not finite is left out of a segment however deep it is, and everything next to it is sent. The
+     * segments of the app stay as they are.
+     */
+    @Test
+    public void aNumberThatIsNotFinite_isLeftOutOfASegmentHoweverDeepItIs() {
+        Countly.instance().init(TestUtils.getBaseConfig().enableFeatures(Config.Feature.CrashReporting));
+        Map<String, Object> item = TestUtils.map("id", 7, "price", Double.NaN);
+        List<Object> cart = Arrays.asList(item, Arrays.asList(1, Float.POSITIVE_INFINITY, null), null, (short) 3);
+        Map<String, Object> segments = TestUtils.map("cart", cart, "item", item, "json", new JSONArray(Arrays.asList("a", 1)), "rates", new double[] { Double.NaN, 3.5 },
+            "items", new Object[] { 2, item }, "only", new Object[] { Double.NaN }, "ratio", Double.NaN);
+
+        Countly.instance().crashes().recordHandledException(new IllegalStateException("boom"), segments);
+
+        JSONObject sent = new JSONObject(TestUtils.getCurrentRQ()[0].get("crash")).getJSONObject("_custom");
+        JSONObject expected = new JSONObject("{\"cart\":[{\"id\":7},[1,null],null,3],\"item\":{\"id\":7},\"json\":[\"a\",1],\"rates\":[3.5],\"items\":[2,{\"id\":7}],\"only\":[]}");
+        Assert.assertTrue(sent.toString(), expected.similar(sent));
+        Assert.assertEquals(TestUtils.map("id", 7, "price", Double.NaN), item);
+    }
+
+    /**
+     * An entry without a key is left out of a segment however deep it is, and the crash is sent with everything next to it.
+     */
+    @Test
+    public void anEntryWithoutAKey_isLeftOutOfASegmentHoweverDeepItIs() {
+        Countly.instance().init(TestUtils.getBaseConfig().enableFeatures(Config.Feature.CrashReporting));
+        Map<String, Object> item = new HashMap<>(TestUtils.map("id", 7));
+        item.put(null, "no key");
+        Map<String, Object> segments = new HashMap<>(TestUtils.map("item", item, "cart", Arrays.asList(item, 1)));
+        segments.put(null, "no key");
+
+        Countly.instance().crashes().recordHandledException(new IllegalStateException("boom"), segments);
+
+        JSONObject sent = new JSONObject(TestUtils.getCurrentRQ()[0].get("crash")).getJSONObject("_custom");
+        Assert.assertTrue(sent.toString(), new JSONObject("{\"item\":{\"id\":7},\"cart\":[{\"id\":7},1]}").similar(sent));
+        Assert.assertEquals(2, item.size());
+    }
+
+    /**
+     * A segment that is a number which is not finite is left out, and the crash is sent with the others.
+     */
+    @Test
+    public void aSegmentThatIsNotFinite_isLeftOut() {
+        Countly.instance().init(TestUtils.getBaseConfig().enableFeatures(Config.Feature.CrashReporting));
+
+        Countly.instance().crashes().recordHandledException(new IllegalStateException("boom"), TestUtils.map("ratio", Double.NaN, "retries", 2));
+
+        Map<String, String>[] requests = TestUtils.getCurrentRQ();
+        Assert.assertEquals(1, requests.length);
+        Assert.assertEquals("{\"retries\":2}", new JSONObject(requests[0].get("crash")).getJSONObject("_custom").toString());
+    }
+
+    /**
+     * Half of an emoji in the message of an error is stored as U+FFFD.
+     */
+    @Test
+    public void store_replacesHalfACharacter() {
+        CrashImpl crash = new CrashImpl(mock(Log.class));
+        crash.addThrowable(new IllegalStateException("half \uD83D, whole \uD83D\uDE00"));
+
+        CrashImpl restored = new CrashImpl(mock(Log.class));
+        restored.restore(crash.store(mock(Log.class)), mock(Log.class));
+
+        Assert.assertTrue(restored.getData().getString("_error").startsWith("java.lang.IllegalStateException: half \uFFFD, whole \uD83D\uDE00"));
     }
 
     /**
