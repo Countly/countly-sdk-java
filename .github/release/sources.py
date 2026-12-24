@@ -3,6 +3,7 @@ the changelogs."""
 
 import re
 from pathlib import Path
+from urllib.parse import urljoin
 
 PLACEHOLDER = "XX.XX.XX"
 
@@ -40,8 +41,8 @@ def check_version_sources(repo_root, plan, config):
 
 def release_notes(repo_root, plan, config):
     """The notes of the plan's GitHub release, the changelog section of its version for each of its artifacts; a
-    pre-release takes the '## XX.XX.XX' section when there is one. Returns the notes and the problems that leave a
-    changelog without them."""
+    pre-release takes the '## XX.XX.XX' section when there is one. Their relative links are made absolute, as the notes
+    are read outside the repository. Returns the notes and the problems that leave a changelog without them."""
     notes = ""
     problems = []
     for artifact in plan.artifacts:
@@ -56,8 +57,37 @@ def release_notes(repo_root, plan, config):
         section = (changelog_section(text, PLACEHOLDER) if plan.prerelease else None) or changelog_section(text, plan.version)
         if section is None:
             problems.append(f"{changelog}: no '## {plan.version}' heading")
-        notes += section or ""
+        notes += absolute_links(section or "", changelog_url(plan, config, changelog))
     return notes, problems
+
+
+def changelog_url(plan, config, changelog):
+    """The address of a changelog file as it is at the plan's tag."""
+    return f"https://github.com/{config['repository']}/blob/{plan.tag}/{changelog}"
+
+
+def absolute_links(text, page):
+    """The Markdown text with the target of every link resolved against the address of the page it stands on."""
+    return re.sub(r"(?<=\]\()[^)\s]+", lambda target: urljoin(page, target.group()), text)
+
+
+def clip_notes(notes, limit, tail):
+    """The notes cut to fit in limit characters together with tail, which then ends them; notes that fit are returned
+    unchanged. They are cut after a whole line, or after a word when that would leave more than half of the room empty.
+    A code block that the cut would leave open is left out, unless that would leave more than half of the room empty."""
+    if len(notes) <= limit:
+        return notes
+    room = limit - len(tail) - 1
+    cut = notes.rfind("\n", 0, room + 1)
+    if cut < room // 2:
+        cut = notes.rfind(" ", room // 2, room + 1)
+    if cut < 0:
+        cut = room
+    if notes.count("```", 0, cut) % 2:
+        before_block = notes.rfind("\n", room // 2, notes.rfind("```", 0, cut))
+        if before_block > 0:
+            cut = before_block
+    return f"{notes[:cut].rstrip()}\n{tail}"
 
 
 def changelog_section(text, heading):
@@ -70,7 +100,7 @@ def changelog_section(text, heading):
     section = []
     fenced = False
     for line in lines[start + 1:]:
-        if line.lstrip().startswith("```"):
+        if line.count("```") % 2:
             fenced = not fenced
         elif not fenced and line.startswith("## "):
             break
