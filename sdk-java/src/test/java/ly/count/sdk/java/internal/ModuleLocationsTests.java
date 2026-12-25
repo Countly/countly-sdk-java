@@ -148,13 +148,13 @@ public class ModuleLocationsTests {
         Map<String, String>[] requestsInQ = TestUtils.getCurrentRQ();
         Assert.assertEquals(rqIdx + 1, requestsInQ.length);
 
-        TestUtils.validateRequiredParams(requestsInQ[rqIdx]); // this validates 9 params
+        TestUtils.validateRequiredParams(requestsInQ[rqIdx]); // this validates 10 params
         int expectedSessionParams = 0;
         if (expectedParams.containsKey("begin_session")) {
             TestUtils.validateMetrics(requestsInQ[rqIdx].get("metrics"));
             expectedSessionParams += 2; // we need to add 2 more params for metrics and session_id
         }
-        Assert.assertEquals(9 + expectedParams.size() + expectedSessionParams, requestsInQ[rqIdx].size()); // so we need to add expect 9 + params size
+        Assert.assertEquals(10 + expectedParams.size() + expectedSessionParams, requestsInQ[rqIdx].size()); // so we need to add expect 9 + params size
         expectedParams.forEach((key, value) -> Assert.assertEquals(value.toString(), requestsInQ[rqIdx].get(key)));
     }
 }
