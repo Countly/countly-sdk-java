@@ -234,10 +234,13 @@ public class TempConsentTestBase {
     }
 
     /** Ends the process of the run: its memory is gone, and the next run finds what the device has stored. */
-    void endProcess() {
+    void endProcess() throws InterruptedException {
         SortedMap<String, String> files = disk.files();
         TestUtils.createCleanTestState();
         files.forEach(disk::write);
+        //many IDs in a short time run ahead of the clock, and the next run does not end a session with an ID of the future
+        long newestId = TimeUtils.uniqueStorageId();
+        waitUntil(() -> System.currentTimeMillis() > newestId);
     }
 
     /** A run with consent that never reaches the server: the device keeps a session, an error and an event of it. */
