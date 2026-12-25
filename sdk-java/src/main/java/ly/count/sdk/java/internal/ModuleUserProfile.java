@@ -135,7 +135,7 @@ public class ModuleUserProfile extends ModuleBase {
                     changes.put(key, optString(key, UtilsInternalLimits.truncateIfString(value, maxValueSize, L, "[ModuleUserProfile] perform")));
                     break;
                 case PredefinedUserPropertyKeys.PICTURE:
-                    if (value == null) {
+                    if (value == null || "".equals(value)) {
                         changes.put(PredefinedUserPropertyKeys.PICTURE, JSONObject.NULL);
                         internalConfig.sdk.user().picturePath = null;
                         internalConfig.sdk.user().picture = null;
@@ -143,6 +143,11 @@ public class ModuleUserProfile extends ModuleBase {
                         internalConfig.sdk.user().picture = (byte[]) value;
                         //set a special value to indicate that the picture information is already stored in memory
                         params.add(PICTURE_BYTES, Utils.Base64.encode((byte[]) value));
+                    } else if (value instanceof String && Utils.isValidURL((String) value)) {
+                        changes.put(PredefinedUserPropertyKeys.PICTURE, value);
+                        internalConfig.sdk.user().picturePath = (String) value;
+                    } else {
+                        L.w("[ModuleUserProfile] perform, the picture has to be a web address or a byte array, the given value is ignored");
                     }
                     break;
                 case PredefinedUserPropertyKeys.PICTURE_PATH:

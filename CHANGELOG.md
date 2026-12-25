@@ -1,5 +1,6 @@
 ## XX.XX.XX
 * Mitigated an issue where events sent by content were recorded without their duration, which left the average visible time of in-app messages and the average completion time of surveys empty.
+* Mitigated an issue where a web address given as the user property "picture" was ignored.
 
 ## 26.12.0
 * !! Major breaking change !! New versions of `ly.count.sdk:java` and `ly.count.sdk:java-ui` are published at `https://maven.countly.com` instead of Maven Central. Add the repository once.

@@ -6,6 +6,7 @@ import java.util.function.BiConsumer;
 import ly.count.sdk.java.Countly;
 import ly.count.sdk.java.User;
 import org.junit.After;
+import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -82,6 +83,26 @@ public class ModuleUserProfileTests {
             "username", "TestUsername",
             "custom", TestUtils.map("level", 56)
         )));
+    }
+
+    /**
+     * "setProperty" with the picture
+     * A web address should be sent as "picture", an empty one should remove the picture
+     * and a text that is no web address should be ignored
+     */
+    @Test
+    public void setProperty_pictureUrl() {
+        Countly.instance().init(TestUtils.getBaseConfig());
+
+        for (String picture : new String[] { "https://example.com/picture.jpg", "", "picture.jpg" }) {
+            Countly.instance().userProfile().setProperty("picture", picture);
+            Countly.instance().userProfile().save();
+        }
+
+        Map<String, String>[] requests = TestUtils.getCurrentRQ();
+        Assert.assertEquals(2, requests.length);
+        Assert.assertEquals("{\"picture\":\"https://example.com/picture.jpg\"}", requests[0].get("user_details"));
+        Assert.assertEquals("{\"picture\":null}", requests[1].get("user_details"));
     }
 
     /**
