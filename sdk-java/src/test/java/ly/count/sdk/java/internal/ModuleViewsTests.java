@@ -2,12 +2,15 @@ package ly.count.sdk.java.internal;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
 import org.junit.After;
+import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -600,6 +603,35 @@ public class ModuleViewsTests {
         validateView("B", 0.0, 2, 5, true, true, null, "idv2", "idv1");
         validateView("B", 0.0, 3, 5, false, false, null, "idv2", "idv1");
         validateView("C", 0.0, 4, 5, false, true, null, "idv3", "idv2");
+    }
+
+    /**
+     * A change of the user while two views run
+     * the ends of both views belong to the old user, so they should be sent under the old device ID and before the end of
+     * the old session, and nothing of them should wait for the new user
+     */
+    @Test
+    public void deviceIdChange_withoutMerge_endsRunningViewsForTheOldUser() {
+        Countly.instance().init(TestUtils.getConfigViews().enableFeatures(Config.Feature.Sessions));
+        Countly.session().begin();
+        Countly.instance().views().startView("A");
+        Countly.instance().views().startAutoStoppedView("B");
+
+        Countly.instance().deviceId().changeWithoutMerge("new_user");
+
+        List<String> kinds = Arrays.asList("begin_session", "events", "end_session");
+        List<String> requests = new ArrayList<>();
+        for (Map<String, String> request : TestUtils.getCurrentRQ()) {
+            for (String kind : kinds) {
+                if (request.containsKey(kind)) {
+                    requests.add(kind + " of " + request.get("device_id"));
+                }
+            }
+        }
+        Assert.assertEquals(Arrays.asList("begin_session of " + TestUtils.DEVICE_ID, "events of " + TestUtils.DEVICE_ID,
+            "end_session of " + TestUtils.DEVICE_ID, "begin_session of new_user"), requests);
+        Assert.assertEquals(4, TestUtils.readEventsFromRequest(1, TestUtils.DEVICE_ID).size());
+        TestUtils.validateEQSize(0);
     }
 
     /**
