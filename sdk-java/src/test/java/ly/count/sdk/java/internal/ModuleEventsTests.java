@@ -1,11 +1,16 @@
 package ly.count.sdk.java.internal;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Assert;
 import org.junit.Test;
@@ -172,6 +177,46 @@ public class ModuleEventsTests {
         Countly.instance().events().recordEvent(eKeys[0], segmentation);
 
         TestUtils.validateEventInEQ(eKeys[0], expectedSegmentation, 1, null, null, 0, 1, "_CLY_", null, "", null);
+    }
+
+    /**
+     * Recording an event with lists and arrays in its segmentation
+     * their strings, numbers and booleans should be kept, in the queue, after a restart and in the request
+     * items of other types should be removed, and so should a list that has nothing else
+     */
+    @Test
+    public void recordEvent_listsInSegmentation() {
+        init(TestUtils.getConfigEvents(4));
+
+        List<Object> sizes = new ArrayList<>(Arrays.asList("S", "M"));
+        Map<String, Object> segmentation = new ConcurrentHashMap<>();
+        segmentation.put("sizes", sizes);
+        segmentation.put("scores", new int[] { 1, 2 });
+        segmentation.put("mixed", new Object[] { "a", 2, 3.3, true, null, Double.NaN, new Object(), Arrays.asList("b") });
+        segmentation.put("objects", Collections.singletonList(TestUtils.map("a", 1)));
+        segmentation.put("empty", new ArrayList<>());
+
+        Countly.instance().events().recordEvent(eKeys[0], segmentation);
+        //the list belongs to the app, a later change of it is not part of the event
+        sizes.add("L");
+
+        Map<String, Object> expected = new ConcurrentHashMap<>();
+        expected.put("sizes", Arrays.asList("S", "M"));
+        expected.put("scores", Arrays.asList(1, 2));
+        expected.put("mixed", Arrays.asList("a", 2, 3.3, true));
+        TestUtils.validateEventInEQ(eKeys[0], expected, 1, null, null, 0, 1, "_CLY_", null, "", null);
+
+        Countly.instance().stop();
+        init(TestUtils.getConfigEvents(4));
+        moduleEvents.onTimer();
+        Assert.assertEquals("[\"S\",\"M\"]", segmentationInRequest("sizes"));
+        Assert.assertEquals("[1,2]", segmentationInRequest("scores"));
+        Assert.assertEquals("[\"a\",2,3.3,true]", segmentationInRequest("mixed"));
+    }
+
+    private String segmentationInRequest(String key) {
+        JSONObject event = new JSONArray(TestUtils.getCurrentRQ()[0].get("events")).getJSONObject(0);
+        return event.getJSONObject("segmentation").getJSONArray(key).toString();
     }
 
     /**

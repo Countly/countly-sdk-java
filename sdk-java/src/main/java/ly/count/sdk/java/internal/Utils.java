@@ -6,6 +6,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UnsupportedEncodingException;
+import java.lang.reflect.Array;
 import java.lang.reflect.Field;
 import java.math.BigDecimal;
 import java.net.URLDecoder;
@@ -436,7 +437,9 @@ public class Utils {
     }
 
     /**
-     * Removes invalid data types from segments
+     * Removes what cannot be sent from segments: a value that is no string, number, boolean or list of them, and such
+     * an item of a list. A list or an array is replaced with a new list of its valid items, so that a later change of
+     * the given one has no effect, and is removed when it has none.
      *
      * @param segments to check
      * @param L logger
@@ -447,15 +450,54 @@ public class Utils {
             return;
         }
 
-        List<String> toRemove = segments.entrySet().stream()
-            .filter(entry -> !Utils.isValidDataType(entry.getValue()))
-            .map(Map.Entry::getKey)
-            .collect(Collectors.toList());
+        for (String key : new ArrayList<>(segments.keySet())) {
+            Object value = segments.get(key);
+            if (isValidDataType(value)) {
+                continue;
+            }
 
-        toRemove.forEach(key -> {
-            L.w("[Utils] removeInvalidDataFromSegments, In segmentation Data type '" + segments.get(key) + "' of item '" + key + "' isn't valid.");
-            L.recordLogCode("w206");
-            segments.remove(key);
-        });
+            List<Object> items = listItems(value);
+            List<Object> validItems = items.stream().filter(Utils::isValidListItem).collect(Collectors.toList());
+            if (validItems.isEmpty() || validItems.size() < items.size()) {
+                L.w("[Utils] removeInvalidDataFromSegments, In segmentation Data type '" + value + "' of item '" + key + "' isn't valid.");
+                L.recordLogCode("w206");
+            }
+
+            if (validItems.isEmpty()) {
+                segments.remove(key);
+            } else {
+                segments.put(key, validItems);
+            }
+        }
+    }
+
+    /**
+     * The items of a list or an array.
+     *
+     * @param value any value
+     * @return the items in a new list, an empty one when the value is no list and no array
+     */
+    private static List<Object> listItems(Object value) {
+        if (value instanceof Collection) {
+            return new ArrayList<>((Collection<?>) value);
+        }
+
+        List<Object> items = new ArrayList<>();
+        if (value != null && value.getClass().isArray()) {
+            for (int i = 0; i < Array.getLength(value); i++) {
+                items.add(Array.get(value, i));
+            }
+        }
+        return items;
+    }
+
+    /**
+     * Whether an item of a list can be sent. JSON has no NaN and no infinity, one of them would break the event.
+     *
+     * @param item the item
+     * @return true if it is of a valid type and, as a number, finite
+     */
+    private static boolean isValidListItem(Object item) {
+        return isValidDataType(item) && (!(item instanceof Number) || Double.isFinite(((Number) item).doubleValue()));
     }
 }
