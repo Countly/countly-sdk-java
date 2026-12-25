@@ -38,12 +38,38 @@
           "id": "<masked>",
           "key": "purchase",
           "segmentation": {
+            "boolList": [
+              true,
+              false,
+              true
+            ],
+            "doubleList": [
+              1.1,
+              2.2,
+              3.3
+            ],
             "hashirama": -2147483647,
+            "intList": [
+              1,
+              2,
+              3
+            ],
             "itachi": 1.7976931348623157E+308,
             "kakaski": 4.9E-324,
+            "mixedList": [
+              "value1",
+              2,
+              3.3,
+              true
+            ],
             "nar": "uto",
             "sakura": false,
-            "sasuke": 2147483647
+            "sasuke": 2147483647,
+            "stringList": [
+              "value1",
+              "value2",
+              "value3"
+            ]
           },
           "sum": 9.99,
           "timestamp": "<masked>"

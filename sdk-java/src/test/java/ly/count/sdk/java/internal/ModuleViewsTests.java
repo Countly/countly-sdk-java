@@ -2,6 +2,7 @@ package ly.count.sdk.java.internal;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -840,6 +841,19 @@ public class ModuleViewsTests {
         Countly.instance().views().stopAllViews(TestUtils.map("bool", false));
         validateView("A", 0.0, 3, 5, false, false, TestUtils.map(clearedSegmentation, "all", "glob", "int", Integer.MIN_VALUE, "bool", false), "idv1", "idv1");
         validateView("B", 1.0, 4, 5, false, false, TestUtils.map(clearedSegmentation, "all", "glob", "int", Integer.MIN_VALUE, "bool", false), "idv2", "idv1");
+    }
+
+    /**
+     * A view started with a list in the global segmentation and an array in its own
+     * the view event should have both
+     */
+    @Test
+    public void startView_listsInSegmentation() {
+        Countly.instance().init(TestUtils.getConfigViews(TestUtils.map("rooms", Arrays.asList("a", "b"))));
+
+        Countly.instance().views().startView("A", TestUtils.map("floors", new int[] { 1, 2 }));
+
+        validateView("A", 0.0, 0, 1, true, true, TestUtils.map("rooms", Arrays.asList("a", "b"), "floors", Arrays.asList(1, 2)), "idv1", "");
     }
 
     static void validateView(String viewName, Double viewDuration, int idx, int size, boolean start, boolean visit, Map<String, Object> customSegmentation, String id, String pvid) {
