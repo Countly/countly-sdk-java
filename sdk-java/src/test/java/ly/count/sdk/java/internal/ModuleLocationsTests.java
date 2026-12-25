@@ -149,7 +149,7 @@ public class ModuleLocationsTests {
             //the SDK begins a session itself when it gets the consent
             Countly.onConsent(Config.Feature.Sessions);
 
-            validateLocationRequestInRQ(TestUtils.map("location", "", "begin_session", "1"), 0);
+            validateLocationRequestInRQ(TestUtils.map("location", "", "begin_session", "1"), TestUtils.getCurrentRQ().length - 1);
         }
     }
 
