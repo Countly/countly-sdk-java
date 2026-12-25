@@ -1,5 +1,8 @@
 package ly.count.sdk.java.internal;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
@@ -37,7 +40,7 @@ public class ModuleLocationsTests {
 
     /**
      * Removing the location consent erases the location on the server right away
-     * Request queue should hold the location request and then one with an empty location
+     * Request queue should hold a location request and then one with an empty location
      */
     @Test
     public void locationConsentRemoval_erasesTheLocation() {
@@ -47,7 +50,13 @@ public class ModuleLocationsTests {
 
         Countly.onConsentRemoval(Config.Feature.Location);
 
-        validateLocationRequestInRQ(TestUtils.map("location", ""), 1);
+        List<String> locations = new ArrayList<>();
+        for (Map<String, String> request : TestUtils.getCurrentRQ()) {
+            if (request.containsKey("location")) {
+                locations.add(request.get("location"));
+            }
+        }
+        Assert.assertEquals(Arrays.asList("38.4,27.1", ""), locations);
     }
 
     /**
