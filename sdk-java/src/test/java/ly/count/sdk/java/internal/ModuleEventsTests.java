@@ -206,7 +206,8 @@ public class ModuleEventsTests {
         expected.put("scores", Arrays.asList(1, 2));
         //read back from the stored JSON, where a decimal number is a BigDecimal
         expected.put("mixed", Arrays.asList("a", 2, BigDecimal.valueOf(3.3), true));
-        TestUtils.validateEventInEQ(eKeys[0], expected, 1, null, null, 0, 1, "_CLY_", null, "", null);
+        TestUtils.validateEQSize(1);
+        Assert.assertEquals(expected, TestUtils.getCurrentEQ().get(0).segmentation);
 
         Countly.instance().stop();
         init(TestUtils.getConfigEvents(4));
