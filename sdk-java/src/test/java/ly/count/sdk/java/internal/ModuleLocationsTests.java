@@ -135,6 +135,40 @@ public class ModuleLocationsTests {
     }
 
     /**
+     * A session that begins while consent is required and the one for the location is not given
+     * The session request should carry an empty location, so that the server does not look one up by the IP address,
+     * also when the app never enabled the location feature
+     */
+    @Test
+    public void sessionBegin_withoutLocationConsent() {
+        for (Config.Feature feature : new Config.Feature[] { Config.Feature.Location, Config.Feature.Events }) {
+            TestUtils.createCleanTestState();
+            Countly.instance().init(TestUtils.getBaseConfig().enableFeatures(Config.Feature.Sessions, feature).setRequiresConsent(true)
+                .setLocation("US", "New York", "1,2", null));
+
+            //the SDK begins a session itself when it gets the consent
+            Countly.onConsent(Config.Feature.Sessions);
+
+            validateLocationRequestInRQ(TestUtils.map("location", "", "begin_session", "1"), TestUtils.getCurrentRQ().length - 1);
+        }
+    }
+
+    /**
+     * A session that begins while the SDK behavior settings turn the location off
+     * The session request should carry an empty location instead of the set one
+     */
+    @Test
+    public void sessionBegin_locationTurnedOffByTheServer() {
+        Countly.instance().init(TestUtils.getBaseConfig().enableFeatures(Config.Feature.Sessions, Config.Feature.Location)
+            .setSdkBehaviorSettings("{\"v\":1,\"t\":1,\"c\":{\"lt\":false}}"));
+        int requestsOfInit = TestUtils.getCurrentRQ().length;
+
+        Countly.session().begin();
+
+        validateLocationRequestInRQ(TestUtils.map("location", "", "begin_session", "1"), requestsOfInit);
+    }
+
+    /**
      * Validates the location request in the request queue
      * Also validates that request queue size is requestIndex + 1
      *

@@ -7,6 +7,7 @@
       "device_id": "parity-device-001",
       "dow": "<masked>",
       "hour": "<masked>",
+      "location": "",
       "metrics": {
         "_app_version": "<masked>",
         "_device": "<masked>",
