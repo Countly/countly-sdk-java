@@ -158,7 +158,7 @@ public class ModuleConfigurationLimitsTests {
         String viewId = Countly.instance().views().startView("SettingsScreen", TestUtils.map("visitor_type", "returning", "aa_first", 1));
         TestUtils.letTheClockCatchUp();
         Countly.instance().views().addSegmentationToViewWithID(viewId, TestUtils.map("added_key", "added_value", "bb_second", 2));
-        Countly.instance().views().stopViewWithID(viewId, TestUtils.map("visitor_type", "new_visitor", "cc_third", "third_value", "aa_unsupported", new int[] { 1 }));
+        Countly.instance().views().stopViewWithID(viewId, TestUtils.map("visitor_type", "new_visitor", "cc_third", "third_value", "aa_unsupported", new Object()));
         sendEventQueue();
 
         List<EventImpl> sent = sentEvents();

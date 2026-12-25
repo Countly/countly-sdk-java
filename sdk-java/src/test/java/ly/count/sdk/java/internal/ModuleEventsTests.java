@@ -1,6 +1,7 @@
 package ly.count.sdk.java.internal;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -203,7 +204,8 @@ public class ModuleEventsTests {
         Map<String, Object> expected = new ConcurrentHashMap<>();
         expected.put("sizes", Arrays.asList("S", "M"));
         expected.put("scores", Arrays.asList(1, 2));
-        expected.put("mixed", Arrays.asList("a", 2, 3.3, true));
+        //read back from the stored JSON, where a decimal number is a BigDecimal
+        expected.put("mixed", Arrays.asList("a", 2, BigDecimal.valueOf(3.3), true));
         TestUtils.validateEventInEQ(eKeys[0], expected, 1, null, null, 0, 1, "_CLY_", null, "", null);
 
         Countly.instance().stop();
