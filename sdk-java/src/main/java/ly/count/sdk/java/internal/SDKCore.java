@@ -18,6 +18,7 @@ import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
+import org.json.JSONObject;
 
 public class SDKCore {
 
@@ -244,18 +245,19 @@ public class SDKCore {
             return;
         }
 
-        if (addingConsent(consent, CoreFeature.Sessions)) {
+        boolean addsSessions = addingConsent(consent, CoreFeature.Sessions);
+        if (addsSessions) {
             SessionImpl session = module(ModuleSessions.class).getSession();
             if (session != null && session.isActive()) {
                 session.endAutomatically(null, null, null);
             }
-
-            consents = consents | (consent & config.getFeatures1());
-
-            module(ModuleSessions.class).session(config, null).beginAutomatically();
         }
 
-        consents = consents | (consent & config.getFeatures1());
+        changeConsents(consents | (consent & config.getFeatures1()));
+
+        if (addsSessions) {
+            module(ModuleSessions.class).session(config, null).beginAutomatically();
+        }
         L.releaseConsentedLogLines();
 
         for (CoreFeature feature : moduleMappings.keySet()) {
@@ -299,7 +301,7 @@ public class SDKCore {
             }
         }
 
-        consents = consents & ~noConsent;
+        changeConsents(consents & ~noConsent);
         L.dropLinesWithoutConsent();
 
         for (CoreFeature feature : moduleMappings.keySet()) {
@@ -312,6 +314,46 @@ public class SDKCore {
                 modules.remove(feature.getIndex());
             }
         }
+    }
+
+    /**
+     * Sets the consents, and tells the server about them when they changed.
+     *
+     * @param newConsents bitmask of the features that have consent
+     */
+    private void changeConsents(int newConsents) {
+        if (newConsents != consents) {
+            consents = newConsents;
+            sendConsentState();
+        }
+    }
+
+    /**
+     * Tells the server which features have consent, while consent is required. In backend mode every
+     * request is for a device of its own, so there is no one to tell it about.
+     */
+    private void sendConsentState() {
+        if (!config.requiresConsent() || config.isBackendModeEnabled()) {
+            return;
+        }
+
+        JSONObject state = new JSONObject()
+            .put("sessions", hasConsent(CoreFeature.Sessions))
+            .put("events", hasConsent(CoreFeature.Events))
+            .put("views", hasConsent(CoreFeature.Views))
+            .put("crashes", hasConsent(CoreFeature.CrashReporting))
+            .put("location", hasConsent(CoreFeature.Location))
+            .put("users", hasConsent(CoreFeature.UserProfiles))
+            .put("feedback", hasConsent(CoreFeature.Feedback))
+            .put("remote-config", hasConsent(CoreFeature.RemoteConfig))
+            .put("content", hasConsent(CoreFeature.Content));
+        Request request = ModuleRequests.nonSessionRequest(config);
+        request.params.add("consent", state.toString());
+        ModuleRequests.pushAsync(config, request);
+    }
+
+    private boolean hasConsent(CoreFeature feature) {
+        return (consents & feature.getIndex()) == feature.getIndex();
     }
 
     /**
@@ -640,6 +682,7 @@ public class SDKCore {
 
     private void initFinished(final InternalConfig config) {
         modules.forEach((feature, module) -> module.initFinished(config));
+        sendConsentState();
         checkNetworking(config);
         L.onSdkInitFinished();
     }
@@ -888,14 +931,16 @@ public class SDKCore {
     }
 
     /**
-     * Catches up a server or app that knows nothing of this device yet: requests the SDK behavior
-     * settings, keeping the stored ones until the answer arrives, and, as at init, downloads remote
-     * config when it downloads automatically, except in temporary device ID mode.
+     * Catches up a server or app that knows nothing of this device yet: sends the consent state while
+     * consent is required, requests the SDK behavior settings, keeping the stored ones until the
+     * answer arrives, and, as at init, downloads remote config when it downloads automatically,
+     * except in temporary device ID mode.
      *
      * @param appKeyChanged whether the stored remote config values belong to the old app, so they
      *     are cleared, or marked as cached with value caching
      */
     private void catchUpAfterChange(boolean appKeyChanged) {
+        sendConsentState();
         ModuleConfiguration configuration = moduleConfiguration;
         if (configuration != null) {
             configuration.fetchConfigFromServer(config);
@@ -991,6 +1036,10 @@ public class SDKCore {
         if (id.id.equals(old)) {
             L.d("[SDKCore] notifyModulesDeviceIdChanged, newDeviceId is the same as oldDeviceId, skipping");
             return;
+        }
+        if (!withMerge) {
+            //the consents stay as they are, but the server does not know them for the new user
+            sendConsentState();
         }
         modules.forEach((feature, module) -> module.deviceIdChanged(old, withMerge));
         user.id = id.id;

@@ -173,7 +173,7 @@ public class ModuleConfigurationGatesTests {
         Countly.onConsent(Config.Feature.Sessions);
         Assert.assertTrue(Countly.isTracking(Config.Feature.Sessions));
         Assert.assertFalse(Countly.session().isActive());
-        Assert.assertEquals(0, TestUtils.getCurrentRQ().length);
+        Assert.assertEquals("only the consent state is sent", requestsWith("consent"), TestUtils.getCurrentRQ().length);
 
         push(new ServerConfigBuilder().sessionTracking(true));
         Countly.session().begin();
