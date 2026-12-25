@@ -1,4 +1,5 @@
 ## XX.XX.XX
+* Mitigated an issue where the end of a view that was open during a device ID change without merge was sent for the new user.
 * Mitigated an issue where events sent by content were recorded without their duration, which left the average visible time of in-app messages and the average completion time of surveys empty.
 
 ## 26.12.0
