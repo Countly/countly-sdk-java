@@ -3,6 +3,7 @@
     "path": "/i",
     "params": {
       "app_key": "parity-app-key",
+      "av": "<masked>",
       "begin_session": "1",
       "device_id": "parity-device-001",
       "dow": "<masked>",
@@ -18,6 +19,7 @@
       "sdk_name": "java-native",
       "sdk_version": "<masked>",
       "session_id": "<masked>",
+      "t": "0",
       "timestamp": "<masked>",
       "tz": "<masked>"
     }
@@ -26,6 +28,7 @@
     "path": "/i",
     "params": {
       "app_key": "parity-app-key",
+      "av": "<masked>",
       "device_id": "parity-device-001",
       "dow": "<masked>",
       "events": [
@@ -37,13 +40,40 @@
           "hour": "<masked>",
           "id": "<masked>",
           "key": "purchase",
+          "peid": "<masked>",
           "segmentation": {
+            "boolList": [
+              true,
+              false,
+              true
+            ],
+            "doubleList": [
+              1.1,
+              2.2,
+              3.3
+            ],
             "hashirama": -2147483647,
+            "intList": [
+              1,
+              2,
+              3
+            ],
             "itachi": 1.7976931348623157E+308,
             "kakaski": 4.9E-324,
+            "mixedList": [
+              "value1",
+              2,
+              3.3,
+              true
+            ],
             "nar": "uto",
             "sakura": false,
-            "sasuke": 2147483647
+            "sasuke": 2147483647,
+            "stringList": [
+              "value1",
+              "value2",
+              "value3"
+            ]
           },
           "sum": 9.99,
           "timestamp": "<masked>"
@@ -52,6 +82,7 @@
       "hour": "<masked>",
       "sdk_name": "java-native",
       "sdk_version": "<masked>",
+      "t": "0",
       "timestamp": "<masked>",
       "tz": "<masked>"
     }
@@ -60,11 +91,13 @@
     "path": "/i",
     "params": {
       "app_key": "parity-app-key",
+      "av": "<masked>",
       "device_id": "parity-device-001",
       "dow": "<masked>",
       "hour": "<masked>",
       "sdk_name": "java-native",
       "sdk_version": "<masked>",
+      "t": "0",
       "timestamp": "<masked>",
       "tz": "<masked>",
       "user_details": {
@@ -78,6 +111,7 @@
         "name": "John Doe",
         "organization": "Countly",
         "phone": "1234567890",
+        "picture": "https://example.com/picture.jpg",
         "username": "john_d"
       }
     }
@@ -86,6 +120,7 @@
     "path": "/i",
     "params": {
       "app_key": "parity-app-key",
+      "av": "<masked>",
       "device_id": "parity-device-001",
       "dow": "<masked>",
       "hour": "<masked>",
@@ -93,6 +128,7 @@
       "sdk_version": "<masked>",
       "session_duration": "<masked>",
       "session_id": "<masked>",
+      "t": "0",
       "timestamp": "<masked>",
       "tz": "<masked>"
     }
@@ -101,6 +137,7 @@
     "path": "/i",
     "params": {
       "app_key": "parity-app-key",
+      "av": "<masked>",
       "device_id": "parity-device-001",
       "dow": "<masked>",
       "end_session": "1",
@@ -108,6 +145,7 @@
       "sdk_name": "java-native",
       "sdk_version": "<masked>",
       "session_id": "<masked>",
+      "t": "0",
       "timestamp": "<masked>",
       "tz": "<masked>"
     }

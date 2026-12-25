@@ -1,11 +1,17 @@
 package ly.count.sdk.java.internal;
 
 import java.io.IOException;
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Assert;
 import org.junit.Test;
@@ -51,7 +57,7 @@ public class ModuleEventsTests {
         Countly.instance().events().recordEvent(eKeys[0], segmentation, 1, 45.9, 32.0);
 
         //check if event was recorded correctly and size of event queue is equal to size of events in queue
-        TestUtils.validateEventInEQ(eKeys[0], segmentation, 1, 45.9, 32.0, 0, 1, "_CLY_", null, "", null);
+        TestUtils.validateEventInEQ(eKeys[0], segmentation, 1, 45.9, 32.0, 0, 1, "_CLY_", null, "", "");
     }
 
     /**
@@ -76,8 +82,8 @@ public class ModuleEventsTests {
 
         List<EventImpl> eventsInRequest = TestUtils.readEventsFromRequest();
 
-        // check first event has no peid and has an SDK generated id by giving "_CLY_" flag to the function
-        validateEvent(eventsInRequest.get(0), eKeys[0], null, 1, 45.9, 32.0, "_CLY_", null, "", null);
+        // check first event has an empty peid and has an SDK generated id by giving "_CLY_" flag to the function
+        validateEvent(eventsInRequest.get(0), eKeys[0], null, 1, 45.9, 32.0, "_CLY_", null, "", "");
         // check second event has peid of first event and has an SDK generated id by giving "_CLY_" flag to the function
         validateEvent(eventsInRequest.get(1), eKeys[1], null, 1, 45.9, 32.0, "_CLY_", null, "", eventsInRequest.get(0).id);
     }
@@ -101,7 +107,30 @@ public class ModuleEventsTests {
         List<EventImpl> eventsInRequest = TestUtils.readEventsFromRequest();
         validateEvent(eventsInRequest.get(0), "test-joinEvents-1", null, 5, null, null);
         validateEvent(eventsInRequest.get(1), "test-joinEvents-2", null, 1, null, null);
-        validateEvent(eventsInRequest.get(2), eKeys[0], null, 1, 45.9, 32.0, "_CLY_", null, "", null);
+        validateEvent(eventsInRequest.get(2), eKeys[0], null, 1, 45.9, 32.0, "_CLY_", null, "", "");
+    }
+
+    /**
+     * Recording custom and internal events
+     * the first custom event should have an empty previous event ID, every other one the ID of the custom event before it
+     * internal events should have none and should not be the previous event of another one
+     */
+    @Test
+    public void recordEvent_previousEventId() {
+        init(TestUtils.getConfigEvents(10));
+
+        Countly.instance().events().recordEvent(eKeys[0]);
+        Countly.instance().events().recordEvent("[CLY]_content_interacted");
+        Countly.instance().events().recordEvent("[CLY]_nps");
+        Countly.instance().events().recordEvent(eKeys[1]);
+        Countly.instance().events().recordEvent(eKeys[2]);
+
+        List<EventImpl> events = TestUtils.getCurrentEQ();
+        Assert.assertEquals("", events.get(0).peid);
+        Assert.assertNull(events.get(1).peid);
+        Assert.assertNull(events.get(2).peid);
+        Assert.assertEquals(events.get(0).id, events.get(3).peid);
+        Assert.assertEquals(events.get(3).id, events.get(4).peid);
     }
 
     /**
@@ -171,7 +200,49 @@ public class ModuleEventsTests {
         //record event with key segmentation
         Countly.instance().events().recordEvent(eKeys[0], segmentation);
 
-        TestUtils.validateEventInEQ(eKeys[0], expectedSegmentation, 1, null, null, 0, 1, "_CLY_", null, "", null);
+        TestUtils.validateEventInEQ(eKeys[0], expectedSegmentation, 1, null, null, 0, 1, "_CLY_", null, "", "");
+    }
+
+    /**
+     * Recording an event with lists and arrays in its segmentation
+     * their strings, numbers and booleans should be kept, in the queue, after a restart and in the request
+     * items of other types should be removed, and so should a list that has nothing else
+     */
+    @Test
+    public void recordEvent_listsInSegmentation() {
+        init(TestUtils.getConfigEvents(4));
+
+        List<Object> sizes = new ArrayList<>(Arrays.asList("S", "M"));
+        Map<String, Object> segmentation = new ConcurrentHashMap<>();
+        segmentation.put("sizes", sizes);
+        segmentation.put("scores", new int[] { 1, 2 });
+        segmentation.put("mixed", new Object[] { "a", 2, 3.3, true, null, Double.NaN, new Object(), Arrays.asList("b") });
+        segmentation.put("objects", Collections.singletonList(TestUtils.map("a", 1)));
+        segmentation.put("empty", new ArrayList<>());
+
+        Countly.instance().events().recordEvent(eKeys[0], segmentation);
+        //the list belongs to the app, a later change of it is not part of the event
+        sizes.add("L");
+
+        Map<String, Object> expected = new ConcurrentHashMap<>();
+        expected.put("sizes", Arrays.asList("S", "M"));
+        expected.put("scores", Arrays.asList(1, 2));
+        //read back from the stored JSON, where a decimal number is a BigDecimal
+        expected.put("mixed", Arrays.asList("a", 2, BigDecimal.valueOf(3.3), true));
+        TestUtils.validateEQSize(1);
+        Assert.assertEquals(expected, TestUtils.getCurrentEQ().get(0).segmentation);
+
+        Countly.instance().stop();
+        init(TestUtils.getConfigEvents(4));
+        moduleEvents.onTimer();
+        Assert.assertEquals("[\"S\",\"M\"]", segmentationInRequest("sizes"));
+        Assert.assertEquals("[1,2]", segmentationInRequest("scores"));
+        Assert.assertEquals("[\"a\",2,3.3,true]", segmentationInRequest("mixed"));
+    }
+
+    private String segmentationInRequest(String key) {
+        JSONObject event = new JSONArray(TestUtils.getCurrentRQ()[0].get("events")).getJSONObject(0);
+        return event.getJSONObject("segmentation").getJSONArray(key).toString();
     }
 
     /**
@@ -194,7 +265,7 @@ public class ModuleEventsTests {
         endEvent(eKeys[0], null, 1, null);
 
         Assert.assertEquals(0, moduleEvents.timedEvents.size());
-        TestUtils.validateEventInEQ(eKeys[0], null, 1, null, 0.0, 0, 1, "_CLY_", null, "", null);
+        TestUtils.validateEventInEQ(eKeys[0], null, 1, null, 0.0, 0, 1, "_CLY_", null, "", "");
     }
 
     /**
@@ -251,7 +322,7 @@ public class ModuleEventsTests {
         endEvent(eKeys[0], null, 1, null);
 
         Assert.assertEquals(0, moduleEvents.timedEvents.size());
-        TestUtils.validateEventInEQ(eKeys[0], null, 1, null, 0.0, 0, 1, "_CLY_", null, "", null);
+        TestUtils.validateEventInEQ(eKeys[0], null, 1, null, 0.0, 0, 1, "_CLY_", null, "", "");
     }
 
     /**
@@ -321,8 +392,8 @@ public class ModuleEventsTests {
         endEvent(eKeys[0], segmentation, 1, 5.0);
 
         Assert.assertEquals(0, moduleEvents.timedEvents.size());
-        // check event has desired segmentation, no peid and a sdk generated id by giving "_CLY_" flag to the function
-        TestUtils.validateEventInEQ(eKeys[0], segmentation, 1, 5.0, 0.0, 0, 1, "_CLY_", null, "", null);
+        // check event has desired segmentation, an empty peid and a sdk generated id by giving "_CLY_" flag to the function
+        TestUtils.validateEventInEQ(eKeys[0], segmentation, 1, 5.0, 0.0, 0, 1, "_CLY_", null, "", "");
     }
 
     /**
@@ -434,7 +505,7 @@ public class ModuleEventsTests {
         endEvent(eKeys[1], null, 3, 15.0);
 
         Assert.assertEquals(1, moduleEvents.timedEvents.size());
-        TestUtils.validateEventInEQ(eKeys[1], null, 3, 15.0, 1.0, 0, 1, TestUtils.keysValues[0], null, "", null);
+        TestUtils.validateEventInEQ(eKeys[1], null, 3, 15.0, 1.0, 0, 1, TestUtils.keysValues[0], null, "", "");
 
         endEvent(eKeys[0], null, 2, 4.0);
 
@@ -459,7 +530,7 @@ public class ModuleEventsTests {
         Map<String, String>[] RQ = TestUtils.getCurrentRQ();
         Assert.assertEquals(1, RQ.length);
         Assert.assertEquals(TestUtils.json("custom", TestUtils.map("before_event", "value1")), RQ[0].get("user_details"));
-        TestUtils.validateEventInEQ(eKeys[0], null, 1, null, null, 0, 1, "_CLY_", null, "", null);
+        TestUtils.validateEventInEQ(eKeys[0], null, 1, null, null, 0, 1, "_CLY_", null, "", "");
 
         Countly.instance().userProfile().setProperty("after_event", "value2");
         Thread.sleep(2500); // wait for the tick
@@ -483,7 +554,7 @@ public class ModuleEventsTests {
 
         Map<String, String>[] RQ = TestUtils.getCurrentRQ();
         Assert.assertEquals(0, RQ.length);
-        TestUtils.validateEventInEQ(eKeys[0], null, 1, null, null, 0, 1, "_CLY_", null, "", null);
+        TestUtils.validateEventInEQ(eKeys[0], null, 1, null, null, 0, 1, "_CLY_", null, "", "");
 
         Countly.instance().userProfile().setProperty("after_event", "value2");
         Thread.sleep(2500); // wait for the tick
@@ -505,7 +576,7 @@ public class ModuleEventsTests {
 
         Map<String, String>[] RQ = TestUtils.getCurrentRQ();
         Assert.assertEquals(0, RQ.length);
-        TestUtils.validateEventInEQ(eKeys[0], null, 1, null, null, 0, 1, "_CLY_", null, "", null);
+        TestUtils.validateEventInEQ(eKeys[0], null, 1, null, null, 0, 1, "_CLY_", null, "", "");
 
         Countly.instance().userProfile().setProperty("after_event", "value2");
         Countly.instance().userProfile().save();
@@ -528,7 +599,7 @@ public class ModuleEventsTests {
 
         Map<String, String>[] RQ = TestUtils.getCurrentRQ();
         Assert.assertEquals(0, RQ.length);
-        TestUtils.validateEventInEQ(eKeys[0], null, 1, null, null, 0, 1, "_CLY_", null, "", null);
+        TestUtils.validateEventInEQ(eKeys[0], null, 1, null, null, 0, 1, "_CLY_", null, "", "");
 
         Countly.instance().userProfile().setProperty("after_event", "value2");
         Countly.instance().userProfile().save();

@@ -144,7 +144,10 @@ public class SessionImpl implements Session, Storable, EventImpl.EventRecorder {
             Storage.pushAsync(config, this);
         }
         ModuleLocation locationModule = config.sdk.module(ModuleLocation.class);
-        if (hasConsent(CoreFeature.Location) && locationModule != null && config.getConfigurationProvider().getLocationTrackingEnabled()) {
+        if (!config.getConfigurationProvider().getLocationTrackingEnabled() || config.requiresConsent() && !hasConsent(CoreFeature.Location)) {
+            //without an empty location the server looks one up by the IP address
+            params.add("location", "");
+        } else if (hasConsent(CoreFeature.Location) && locationModule != null) {
             params.add(locationModule.prepareLocationParams());
         }
         Future<Boolean> ret = ModuleRequests.sessionBegin(config, this);
@@ -266,6 +269,12 @@ public class SessionImpl implements Session, Storable, EventImpl.EventRecorder {
             currentView.stop(true);
         } else {
             Storage.pushAsync(config, this);
+        }
+
+        //the server has to get the recorded events while the session still runs
+        ModuleEvents eventsModule = config.sdk.module(ModuleEvents.class);
+        if (eventsModule != null) {
+            eventsModule.addEventsToRequestQ(did);
         }
 
         Long duration = updateDuration(now);

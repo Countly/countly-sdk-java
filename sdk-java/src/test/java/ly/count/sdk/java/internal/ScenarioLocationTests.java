@@ -184,7 +184,7 @@ public class ScenarioLocationTests {
         Map<String, String>[] requestsInQ = TestUtils.getCurrentRQ();
         Assert.assertEquals(rqIdx + 1, requestsInQ.length);
 
-        TestUtils.validateRequiredParams(requestsInQ[rqIdx]); // this validates 9 params
+        TestUtils.validateRequiredParams(requestsInQ[rqIdx]); // this validates 10 params
         int expectedSessionParams = 0;
         if (expectedParams.containsKey("begin_session")) {
             TestUtils.validateMetrics(requestsInQ[rqIdx].get("metrics"));
@@ -198,7 +198,7 @@ public class ScenarioLocationTests {
             }
         }
         Assert.assertEquals("params were " + new java.util.TreeMap<>(requestsInQ[rqIdx]).keySet(),
-            9 + expectedParams.size() + expectedSessionParams, requestsInQ[rqIdx].size()); // so we need to add expect 9 + params size
+            10 + expectedParams.size() + expectedSessionParams, requestsInQ[rqIdx].size()); // so we need to add expect 9 + params size
         expectedParams.forEach((key, value) -> Assert.assertEquals(value.toString(), requestsInQ[rqIdx].get(key)));
     }
 }

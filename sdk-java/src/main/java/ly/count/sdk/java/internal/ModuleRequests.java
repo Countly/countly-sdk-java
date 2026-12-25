@@ -197,8 +197,21 @@ public class ModuleRequests extends ModuleBase {
                 .add("sdk_version", config.getSdkVersion());
         }
 
-        if (!Utils.isEmptyOrNull(config.getApplicationVersion())) {
-            params.add("av", config.getApplicationVersion());
+        addDeviceIdType(config, params);
+
+        String appVersion = Device.dev.getAppVersionForServer(config.getApplicationVersion());
+        if (!Utils.isEmptyOrNull(appVersion)) {
+            params.add("av", appVersion);
+        }
+    }
+
+    /**
+     * Adds the type of the device ID the request is for. A request of backend mode is for a device of its own and gets
+     * the type there.
+     */
+    private static void addDeviceIdType(InternalConfig config, Params params) {
+        if (!config.isBackendModeEnabled() && !params.has("t")) {
+            params.add("t", config.getDeviceIdTypeForServer(params.get(Params.PARAM_DEVICE_ID)));
         }
     }
 
