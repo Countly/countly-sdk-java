@@ -135,7 +135,7 @@ public class ModuleUserProfile extends ModuleBase {
                     changes.put(key, optString(key, UtilsInternalLimits.truncateIfString(value, maxValueSize, L, "[ModuleUserProfile] perform")));
                     break;
                 case PredefinedUserPropertyKeys.PICTURE:
-                    if (value == null || "".equals(value)) {
+                    if (value == null || (value instanceof String && ((String) value).isEmpty())) {
                         changes.put(PredefinedUserPropertyKeys.PICTURE, JSONObject.NULL);
                         internalConfig.sdk.user().picturePath = null;
                         internalConfig.sdk.user().picture = null;
