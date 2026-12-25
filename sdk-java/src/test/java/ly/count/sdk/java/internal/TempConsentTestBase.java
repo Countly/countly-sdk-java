@@ -4,6 +4,7 @@ import java.io.File;
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadInfo;
+import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
@@ -84,8 +85,13 @@ public class TempConsentTestBase {
      * recorded while no SDK ran, which the next health check would report.
      */
     @Before
-    public void setUp() throws IOException {
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
+    public void setUp() throws IOException, ReflectiveOperationException {
         TestUtils.createCleanTestState();
+        //the metrics that a test overrides stay overridden for the next one
+        Field metricOverride = Device.class.getDeclaredField("metricOverride");
+        metricOverride.setAccessible(true);
+        ((Map<?, ?>) metricOverride.get(Device.dev)).clear();
         Countly.instance().init(TestUtils.getBaseConfig());
         TestUtils.createCleanTestState();
         server = startServer();

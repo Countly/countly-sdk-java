@@ -396,7 +396,7 @@ public class ModuleRequests extends ModuleBase {
             Collections.sort(requestIds);
             for (int i = 0; i < overflow; i++) {
                 Long requestId = requestIds.get(i);
-                if (Boolean.TRUE.equals(storage.storableRemove(config, new Request(requestId)))) {
+                if (Boolean.TRUE.equals(config.sdk.sdkStorage.storableRemove(config, new Request(requestId)))) {
                     droppedIds.add(requestId);
                 }
             }
