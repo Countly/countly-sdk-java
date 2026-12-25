@@ -34,7 +34,7 @@ public class ModuleRequests extends ModuleBase {
     }
 
     private static Request sessionRequest(InternalConfig config, SessionImpl session, String type, Long value) {
-        Request request = Request.build();
+        Request request = Request.build().madeFrom(session);
 
         if (session != null && session.hasConsent(CoreFeature.Sessions)) {
             if (value != null && value > 0) {
@@ -369,21 +369,25 @@ public class ModuleRequests extends ModuleBase {
      * Drops the oldest stored requests while the queue holds more than the request queue size of the
      * SDK behavior settings. Without a size from the settings the queue has no limit. Must run on the
      * storage thread, as it works on the stored files directly. The files are removed unread, so
-     * their owners are not told; the journey triggers they carried are settled instead.
+     * their owners are not told; the journey triggers they carried are settled instead. While new
+     * requests are kept in memory, the limit counts those, and is the request queue size of the
+     * developer without a size from the settings.
      *
      * @param config configuration of the running SDK
      * @return how many requests were dropped
      */
     static int dropOldestRequestsOverQueueLimit(@Nonnull InternalConfig config) {
         ConfigurationProvider configProvider = config.getConfigurationProvider();
-        if (!configProvider.isRequestQueueMaxSizeFromBehaviorSettings()) {
+        boolean inMemory = config.sdk != null && config.sdk.sdkStorage.keepsRecordedDataInMemory();
+        if (!inMemory && !configProvider.isRequestQueueMaxSizeFromBehaviorSettings()) {
             return 0;
         }
 
         List<Long> droppedIds = new ArrayList<>();
         try {
             int maxSize = configProvider.getRequestQueueMaxSize();
-            List<Long> requestIds = config.sdk.sdkStorage.storableList(config, Request.getStoragePrefix(), 0);
+            SDKStorage storage = config.sdk.sdkStorage;
+            List<Long> requestIds = inMemory ? storage.storableListInMemory(Request.getStoragePrefix()) : storage.storableList(config, Request.getStoragePrefix(), 0);
             int overflow = requestIds.size() - maxSize;
             if (overflow <= 0) {
                 return 0;
@@ -392,12 +396,13 @@ public class ModuleRequests extends ModuleBase {
             Collections.sort(requestIds);
             for (int i = 0; i < overflow; i++) {
                 Long requestId = requestIds.get(i);
-                if (Boolean.TRUE.equals(config.sdk.sdkStorage.storableRemove(config, new Request(requestId)))) {
+                if (Boolean.TRUE.equals(storage.storableRemove(config, new Request(requestId)))) {
                     droppedIds.add(requestId);
                 }
             }
 
-            config.getLogger().w("[ModuleRequests] dropOldestRequestsOverQueueLimit, the request queue went over its size of [" + maxSize + "] set by the SDK behavior settings, dropped the [" + droppedIds.size() + "] oldest requests");
+            String exceeded = inMemory ? "the requests that wait for the consent went over the request queue size of [" + maxSize + "]" : "the request queue went over its size of [" + maxSize + "] set by the SDK behavior settings";
+            config.getLogger().w("[ModuleRequests] dropOldestRequestsOverQueueLimit, " + exceeded + ", dropped the [" + droppedIds.size() + "] oldest requests");
             config.getLogger().recordLogCode("w310", droppedIds.size());
         } catch (Exception e) {
             config.getLogger().e("[ModuleRequests] dropOldestRequestsOverQueueLimit, failed to keep the request queue within its size, [" + e + "]");
@@ -441,7 +446,9 @@ public class ModuleRequests extends ModuleBase {
     static int removeQueuedRequests(@Nonnull InternalConfig config, @Nullable Predicate<Request> filter) {
         List<Long> removedIds = Storage.runAndWait(config, () -> {
             List<Long> removed = new ArrayList<>();
-            for (Long id : config.sdk.sdkStorage.storableList(config, Request.getStoragePrefix(), 0)) {
+            List<Long> queued = config.sdk.sdkStorage.storableList(config, Request.getStoragePrefix(), 0);
+            queued.addAll(config.sdk.sdkStorage.storableListInMemory(Request.getStoragePrefix()));
+            for (Long id : queued) {
                 Request request = new Request(id);
                 boolean selected = filter == null || (Boolean.TRUE.equals(config.sdk.sdkStorage.storableRead(config, request)) && filter.test(request));
                 if (selected && Boolean.TRUE.equals(config.sdk.sdkStorage.storableRemove(config, request))) {
