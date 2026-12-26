@@ -2,7 +2,6 @@ package ly.count.sdk.java.internal;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -35,7 +34,7 @@ public class ModuleUserProfileTests {
      */
     @Test
     public void setUserProperties_areSentAtTheEndOfInit() {
-        Map<String, Object> properties = new HashMap<>();
+        Map<String, Object> properties = new ConcurrentHashMap<>();
         properties.put("name", "Test");
         properties.put("plan", "gold");
         properties.put("seats", 5);

@@ -191,14 +191,21 @@ public class ConfigSurfaceTests {
      * @param getter reads the option as the SDK does
      */
     private static void assertAcceptsFrom(int smallest, int unset, String option, Config config, IntFunction<Config> setter, ToIntFunction<InternalConfig> getter) {
-        Assert.assertEquals(option + " before it is set", unset, getter.applyAsInt(new InternalConfig(config)));
+        Assert.assertEquals(option + " before it is set", unset, read(config, getter));
         setter.apply(40);
         for (int bad : new int[] { smallest - 1, -1, Integer.MIN_VALUE }) {
             setter.apply(bad);
-            Assert.assertEquals(option + " must reject " + bad, 40, getter.applyAsInt(new InternalConfig(config)));
+            Assert.assertEquals(option + " must reject " + bad, 40, read(config, getter));
         }
         setter.apply(smallest);
-        Assert.assertEquals(option, smallest, getter.applyAsInt(new InternalConfig(config)));
+        Assert.assertEquals(option, smallest, read(config, getter));
+    }
+
+    /**
+     * An option as the SDK reads it, from its own copy of the configuration.
+     */
+    private static int read(Config config, ToIntFunction<InternalConfig> getter) {
+        return getter.applyAsInt(new InternalConfig(config));
     }
 
     /**

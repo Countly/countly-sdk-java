@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
 import org.json.JSONObject;
@@ -43,11 +43,11 @@ public class RecordMetricsTests {
      */
     @Test
     public void recordMetrics_sendsTheMetricsWithoutASession() {
-        Map<String, String> ofTheConfig = new TreeMap<>();
+        Map<String, String> ofTheConfig = new ConcurrentHashMap<>();
         ofTheConfig.put("_device", "config device");
         ofTheConfig.put("_locale", "de_DE");
         Countly.instance().init(TestUtils.getConfigSessions().setMetricOverride(ofTheConfig));
-        Map<String, String> ofTheCall = new TreeMap<>();
+        Map<String, String> ofTheCall = new ConcurrentHashMap<>();
         ofTheCall.put("_locale", "fr_FR");
         ofTheCall.put("_store", "beta");
 
@@ -81,16 +81,19 @@ public class RecordMetricsTests {
     @Test
     public void recordMetrics_ignoresEntriesWithAnEmptyKeyOrValue() {
         Countly.instance().init(TestUtils.getConfigSessions());
-        Map<String, String> metrics = new TreeMap<>();
-        metrics.put("", "no key");
-        metrics.put("_os", "");
-        metrics.put("_locale", null);
-        metrics.put("_store", "beta");
 
-        Countly.instance().recordMetrics(metrics);
+        Countly.instance().recordMetrics(Collections.singletonMap("", "no key"));
+        TestUtils.letTheClockCatchUp();
+        Countly.instance().recordMetrics(Collections.singletonMap("_os", ""));
+        TestUtils.letTheClockCatchUp();
+        Countly.instance().recordMetrics(Collections.singletonMap("_locale", null));
 
-        JSONObject expected = new JSONObject(Device.dev.buildMetrics().get("metrics")).put("_store", "beta");
-        Assert.assertEquals(expected.toMap(), new JSONObject(TestUtils.getCurrentRQ()[0].get("metrics")).toMap());
+        Map<String, Object> expected = new JSONObject(Device.dev.buildMetrics().get("metrics")).toMap();
+        List<Map<String, String>> requests = metricsRequests();
+        Assert.assertEquals(3, requests.size());
+        for (Map<String, String> request : requests) {
+            Assert.assertEquals(expected, metricsOf(request));
+        }
         Assert.assertEquals(3, SDKCore.instance.healthCheckCounter.snapshot().getJSONObject("lc").getInt("w700"));
     }
 
@@ -149,6 +152,13 @@ public class RecordMetricsTests {
 
         Assert.assertTrue(metricsRequests().isEmpty());
         Assert.assertTrue(SDKCore.instance.requestQueueMemory.isEmpty());
+    }
+
+    /**
+     * The metrics a request carries.
+     */
+    private static Map<String, Object> metricsOf(Map<String, String> request) {
+        return new JSONObject(request.get("metrics")).toMap();
     }
 
     /**

@@ -371,7 +371,7 @@ public class ModuleConfigurationNetworkTests {
      * none, and a {@code dort} of the settings overrides it, also with 0.
      */
     @Test
-    public void theDeveloperDropAge_dropsOldRequests_unlessTheSettingsOverrideIt() throws Exception {
+    public void theDeveloperDropAge_dropsOldRequests_unlessTheSettingsOverrideIt() throws IOException, InterruptedException {
         startQueueServer();
         long now = System.currentTimeMillis();
         long threeHoursAgo = now - 3 * HOUR_MS;
