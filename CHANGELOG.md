@@ -1,4 +1,5 @@
 ## XX.XX.XX
+* Mitigated an issue where the end of a view that was open during a device ID change without merge was sent for the new user.
 * Added "enableTempConsentMode()" init config method to record in memory until the user gives or removes consent.
 * Added "giveAllConsents()" and "removeAllConsents()" to "Countly" to give or remove the consent for all features at once.
 

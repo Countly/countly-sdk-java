@@ -67,6 +67,11 @@ public class ModuleEvents extends ModuleBase {
                     endEventInternal(timedEventEntry.getKey(), timedEventEntry.getValue().segmentation, timedEventEntry.getValue().count, timedEventEntry.getValue().sum);
                 }
 
+                ModuleViews viewsModule = internalConfig.sdk.module(ModuleViews.class);
+                if (viewsModule != null) {
+                    viewsModule.stopAllViewsInternal(null);
+                }
+
                 // this part is to end and record the current view if exists
                 Session session = Countly.session();
                 if (session != null && session.isActive()) {
