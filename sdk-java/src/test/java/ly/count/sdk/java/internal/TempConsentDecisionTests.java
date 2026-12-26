@@ -27,8 +27,9 @@ import org.junit.runners.JUnit4;
 @RunWith(JUnit4.class)
 public class TempConsentDecisionTests extends TempConsentTestBase {
     /**
-     * Without the option, a run that requires consent does what it always did: init sends the settings request and the
-     * health check, calls before the consent are ignored, and a consent begins the session and lets later calls through.
+     * Without the option, a run that requires consent does what it always did: init sends the settings request, the health
+     * check and the consent state, calls before the consent are ignored, and a consent is told to the server, begins the session
+     * and lets later calls through.
      */
     @Test
     public void withoutTheOption_callsBeforeTheConsentAreIgnored() throws InterruptedException {
@@ -39,7 +40,7 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
         Countly.instance().crashes().recordHandledException(new IllegalStateException("broken_shop"));
         Countly.instance().location().setLocation("TR", "Izmir", null, null);
         sendRecorded();
-        checkSent();
+        checkSent("consent of none");
         checkAsked("settings", "health check");
         checkNoWord("stored", disk.stored().toString(), WORDS_OF_THE_VISIT);
 
@@ -47,7 +48,7 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
         Countly.onConsent(Config.Feature.values());
         Countly.instance().events().recordEvent("with_consent");
         sendRecorded();
-        checkSent("begin", "events[with_consent]");
+        checkSent("consent of all", "begin", "events[with_consent]");
         checkAsked();
     }
 
@@ -61,14 +62,14 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
         giveAll();
         Countly.instance().events().recordEvent("with_consent");
         sendRecorded();
-        checkSent("begin", "events[with_consent]");
+        checkSent("consent of none", "consent of all", "begin", "events[with_consent]");
         checkTracking(true);
 
         server.forget();
         removeAll();
         Countly.instance().events().recordEvent("without_consent");
         sendRecorded();
-        checkSent("end", "location erased");
+        checkSent("end", "location erased", "consent of none");
         check("events are tracked", false, Countly.isTracking(Config.Feature.Events));
 
         startAgainOnAnEmptyDevice(consentConfig().setFeatures(Config.Feature.Events));
@@ -77,7 +78,7 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
         Countly.instance().userProfile().setProperty("name", "Lovelace");
         Countly.instance().userProfile().save();
         sendRecorded();
-        checkSent();
+        checkSent("consent of none", "consent of events", "consent of none");
     }
 
     /** While consent is not required, the option changes neither a request nor what is stored, also when the user changes. */
@@ -199,7 +200,7 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
         check("the last update has a duration", true, server.last("update").containsKey("session_duration"));
         List<String> sent = server.sent();
         sent.removeAll(Collections.singleton("update"));
-        check("requests besides the updates", Arrays.asList(and(THE_VISIT, "events[not_packed_yet]", "user")), sent);
+        check("requests besides the updates", Arrays.asList(and(THE_VISIT, "events[not_packed_yet]", "user", "consent of all")), sent);
     }
 
     /** The older calls of the session record while the user is undecided as well. */
@@ -223,14 +224,14 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
         checkStored(disk.deviceIdOnly(DEVICE_ID, DeviceIdType.DEVELOPER_SUPPLIED));
 
         giveAll();
-        checkSent("begin", "events[+Shop start, opened_the_shop, checkout]", "user", "crash", "location", "update");
+        checkSent("begin", "events[+Shop start, opened_the_shop, checkout]", "user", "crash", "location", "update", "consent of all");
         check("parameter of the app", "winter", server.first("update").get("campaign"));
     }
 
     /**
-     * A yes sends the whole visit in the order and with the times of the recording, as one session. The settings request
-     * and the health check that waited go out once each. An event that was not packed yet follows with the next packing, with
-     * its own time too.
+     * A yes sends the whole visit in the order and with the times of the recording, as one session. The consent state follows
+     * it, and the settings request and the health check that waited go out once each. An event that was not packed yet follows
+     * with the next packing, with its own time too.
      */
     @Test
     public void giveAll_sendsTheVisitInOrderWithItsTimes() throws InterruptedException {
@@ -247,7 +248,7 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
         times.add(clock());
         giveAll();
 
-        checkSent(THE_VISIT);
+        checkSent(and(THE_VISIT, "consent of all"));
         checkAsked("settings", "health check");
         checkTracking(true);
         checkTime("time of the begin", times, 0, server.first("begin").get("timestamp"));
@@ -260,7 +261,7 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
         checkTime("time of the location", times, 4, server.first("location").get("timestamp"));
 
         sendRecorded();
-        checkSent(and(THE_VISIT, "events[not_packed_yet]"));
+        checkSent(and(THE_VISIT, "consent of all", "events[not_packed_yet]"));
         checkTime("time of the event that follows", times, 5, StandInServer.eventsIn(server.last("events")).get(0).get("timestamp"));
     }
 
@@ -279,11 +280,12 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
         settle();
         checkNothingLeft();
         giveAll();
-        checkSent(THE_VISIT);
+        checkSent(and(THE_VISIT, "consent of all"));
 
         check("app keys", Collections.singletonList(APP_KEY), server.valuesOf("app_key"));
         check("device IDs", Collections.singletonList(DEVICE_ID), server.valuesOf("device_id"));
         check("app version of the session", "1.0", json(server.first("begin"), "metrics").optString("_app_version"));
+        check("location of the session, which is not hidden", null, server.first("begin").get("location"));
         List<JSONObject> events = StandInServer.eventsIn(server.first("events"));
         check("floor of the view", 2, events.get(0).getJSONObject("segmentation").optInt("floor"));
         check("door of the event", "north", events.get(1).getJSONObject("segmentation").optString("door"));
@@ -323,7 +325,7 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
         Countly.instance().crashes().recordHandledException(new IllegalStateException("late"));
         session.end();
         sendRecorded();
-        checkSent("begin", "events[+Shop start]", "user", "crash", "end", "events[checkout, -Shop]");
+        checkSent("begin", "consent of all", "events[+Shop start]", "user", "crash", "events[checkout, -Shop]", "end");
         check("session of the end", server.first("begin").get("session_id"), server.first("end").get("session_id"));
         check("breadcrumb", "looked at the basket", json(server.first("crash"), "crash").optString("_logs"));
         check("name of the user", "Lovelace", json(server.first("user"), "user_details").optString("name"));
@@ -354,7 +356,9 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
         recording.set(false);
         recorder.join();
         sendRecorded();
-        check("requests of the queue", expected, server.sent());
+        List<String> sent = server.sent();
+        check("the server was told", true, sent.remove("consent of all"));
+        check("other requests of the queue", expected, sent);
     }
 
     /** A request that another thread was about to queue during a yes is not lost. */
@@ -369,10 +373,13 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
         yes.waitForItsEnd(20_000);
         settle();
         check("a request was on its way", false, yes.armed.get());
-        checkSent("begin", "events[opened_the_shop]");
+        checkSent("begin", "events[opened_the_shop]", "consent of all");
     }
 
-    /** A yes begins a session when none runs, as every consent for sessions does, unless the app does not enable sessions. */
+    /**
+     * A yes begins a session when none runs, as every consent for sessions does, unless the app does not enable sessions. The
+     * server is told about the consent before it.
+     */
     @Test
     public void giveAll_beginsASessionWhenNoneRuns() throws InterruptedException {
         start(config());
@@ -381,12 +388,12 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
         checkNothingLeft();
         giveAll();
         sendRecorded();
-        checkSent("begin", "events[opened_the_shop]");
+        checkSent("consent of all", "begin", "events[opened_the_shop]");
         check("the session runs", true, Countly.session().isActive());
 
         startAgainOnAnEmptyDevice(config().setFeatures(Config.Feature.Events));
         giveAll();
-        checkSent();
+        checkSent("consent of events");
         check("the session runs", false, Countly.session().isActive());
     }
 
@@ -404,7 +411,7 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
         checkNothingLeft();
 
         giveAll();
-        checkSent("begin");
+        checkSent("begin", "consent of all");
         checkAsked("remote config", "settings", "health check");
 
         server.forget();
@@ -450,7 +457,7 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
         giveAll();
         sendRecorded();
 
-        checkSent("location", "begin", "crash", "events[+Shop start]");
+        checkSent("location", "begin", "crash", "consent of all", "events[+Shop start]");
         check("city of the session", "Izmir", server.first("begin").get("city"));
         check("season of the view", "spring", StandInServer.eventsIn(server.first("events")).get(0).getJSONObject("segmentation").optString("season"));
         check("season of the crash", "{\"season\":\"spring\"}", String.valueOf(json(server.first("crash"), "crash").opt("_custom")));
@@ -482,7 +489,7 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
         settle();
         checkNothingLeft();
         giveAll();
-        checkSent("begin");
+        checkSent("begin", "consent of all");
         checkAsked();
     }
 
@@ -499,22 +506,22 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
         Countly.instance().events().recordEvent("not_packed_yet");
         Countly.onConsent(Config.Feature.Events);
         giveAll();
-        check("stored requests", Arrays.asList(THE_VISIT), disk.requests());
+        check("stored requests", Arrays.asList(and(THE_VISIT, "consent of all")), disk.requests());
         check("the event is stored", true, String.valueOf(disk.stored().get(EVENTS_FILE)).contains("not_packed_yet"));
         Countly.instance().events().recordEvent("after_the_yes");
         endProcess();
 
         reachTheServerAgain();
         start(config());
-        checkSent(and(THE_VISIT, "end", "events[not_packed_yet, after_the_yes]"));
+        checkSent(and(THE_VISIT, "consent of all", "events[not_packed_yet, after_the_yes]", "end"));
         checkAsked();
         giveAll();
         check("ignored calls of the run before", 1, server.healthCheck().getJSONObject("lc").optInt("w402"));
     }
 
     /**
-     * The same decision again changes nothing: no second settings request, no second location erase, and no new session, also
-     * when the app ended the running one.
+     * The same decision again changes nothing: no second settings request, no second location erase, no second consent state, and
+     * no new session, also when the app ended the running one.
      */
     @Test
     public void theSameDecisionAgain_changesNothing() throws InterruptedException {
@@ -523,18 +530,18 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
         giveAll();
         Countly.session().end();
         giveAll();
-        checkSent("begin", "end");
+        checkSent("begin", "consent of all", "end");
         checkAsked("settings", "health check");
 
         removeAll();
         removeAll();
-        checkSent("begin", "end", "location erased");
+        checkSent("begin", "consent of all", "end", "location erased", "consent of none");
         checkAsked("settings", "health check");
     }
 
     /**
-     * A no sends only what a run without consent sends, each once: the settings request, the health check and the location
-     * erase. Nothing of the visit is left on the device, and what the app records later is ignored.
+     * A no sends only what a run without consent sends, each once: the settings request, the health check, the location erase and
+     * the consent state. Nothing of the visit is left on the device, and what the app records later is ignored.
      */
     @Test
     public void removeAll_deletesTheVisitAndSendsOnlyTheRefusal() throws InterruptedException {
@@ -549,7 +556,7 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
         Countly.instance().events().recordEvent("after_the_no");
         Countly.session().end();
         sendRecorded();
-        checkSent("location erased");
+        checkSent("location erased", "consent of none");
         checkAsked("settings", "health check");
         checkTracking(false);
         checkNoWord("stored", disk.stored().toString(), WORDS_OF_THE_VISIT);
@@ -584,7 +591,7 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
         Countly.instance().crashes().recordHandledException(new IllegalStateException("late"));
         Countly.session().end();
         sendRecorded();
-        checkSent("begin", "crash", "end");
+        checkSent("consent of all", "begin", "crash", "end");
         checkAsked();
         checkNoWord("requests", server.queued.toString(), WORDS_OF_THE_VISIT);
         checkNoWord("requests", server.queued.toString(), "winter", "looked at the basket");
@@ -601,7 +608,7 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
         removeAll();
         check("the session is another one", true, waiting != Countly.session());
         giveAll();
-        checkSent("location erased", "begin");
+        checkSent("location erased", "consent of none", "consent of all", "begin");
         checkNoWord("requests", server.queued.toString(), "winter");
     }
 
@@ -632,7 +639,7 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
     public void removeAll_laterCallsAreNotSentWithALaterYes() throws InterruptedException {
         start(config());
         removeAll();
-        checkSent("location erased");
+        checkSent("location erased", "consent of none");
         server.forget();
         doThingsWithoutConsent();
         Session withoutConsent = Countly.session();
@@ -645,7 +652,7 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
         Countly.instance().views().startAutoStoppedView("Home");
         Countly.instance().crashes().recordHandledException(new IllegalStateException("late"));
         sendRecorded();
-        checkSent("begin", "crash", "events[+Home start]");
+        checkSent("consent of all", "begin", "crash", "events[+Home start]");
         checkNoWord("requests", server.queued.toString(), WORDS_WITHOUT_CONSENT);
     }
 
@@ -698,7 +705,7 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
         decisions.waitForItsEnd(20_000);
         check("a request was on its way", false, decisions.armed.get());
         sendRecorded();
-        checkSent("location erased", "begin");
+        checkSent("location erased", "consent of none", "consent of all", "begin");
     }
 
     /**
@@ -716,7 +723,7 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
         storeLate();
         location.setLocationInternal("TR", "late", null, null);
         settle();
-        checkSent("location erased");
+        checkSent("location erased", "consent of none");
         checkStored(disk.deviceIdAndSettings(DEVICE_ID, DeviceIdType.DEVELOPER_SUPPLIED));
     }
 
@@ -750,7 +757,7 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
         Countly.instance().userProfile().setProperty("name", "Lovelace");
         Countly.instance().userProfile().save();
         sendRecorded();
-        checkSent();
+        checkSent("consent of none");
         checkAsked("settings", "health check");
         checkStored(disk.deviceIdAndSettings(DEVICE_ID, DeviceIdType.DEVELOPER_SUPPLIED));
 
@@ -758,7 +765,7 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
         Countly.instance().userProfile().setProperty("name", "Ada");
         Countly.instance().userProfile().save();
         settle();
-        checkSent("user");
+        checkSent("consent of none", "consent of events", "user");
         check("name of the user", "Ada", json(server.first("user"), "user_details").optString("name"));
     }
 
@@ -773,7 +780,7 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
         Countly.instance().events().recordEvent("after_the_no");
         doThingsWithoutConsent();
         sendRecorded();
-        checkSent("begin", "crash", "end", "location erased");
+        checkSent("begin", "consent of all", "crash", "end", "location erased", "consent of none");
         checkAsked("settings", "health check");
         checkTracking(false);
         checkNoWord("stored", disk.stored().toString(), WORDS_WITHOUT_CONSENT);
@@ -818,13 +825,16 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
         start(config());
         checkNothingLeft();
         removeAll();
-        checkSent("location erased", "connection test");
+        checkSent("location erased", "consent of none", "connection test");
     }
 
-    /** The memory holds as many requests as the settings say: when more are recorded, the oldest go and are counted. */
+    /**
+     * The memory holds as many requests as the settings say: when more are recorded, the oldest go and are counted. With a yes the
+     * consent state takes the place of one more.
+     */
     @Test
     public void limit_theNewestRequestsStay() throws InterruptedException {
-        String settings = new ServerConfigBuilder().requestQueueSize(5).build();
+        String settings = new ServerConfigBuilder().requestQueueSize(6).build();
         server.settings.set(settings);
         start(config().setEventQueueSizeToSend(1).setSdkBehaviorSettings(settings));
         Countly.session().begin();
@@ -833,8 +843,8 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
         checkNothingLeft();
 
         giveAll();
-        checkSent("events[event_8]", "events[event_9]", "events[event_10]", "events[event_11]", "events[event_12]");
-        check("dropped requests", 8, server.healthCheck().getJSONObject("lc").optInt("w310"));
+        checkSent("events[event_8]", "events[event_9]", "events[event_10]", "events[event_11]", "events[event_12]", "consent of all");
+        check("dropped requests", 8, server.healthCheck().getJSONObject("lc").optInt("w310") + countedLogCode("w310"));
     }
 
     /** Without a size in the settings the memory holds 1000 requests, also though the stored queue has no limit then. */
@@ -846,9 +856,10 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
         recordEvents("event_", 1, 1002);
         giveAll();
         List<String> stored = disk.requests();
-        check("stored requests", 1000, stored.size());
+        check("stored requests", 1001, stored.size());
         check("oldest request", "events[event_3]", stored.get(0));
-        check("newest request", "events[event_1002]", stored.get(999));
+        check("newest recorded request", "events[event_1002]", stored.get(999));
+        check("request behind them", "consent of all", stored.get(1000));
     }
 
     /** The size that the developer set limits the memory while the settings bring none. A size of 0 or less keeps one request. */
@@ -860,20 +871,20 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
         settle();
         checkNothingLeft();
         giveAll();
-        checkSent("events[event_3]", "events[event_4]", "events[event_5]");
+        checkSent("events[event_3]", "events[event_4]", "events[event_5]", "consent of all");
 
         for (int size = 0; size > -3; size--) {
             startAgainOnAnEmptyDevice(config().setEventQueueSizeToSend(1).setRequestQueueMaxSize(size));
             recordEvents("event_", 1, 5);
             giveAll();
-            checkSent("events[event_5]", "begin");
+            checkSent("events[event_5]", "consent of all", "begin");
         }
     }
 
     /** What a yes stores goes behind the stored requests; when they do not fit together, the oldest go. */
     @Test
     public void limit_aYesDropsTheOldestStoredRequests() throws InterruptedException {
-        String settings = new ServerConfigBuilder().requestQueueSize(5).build();
+        String settings = new ServerConfigBuilder().requestQueueSize(6).build();
         server.settings.set(settings);
         server.reachable.set(false);
         start(consentConfig().setEventQueueSizeToSend(1).setSdkBehaviorSettings(settings));
@@ -889,7 +900,7 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
         giveAll();
         reachTheServerAgain();
         sendRecorded();
-        checkSent("events[old_2]", "end", "begin", "events[new_1]", "events[new_2]");
+        checkSent("events[old_2]", "end", "begin", "events[new_1]", "events[new_2]", "consent of all");
     }
 
     /** A call for single features decides nothing, and one without any neither: each is ignored with a warning and its log code. */
@@ -907,7 +918,7 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
 
         giveAll();
         sendRecorded();
-        checkSent("begin", "events[opened_the_shop]");
+        checkSent("begin", "consent of all", "events[opened_the_shop]");
         check("warnings", 3, server.healthCheck().optInt("wl"));
         check("log codes", "{\"w402\":3}", String.valueOf(server.healthCheck().opt("lc")));
     }
@@ -946,23 +957,24 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
         Countly.session().begin();
         Countly.onConsent(Config.Feature.values());
         settle();
-        checkSent("begin");
+        checkSent("begin", "consent of all");
         checkTracking(true);
 
         startAgainOnAnEmptyDevice(config().setFeatures(Config.Feature.Sessions, Config.Feature.Events));
         Countly.session().begin();
         Countly.onConsent(Config.Feature.Events, Config.Feature.Sessions);
         settle();
-        checkSent("begin");
+        checkSent("begin", "consent of events, sessions");
+        check("location of the session, which has no consent", "", server.first("begin").get("location"));
         Countly.onConsentRemoval(Config.Feature.Sessions, Config.Feature.Events);
         settle();
-        checkSent("begin", "end");
+        checkSent("begin", "consent of events, sessions", "end", "consent of none");
 
         startAgainOnAnEmptyDevice(config());
         Countly.session().begin();
         Countly.onConsentRemoval(Config.Feature.values());
         settle();
-        checkSent("location erased");
+        checkSent("location erased", "consent of none");
         checkAsked("settings", "health check");
         checkTracking(false);
     }
@@ -989,7 +1001,7 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
             start(config());
             Countly.session().begin();
             giveAll();
-            checkSent("begin");
+            checkSent("begin", "consent of all");
             check("counted calls", "{}", String.valueOf(server.healthCheck().opt("fu")));
         } finally {
             Countly.instance().halt();
@@ -1013,7 +1025,7 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
             checkStored(disk.deviceIdOnly(DEVICE_ID, DeviceIdType.DEVELOPER_SUPPLIED));
 
             giveAll();
-            checkSent("begin", "crash", "crash");
+            checkSent("begin", "crash", "crash", "consent of all");
             check("the thread is first", true, json(server.first("crash"), "crash").optString("_error").contains("of a thread"));
             check("the crash was fatal", false, json(server.last("crash"), "crash").optBoolean("_nonfatal", true));
         } finally {
@@ -1035,7 +1047,7 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
 
         giveAll();
         sendRecorded();
-        checkSent("events[after_the_flush]");
+        checkSent("consent of all", "events[after_the_flush]");
     }
 
     /**
@@ -1053,8 +1065,8 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
         checkStored(disk.deviceIdOnly(DEVICE_ID, DeviceIdType.DEVELOPER_SUPPLIED));
 
         giveAll();
-        checkSent("begin", "events[of_the_old_app]", "end", "begin");
-        check("app keys", Arrays.asList(APP_KEY, APP_KEY, APP_KEY, NEW_APP_KEY), server.allValuesOf("app_key"));
+        checkSent("begin", "events[of_the_old_app]", "end", "begin", "consent of all");
+        check("app keys", Arrays.asList(APP_KEY, APP_KEY, APP_KEY, NEW_APP_KEY, NEW_APP_KEY), server.allValuesOf("app_key"));
         checkAsked("settings", "health check");
     }
 
@@ -1070,10 +1082,10 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
         Countly.instance().replaceAllAppKeysInQueueWithCurrentAppKey();
         reachTheServerAgain();
         sendRecorded();
-        checkSent(and(THE_EARLIER_RUN, "end", "events[of_the_earlier_run]"));
+        checkSent(and(THE_EARLIER_RUN, "events[of_the_earlier_run]", "end"));
 
         giveAll();
-        checkSent(and(THE_EARLIER_RUN, "end", "events[of_the_earlier_run]", "begin", "events[of_the_old_app]", "end", "begin"));
+        checkSent(and(THE_EARLIER_RUN, "events[of_the_earlier_run]", "end", "begin", "events[of_the_old_app]", "end", "begin", "consent of all"));
         check("app keys", Collections.singletonList(NEW_APP_KEY), server.valuesOf("app_key"));
     }
 
@@ -1092,8 +1104,39 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
         checkNothingLeft();
 
         giveAll();
-        checkSent("begin");
+        checkSent("begin", "consent of all");
         check("app keys", Collections.singletonList(NEW_APP_KEY), server.valuesOf("app_key"));
+    }
+
+    /**
+     * The server is told about every decision, also when no feature that records starts or stops with it: this app enables only
+     * one that waits for the consent.
+     */
+    @Test
+    public void everyDecision_isTold() throws InterruptedException {
+        start(config().setFeatures(Config.Feature.RemoteConfig));
+        removeAll();
+        checkSent("consent of none");
+        giveAll();
+        removeAll();
+        checkSent("consent of none", "consent of remote-config", "consent of none");
+    }
+
+    /** A new server is told about the decision at once, also about a no. */
+    @Test
+    public void changeServerUrl_tellsTheDecisionToTheNewServer() throws InterruptedException, IOException {
+        start(config());
+        removeAll();
+        server = startServer();
+        Countly.instance().changeServerUrl(server.url());
+        settle();
+        checkSent("consent of none");
+
+        giveAll();
+        server = startServer();
+        Countly.instance().changeServerUrl(server.url());
+        settle();
+        checkSent("consent of all");
     }
 
     /** Changing the server URL while undecided sends nothing: a yes sends everything to the new server, each once. */
@@ -1108,7 +1151,7 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
         checkNothingLeft();
 
         giveAll();
-        checkSent(THE_VISIT);
+        checkSent(and(THE_VISIT, "consent of all"));
         checkAsked("settings", "health check", "remote config");
         check("requests to the old server", 0, oldServer.attempts.get());
     }
@@ -1151,7 +1194,7 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
         check("the call came to " + line, false, refusal.armed.get());
         refusal.waitForItsEnd(20_000);
         sendRecorded();
-        checkSent("location erased");
+        checkSent("location erased", "consent of none");
         checkAsked("settings", "health check");
         checkStored(disk.deviceIdAndSettings(DEVICE_ID, DeviceIdType.DEVELOPER_SUPPLIED));
     }

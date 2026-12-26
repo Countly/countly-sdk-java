@@ -203,7 +203,7 @@ public class SessionStorableTests {
         withEvents.recordEvent(withEvents.event("keptEvent").setCount(4).setSum(2.0));
 
         Assert.assertEquals(1, TestUtils.getCurrentEQ().size());
-        TestUtils.validateEvent(TestUtils.getCurrentEQ().get(0), "keptEvent", null, 4, 2.0, null, "_CLY_", null, "", null);
+        TestUtils.validateEvent(TestUtils.getCurrentEQ().get(0), "keptEvent", null, 4, 2.0, null, "_CLY_", null, "", "");
     }
 
     /**

@@ -210,6 +210,21 @@ public class Device {
     }
 
     /**
+     * The app version as the metrics tell it to the server: the one of the metric override, otherwise the one stored by
+     * {@link #setAppVersion(String)}.
+     *
+     * @param configured the version of the config, for a device that has none
+     * @return the version, which can be null
+     */
+    String getAppVersionForServer(@Nullable String configured) {
+        String version = metricOverride.get("_app_version");
+        if (version == null) {
+            version = appVersion;
+        }
+        return version == null ? configured : version;
+    }
+
+    /**
      * Return app version stored by {@link #setAppVersion(String)}
      *
      * @return String

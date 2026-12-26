@@ -19,6 +19,7 @@ import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
+import org.json.JSONObject;
 
 public class SDKCore {
 
@@ -277,18 +278,19 @@ public class SDKCore {
      * @param consent consents to add
      */
     private void addConsent(final int consent) {
-        if (addingConsent(consent, CoreFeature.Sessions)) {
+        boolean addsSessions = addingConsent(consent, CoreFeature.Sessions);
+        if (addsSessions) {
             SessionImpl session = module(ModuleSessions.class).getSession();
             if (session != null && session.isActive()) {
                 session.endAutomatically(null, null, null);
             }
-
-            consents = consents | (consent & config.getFeatures1());
-
-            module(ModuleSessions.class).session(config, null).beginAutomatically();
         }
 
-        consents = consents | (consent & config.getFeatures1());
+        changeConsents(consents | (consent & config.getFeatures1()));
+
+        if (addsSessions) {
+            module(ModuleSessions.class).session(config, null).beginAutomatically();
+        }
         L.releaseConsentedLogLines();
         startFeatures();
     }
@@ -354,7 +356,7 @@ public class SDKCore {
             }
         }
 
-        consents = consents & ~noConsent;
+        changeConsents(consents & ~noConsent);
         L.dropLinesWithoutConsent();
 
         for (CoreFeature feature : moduleMappings.keySet()) {
@@ -369,6 +371,57 @@ public class SDKCore {
                 modules.remove(feature.getIndex());
             }
         }
+    }
+
+    /**
+     * Sets the consents, and tells the server about them when they changed. In the temporary consent mode only a decision of the
+     * user is told: features record before it, and stop without a refusal when another user comes.
+     *
+     * @param newConsents bitmask of the features that have consent
+     */
+    private void changeConsents(int newConsents) {
+        boolean changed = newConsents != consents;
+        consents = newConsents;
+        if (changed && tempConsent.get() == TempConsent.OFF) {
+            sendConsentState(newConsents);
+        }
+    }
+
+    /**
+     * Tells the server which features have consent, while consent is required and the user is not undecided. In backend mode
+     * every request is for a device of its own, so there is no one to tell it about.
+     *
+     * @param given bitmask of the features that have consent
+     */
+    private void sendConsentState(int given) {
+        if (!config.requiresConsent() || config.isBackendModeEnabled() || isConsentUndecided()) {
+            return;
+        }
+
+        JSONObject state = new JSONObject()
+            .put("sessions", includes(given, CoreFeature.Sessions))
+            .put("events", includes(given, CoreFeature.Events))
+            .put("views", includes(given, CoreFeature.Views))
+            .put("crashes", includes(given, CoreFeature.CrashReporting))
+            .put("location", includes(given, CoreFeature.Location))
+            .put("users", includes(given, CoreFeature.UserProfiles))
+            .put("feedback", includes(given, CoreFeature.Feedback))
+            .put("remote-config", includes(given, CoreFeature.RemoteConfig))
+            .put("content", includes(given, CoreFeature.Content));
+        Request request = ModuleRequests.nonSessionRequest(config).withoutConsent();
+        request.params.add("consent", state.toString());
+        ModuleRequests.pushAsync(config, request);
+    }
+
+    /**
+     * Whether a feature is among others.
+     *
+     * @param features bitmask of the others
+     * @param feature the feature
+     * @return {@code true} when it is
+     */
+    private static boolean includes(int features, CoreFeature feature) {
+        return (features & feature.getIndex()) == feature.getIndex();
     }
 
     /**
@@ -424,7 +477,8 @@ public class SDKCore {
 
     /**
      * Starts the temporary consent mode, when the app enabled it and consent is required. What an earlier run left is queued
-     * first, as it was recorded with consent: it is sent as usual. What this run records waits in memory.
+     * first, its events before the end of their session, as it was recorded with consent: it is sent as usual. What this run
+     * records waits in memory.
      */
     private void startTempConsentModeIfEnabled() {
         if (!config.isTempConsentModeEnabled()) {
@@ -440,12 +494,12 @@ public class SDKCore {
 
         tempConsent.set(TempConsent.UNDECIDED);
         consents = config.getFeatures1();
-        recover(config);
         if (enabled(CoreFeature.Events) && config.getDeviceId() != null) {
             ModuleEvents eventsOfEarlierRun = new ModuleEvents();
             eventsOfEarlierRun.init(config);
             eventsOfEarlierRun.checkEventQueueToSend(true);
         }
+        recover(config);
         keepRecordedDataIn(SDKStorage.Destination.MEMORY);
     }
 
@@ -463,8 +517,8 @@ public class SDKCore {
     }
 
     /**
-     * The user gave the consent for every feature: what waits in memory is stored, what runs goes on, a session begins when none
-     * runs, and the features that waited start.
+     * The user gave the consent for every feature: what waits in memory is stored, the server is told, what runs goes on, a
+     * session begins when none runs, and the features that waited start.
      */
     private void onEveryConsentGiven() {
         synchronized (Countly.instance()) {
@@ -486,6 +540,7 @@ public class SDKCore {
             if (events != null) {
                 events.storeEventsAgain();
             }
+            sendConsentState(config.getFeatures1());
             SessionImpl session = getSession();
             if (enabled(CoreFeature.Sessions) && (session == null || !session.isActive())) {
                 session(null).beginAutomatically();
@@ -497,10 +552,11 @@ public class SDKCore {
 
     /**
      * The user refused the consent for every feature: what waits in memory is deleted, the features stop and forget what they
-     * hold, and from now on only requests that need no consent are kept.
+     * hold, the server is told, and from now on only requests that need no consent are kept.
      */
     private void onEveryConsentRemoved() {
         synchronized (Countly.instance()) {
+            boolean refusedBefore = tempConsent.get() == TempConsent.REFUSED;
             if (tempConsent.get() == TempConsent.UNDECIDED) {
                 //first, so nothing the features queue while they stop is kept
                 keepRecordedDataIn(SDKStorage.Destination.NOWHERE);
@@ -510,6 +566,9 @@ public class SDKCore {
                 keepRecordedDataIn(SDKStorage.Destination.NOWHERE);
             }
             tempConsent.set(TempConsent.REFUSED);
+            if (!refusedBefore) {
+                sendConsentState(0);
+            }
             sendWhatWaitedForTheDecision();
         }
     }
@@ -523,10 +582,6 @@ public class SDKCore {
             return;
         }
         if (tempConsent.get() == TempConsent.GIVEN) {
-            ModuleViews views = module(ModuleViews.class);
-            if (views != null) {
-                views.stopAllViewsInternal(null);
-            }
             ModuleEvents events = module(ModuleEvents.class);
             if (events != null) {
                 events.deviceIdChanged(config.getDeviceId().id, false);
@@ -955,6 +1010,7 @@ public class SDKCore {
 
     private void initFinished(final InternalConfig config) {
         modules.forEach((feature, module) -> module.initFinished(config));
+        sendConsentState(consents);
         checkNetworking(config);
         L.onSdkInitFinished();
     }
@@ -1203,14 +1259,16 @@ public class SDKCore {
     }
 
     /**
-     * Catches up a server or app that knows nothing of this device yet: requests the SDK behavior
-     * settings, keeping the stored ones until the answer arrives, and, as at init, downloads remote
-     * config when it downloads automatically, except in temporary device ID mode.
+     * Catches up a server or app that knows nothing of this device yet: sends the consent state while
+     * consent is required, requests the SDK behavior settings, keeping the stored ones until the
+     * answer arrives, and, as at init, downloads remote config when it downloads automatically,
+     * except in temporary device ID mode.
      *
      * @param appKeyChanged whether the stored remote config values belong to the old app, so they
      *     are cleared, or marked as cached with value caching
      */
     private void catchUpAfterChange(boolean appKeyChanged) {
+        sendConsentState(consents);
         ModuleConfiguration configuration = moduleConfiguration;
         if (configuration != null) {
             configuration.fetchConfigFromServer(config);
@@ -1319,6 +1377,9 @@ public class SDKCore {
             consents = featuresBeforeAnyDecision();
             //one that another thread used since the user before was forgotten belongs to nobody
             module(ModuleSessions.class).forgetSession();
+        } else if (!withMerge) {
+            //the consents stay as they are, but the server does not know them for the new user
+            sendConsentState(consents);
         }
         modules.forEach((feature, module) -> module.deviceIdChanged(old, withMerge));
         user.id = id.id;
