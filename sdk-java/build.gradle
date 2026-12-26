@@ -36,7 +36,7 @@ tasks.withType(Test).configureEach {
 }
 
 dependencies {
-  implementation 'org.json:json:20260814'
+  implementation 'org.json:json:20261213'
   implementation 'com.google.code.findbugs:jsr305:3.0.2'
 
   testImplementation 'junit:junit:4.13.2'
