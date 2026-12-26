@@ -268,6 +268,12 @@ public class SessionImpl implements Session, Storable, EventImpl.EventRecorder {
             Storage.pushAsync(config, this);
         }
 
+        //the server has to get the recorded events while the session still runs
+        ModuleEvents eventsModule = config.sdk.module(ModuleEvents.class);
+        if (eventsModule != null) {
+            eventsModule.addEventsToRequestQ(did);
+        }
+
         Long duration = updateDuration(now);
 
         Future<Boolean> ret = ModuleRequests.sessionEnd(config, this, duration, did, removed -> {
