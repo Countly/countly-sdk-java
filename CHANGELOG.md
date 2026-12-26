@@ -1,8 +1,12 @@
 ## XX.XX.XX
 * ! Minor breaking change ! Sessions of users without the location consent now begin with an empty location, so the server no longer finds their location by the IP address. The same applies while location tracking is turned off in SDK behavior settings.
 
+* Added "enableTempConsentMode()" init config method to record in memory until the user gives or removes consent.
+* Added "giveAllConsents()" and "removeAllConsents()" to "Countly" to give or remove the consent for all features at once.
+
 * Mitigated an issue where the end of a view that was open during a device ID change without merge was sent for the new user.
 * Mitigated an issue where events sent by content were recorded without their duration, which left the average visible time of in-app messages and the average completion time of surveys empty.
+* Mitigated an issue where events recorded on several threads at the same time could be lost.
 * Mitigated an issue where the previous event of a custom event could be an internal one, and the first custom event had no previous event ID.
 * Mitigated an issue where lists in the segmentation of events and views were removed. Their strings, numbers and booleans are now sent.
 * Mitigated an issue where a web address given as the user property "picture" was ignored.

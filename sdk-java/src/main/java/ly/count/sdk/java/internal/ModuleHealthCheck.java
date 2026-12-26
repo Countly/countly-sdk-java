@@ -30,7 +30,9 @@ public class ModuleHealthCheck extends ModuleBase {
 
     @Override
     protected void initFinished(InternalConfig config) {
-        sendHealthCheck();
+        if (config.sdk == null || !config.sdk.postponeDirectRequest(this, this::sendHealthCheck)) {
+            sendHealthCheck();
+        }
     }
 
     @Override

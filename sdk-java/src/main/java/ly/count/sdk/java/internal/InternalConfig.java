@@ -229,6 +229,15 @@ public class InternalConfig extends Config {
     }
 
     /**
+     * Whether the developer enabled the temporary consent mode, see {@link Config#enableTempConsentMode()}.
+     *
+     * @return {@code true} after {@link Config#enableTempConsentMode()}
+     */
+    boolean isTempConsentModeEnabled() {
+        return tempConsentModeEnabled;
+    }
+
+    /**
      * This feature is not yet implemented
      * If someday we decide to support temporary device ID mode
      *

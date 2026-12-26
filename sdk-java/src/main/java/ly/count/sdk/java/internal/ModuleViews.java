@@ -66,10 +66,7 @@ public class ModuleViews extends ModuleBase implements ViewIdProvider {
         }
         viewsInterface = null;
         viewDataMap.clear();
-        if (globalViewSegmentation != null) {
-            globalViewSegmentation.clear();
-            globalViewSegmentation = null;
-        }
+        globalViewSegmentation.clear();
     }
 
     private void removeReservedKeysFromViewSegmentation(Map<String, Object> segmentation) {
@@ -185,6 +182,9 @@ public class ModuleViews extends ModuleBase implements ViewIdProvider {
      * @return Returns link to Countly for call chaining
      */
     @Nullable String startViewInternal(@Nullable String viewName, @Nullable Map<String, Object> customViewSegmentation, boolean viewShouldBeAutomaticallyStopped) {
+        if (comesTooLate("[ModuleViews] startViewInternal")) {
+            return null;
+        }
         ConfigurationProvider configProvider = internalConfig.getConfigurationProvider();
         if (!configProvider.getTrackingEnabled()) {
             L.w("[ModuleViews] startViewInternal, tracking disabled by SDK behavior settings; ignoring");

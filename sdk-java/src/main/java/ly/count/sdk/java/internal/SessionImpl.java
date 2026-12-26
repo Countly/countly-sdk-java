@@ -408,7 +408,8 @@ public class SessionImpl implements Session, Storable, EventImpl.EventRecorder {
      */
     @Override
     public void recordEvent(Event event) {
-        if (!SDKCore.enabled(CoreFeature.Events)) {
+        ModuleEvents eventsModule = SDKCore.instance.runningModule(CoreFeature.Events, ModuleEvents.class);
+        if (eventsModule == null) {
             L.i("[SessionImpl] recordEvent: Skipping event - feature is not enabled");
             return;
         }
@@ -418,7 +419,6 @@ public class SessionImpl implements Session, Storable, EventImpl.EventRecorder {
             beginAutomatically();
         }
 
-        ModuleEvents eventsModule = (ModuleEvents) SDKCore.instance.module(CoreFeature.Events);
         EventImpl eventImpl = (EventImpl) event;
         eventsModule.recordEventInternal(eventImpl.key, eventImpl.count, eventImpl.sum, eventImpl.duration, eventImpl.segmentation, eventImpl.id);
     }
@@ -440,7 +440,8 @@ public class SessionImpl implements Session, Storable, EventImpl.EventRecorder {
 
     @Override
     public Session addCrashReport(Throwable t, boolean fatal, String name, Map<String, String> segments, String... logs) {
-        if (!SDKCore.enabled(CoreFeature.CrashReporting)) {
+        ModuleCrashes crashesModule = SDKCore.instance.runningModule(CoreFeature.CrashReporting, ModuleCrashes.class);
+        if (crashesModule == null) {
             L.i("[SessionImpl] addCrashReport: Skipping event - feature is not enabled");
             return this;
         }
@@ -448,8 +449,6 @@ public class SessionImpl implements Session, Storable, EventImpl.EventRecorder {
         L.w("[SessionImpl] addCrashReport, this function is deprecated, use 'crashes().recordHandledException' or 'crashes().recordUnhandledException' instead");
         L.recordLogCode("w120");
         L.recordUsage(HealthCheckCounter.AREA_CRASHES, "addCrashReport:d");
-
-        ModuleCrashes crashesModule = config.sdk.module(ModuleCrashes.class);
 
         Map<String, Object> crashSegments = null;
         if (segments != null && !segments.isEmpty()) {

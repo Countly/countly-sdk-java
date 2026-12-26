@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
@@ -26,6 +27,12 @@ public class SDKCore {
      * The app key placeholder of the integration samples, never a key of a real app.
      */
     private static final String PLACEHOLDER_APP_KEY = "YOUR_APP_KEY";
+
+    /**
+     * The features that work without an answer of the server, so they can record before the user decided about the consent.
+     */
+    private static final int RECORDING_FEATURES = CoreFeature.Events.getIndex() | CoreFeature.Sessions.getIndex() | CoreFeature.Views.getIndex()
+        | CoreFeature.CrashReporting.getIndex() | CoreFeature.Location.getIndex() | CoreFeature.UserProfiles.getIndex();
 
     protected static SDKCore instance;
     protected final SDKStorage sdkStorage;
@@ -44,9 +51,22 @@ public class SDKCore {
     volatile HealthCheckCounter healthCheckCounter = null;
     protected static ModuleBase testDummyModule = null;//set during testing when trying to check the SDK's lifecycle
     /**
-     * Currently enabled features with consents
+     * Currently enabled features with consents, or while the user has not decided about the consent the ones that record
      */
     protected volatile int consents = 0;
+
+    /**
+     * What the user decided about the consent in the temporary consent mode, {@code OFF} without it.
+     */
+    private enum TempConsent { OFF, UNDECIDED, GIVEN, REFUSED }
+
+    private final AtomicReference<TempConsent> tempConsent = new AtomicReference<>(TempConsent.OFF);
+
+    //the direct requests that wait, by the module that sends them
+    private final Map<ModuleBase, Runnable> postponedRequests = new ConcurrentHashMap<>();
+
+    //the storage ID of the last request that merges an undecided user of this run into another device ID, null without one
+    private final AtomicReference<Long> lastMergeOfUndecidedUser = new AtomicReference<>();
 
     /**
      * Selected by config map of module mappings
@@ -155,7 +175,7 @@ public class SDKCore {
      * @return {@code true} if consent has been given
      */
     public boolean isTracking(Integer feat) {
-        return modules.containsKey(feat);
+        return !isTempConsentMissing() && modules.containsKey(feat);
     }
 
     private void onTimer() {
@@ -245,6 +265,19 @@ public class SDKCore {
             return;
         }
 
+        if (tempConsent.get() == TempConsent.OFF) {
+            addConsent(consent);
+        } else if (namesEveryFeature("onConsent", consent)) {
+            onEveryConsentGiven();
+        }
+    }
+
+    /**
+     * Gives the consent for features: begins a session when sessions are among them and starts the features that do not run yet.
+     *
+     * @param consent consents to add
+     */
+    private void addConsent(final int consent) {
         boolean addsSessions = addingConsent(consent, CoreFeature.Sessions);
         if (addsSessions) {
             SessionImpl session = module(ModuleSessions.class).getSession();
@@ -259,10 +292,18 @@ public class SDKCore {
             module(ModuleSessions.class).session(config, null).beginAutomatically();
         }
         L.releaseConsentedLogLines();
+        startFeatures();
+    }
 
+    /**
+     * Builds and starts the module of each feature that has consent and does not run yet. In the temporary consent mode the
+     * user profile runs without its feature too, as it does from the init on.
+     */
+    private void startFeatures() {
         for (CoreFeature feature : moduleMappings.keySet()) {
             ModuleBase existing = module(moduleMappings.get(feature));
-            if (SDKCore.enabled(feature) && existing == null) {
+            boolean runs = SDKCore.enabled(feature) || tempConsent.get() != TempConsent.OFF && feature == CoreFeature.UserProfiles;
+            if (runs && existing == null) {
                 ModuleBase module = instantiateModule(feature);
                 if (module == null) {
                     L.e("[SDKCore] Cannot instantiate module " + feature);
@@ -287,6 +328,20 @@ public class SDKCore {
             return;
         }
 
+        if (tempConsent.get() == TempConsent.OFF) {
+            removeConsent(config, noConsent);
+        } else if (namesEveryFeature("onConsentRemoval", noConsent)) {
+            onEveryConsentRemoved();
+        }
+    }
+
+    /**
+     * Removes the consent for features: ends the session, erases the location and stops the features, each when it is among them.
+     *
+     * @param config configuration of the running SDK
+     * @param noConsent consents to remove
+     */
+    private void removeConsent(final InternalConfig config, int noConsent) {
         if (removingConsent(noConsent, CoreFeature.Sessions)) {
             SessionImpl session = module(ModuleSessions.class).getSession();
             if (session != null && session.isActive()) {
@@ -310,6 +365,8 @@ public class SDKCore {
             }
             ModuleBase existing = module(moduleMappings.get(feature));
             if (existing != null) {
+                //first, so nothing that waits for the lock of the module gets into what it empties
+                existing.setStopped();
                 existing.stop(config, true);
                 modules.remove(feature.getIndex());
             }
@@ -317,43 +374,314 @@ public class SDKCore {
     }
 
     /**
-     * Sets the consents, and tells the server about them when they changed.
+     * Sets the consents, and tells the server about them when they changed. In the temporary consent mode only a decision of the
+     * user is told: features record before it, and stop without a refusal when another user comes.
      *
      * @param newConsents bitmask of the features that have consent
      */
     private void changeConsents(int newConsents) {
-        if (newConsents != consents) {
-            consents = newConsents;
-            sendConsentState();
+        boolean changed = newConsents != consents;
+        consents = newConsents;
+        if (changed && tempConsent.get() == TempConsent.OFF) {
+            sendConsentState(newConsents);
         }
     }
 
     /**
-     * Tells the server which features have consent, while consent is required. In backend mode every
-     * request is for a device of its own, so there is no one to tell it about.
+     * Tells the server which features have consent, while consent is required and the user is not undecided. In backend mode
+     * every request is for a device of its own, so there is no one to tell it about.
+     *
+     * @param given bitmask of the features that have consent
      */
-    private void sendConsentState() {
-        if (!config.requiresConsent() || config.isBackendModeEnabled()) {
+    private void sendConsentState(int given) {
+        if (!config.requiresConsent() || config.isBackendModeEnabled() || isConsentUndecided()) {
             return;
         }
 
         JSONObject state = new JSONObject()
-            .put("sessions", hasConsent(CoreFeature.Sessions))
-            .put("events", hasConsent(CoreFeature.Events))
-            .put("views", hasConsent(CoreFeature.Views))
-            .put("crashes", hasConsent(CoreFeature.CrashReporting))
-            .put("location", hasConsent(CoreFeature.Location))
-            .put("users", hasConsent(CoreFeature.UserProfiles))
-            .put("feedback", hasConsent(CoreFeature.Feedback))
-            .put("remote-config", hasConsent(CoreFeature.RemoteConfig))
-            .put("content", hasConsent(CoreFeature.Content));
-        Request request = ModuleRequests.nonSessionRequest(config);
+            .put("sessions", includes(given, CoreFeature.Sessions))
+            .put("events", includes(given, CoreFeature.Events))
+            .put("views", includes(given, CoreFeature.Views))
+            .put("crashes", includes(given, CoreFeature.CrashReporting))
+            .put("location", includes(given, CoreFeature.Location))
+            .put("users", includes(given, CoreFeature.UserProfiles))
+            .put("feedback", includes(given, CoreFeature.Feedback))
+            .put("remote-config", includes(given, CoreFeature.RemoteConfig))
+            .put("content", includes(given, CoreFeature.Content));
+        Request request = ModuleRequests.nonSessionRequest(config).withoutConsent();
         request.params.add("consent", state.toString());
         ModuleRequests.pushAsync(config, request);
     }
 
-    private boolean hasConsent(CoreFeature feature) {
-        return (consents & feature.getIndex()) == feature.getIndex();
+    /**
+     * Whether a feature is among others.
+     *
+     * @param features bitmask of the others
+     * @param feature the feature
+     * @return {@code true} when it is
+     */
+    private static boolean includes(int features, CoreFeature feature) {
+        return (features & feature.getIndex()) == feature.getIndex();
+    }
+
+    /**
+     * Whether a consent call names every feature the app enabled, as only such a call counts in the temporary consent mode. One
+     * that names some of them is reported as log code w402.
+     *
+     * @param call the consent call, for the log
+     * @param named the features the call names
+     * @return {@code true} when it names all of them
+     */
+    private boolean namesEveryFeature(String call, int named) {
+        int features = config.getFeatures1();
+        if ((named & features) == features) {
+            return true;
+        }
+        if (named != 0) {
+            L.w("[SDKCore] " + call + ", in the temporary consent mode the consent is given and removed for all features at once only, the call is ignored");
+            L.recordLogCode("w402");
+        }
+        return false;
+    }
+
+    /**
+     * Whether the temporary consent mode runs and the user did not give the consent, although features may record.
+     *
+     * @return {@code true} until the user gives the consent
+     */
+    private boolean isTempConsentMissing() {
+        return tempConsent.get() == TempConsent.UNDECIDED || tempConsent.get() == TempConsent.REFUSED;
+    }
+
+    /**
+     * Whether features record in memory, as the user has not decided about the consent yet.
+     *
+     * @return {@code true} until the user decides, only in the temporary consent mode
+     */
+    boolean isConsentUndecided() {
+        return tempConsent.get() == TempConsent.UNDECIDED;
+    }
+
+    /**
+     * The features that work before any consent is given or removed: every enabled one while no consent is required, the ones that
+     * record while the user has not decided in the temporary consent mode, and none otherwise.
+     *
+     * @return the {@link CoreFeature} indexes
+     */
+    private int featuresBeforeAnyDecision() {
+        if (isConsentUndecided()) {
+            return config.getFeatures1() & RECORDING_FEATURES;
+        }
+        return config.requiresConsent() ? 0 : config.getFeatures1();
+    }
+
+    /**
+     * Starts the temporary consent mode, when the app enabled it and consent is required. What an earlier run left is queued
+     * first, its events before the end of their session, as it was recorded with consent: it is sent as usual. What this run
+     * records waits in memory.
+     */
+    private void startTempConsentModeIfEnabled() {
+        if (!config.isTempConsentModeEnabled()) {
+            return;
+        }
+        if (config.isBackendModeEnabled()) {
+            L.w("[SDKCore] startTempConsentModeIfEnabled, enableTempConsentMode has no effect in backend mode");
+            return;
+        }
+        if (!config.requiresConsent()) {
+            return;
+        }
+
+        tempConsent.set(TempConsent.UNDECIDED);
+        consents = config.getFeatures1();
+        if (enabled(CoreFeature.Events) && config.getDeviceId() != null) {
+            ModuleEvents eventsOfEarlierRun = new ModuleEvents();
+            eventsOfEarlierRun.init(config);
+            eventsOfEarlierRun.checkEventQueueToSend(true);
+        }
+        recover(config);
+        keepRecordedDataIn(SDKStorage.Destination.MEMORY);
+    }
+
+    /**
+     * Changes where the data goes that is recorded from now on, and waits until everything recorded before is where it belongs.
+     *
+     * @param destination where the data goes
+     */
+    private void keepRecordedDataIn(SDKStorage.Destination destination) {
+        L.i("[SDKCore] keepRecordedDataIn, what the SDK records goes to [" + destination + "] from now on");
+        Storage.runAndWait(config, () -> {
+            sdkStorage.keepRecordedDataIn(config, destination);
+            return ModuleRequests.dropOldestRequestsOverQueueLimit(config);
+        });
+    }
+
+    /**
+     * The user gave the consent for every feature: what waits in memory is stored, the server is told, what runs goes on, a
+     * session begins when none runs, and the features that waited start.
+     */
+    private void onEveryConsentGiven() {
+        synchronized (Countly.instance()) {
+            if (tempConsent.get() == TempConsent.GIVEN) {
+                return;
+            }
+            boolean refusedBefore = tempConsent.get() == TempConsent.REFUSED;
+            if (refusedBefore) {
+                forgetTheUser();
+            }
+            keepRecordedDataIn(SDKStorage.Destination.DISK);
+            if (refusedBefore) {
+                //one that another thread used since the user was forgotten belongs to nobody
+                module(ModuleSessions.class).forgetSession();
+            }
+            tempConsent.set(TempConsent.GIVEN);
+
+            ModuleEvents events = module(ModuleEvents.class);
+            if (events != null) {
+                events.storeEventsAgain();
+            }
+            sendConsentState(config.getFeatures1());
+            SessionImpl session = getSession();
+            if (enabled(CoreFeature.Sessions) && (session == null || !session.isActive())) {
+                session(null).beginAutomatically();
+            }
+            addConsent(config.getFeatures1());
+            sendWhatWaitedForTheDecision();
+        }
+    }
+
+    /**
+     * The user refused the consent for every feature: what waits in memory is deleted, the features stop and forget what they
+     * hold, the server is told, and from now on only requests that need no consent are kept.
+     */
+    private void onEveryConsentRemoved() {
+        synchronized (Countly.instance()) {
+            boolean refusedBefore = tempConsent.get() == TempConsent.REFUSED;
+            if (tempConsent.get() == TempConsent.UNDECIDED) {
+                //first, so nothing the features queue while they stop is kept
+                keepRecordedDataIn(SDKStorage.Destination.NOWHERE);
+                forgetTheUser();
+            } else {
+                forgetTheUser();
+                keepRecordedDataIn(SDKStorage.Destination.NOWHERE);
+            }
+            tempConsent.set(TempConsent.REFUSED);
+            if (!refusedBefore) {
+                sendConsentState(0);
+            }
+            sendWhatWaitedForTheDecision();
+        }
+    }
+
+    /**
+     * A device ID change without merge brings another user, who has not decided about the consent. Until the device ID changes,
+     * what was recorded with the consent of the current user is queued, everything else about them is forgotten.
+     */
+    void onUserLeaves() {
+        if (tempConsent.get() == TempConsent.OFF) {
+            return;
+        }
+        if (tempConsent.get() == TempConsent.GIVEN) {
+            ModuleEvents events = module(ModuleEvents.class);
+            if (events != null) {
+                events.deviceIdChanged(config.getDeviceId().id, false);
+            }
+            ModuleUserProfile.saveIfSentAutomatically(config);
+        }
+        //only a refusal erases the location
+        consents = consents & ~CoreFeature.Location.getIndex();
+        forgetTheUser();
+        tempConsent.set(TempConsent.UNDECIDED);
+        keepRecordedDataIn(SDKStorage.Destination.NOWHERE);
+    }
+
+    /**
+     * Stops every feature and forgets the session and the log lines that wait for their consent.
+     */
+    private void forgetTheUser() {
+        removeConsent(config, config.getFeatures1() | RECORDING_FEATURES);
+        module(ModuleSessions.class).forgetSession();
+        L.dropLinesAwaitingConsent();
+    }
+
+    /**
+     * Remembers the request that merges an undecided user into the new device ID, as the direct requests follow it.
+     *
+     * @param merge the request
+     */
+    void onUserMerged(@Nonnull Request merge) {
+        if (tempConsent.get() == TempConsent.UNDECIDED) {
+            lastMergeOfUndecidedUser.set(merge.storageId());
+        }
+    }
+
+    /**
+     * Stores the health check counters, which wait in memory until the user decides, and sends the queued requests and the
+     * direct ones that waited.
+     */
+    private void sendWhatWaitedForTheDecision() {
+        HealthCheckCounter counter = healthCheckCounter;
+        if (counter != null) {
+            counter.saveState();
+        }
+        sendPostponedRequests();
+        checkNetworking(config);
+    }
+
+    /**
+     * Whether no direct request may leave: the user has not decided about the consent, or the request that merged them into the
+     * current device ID before is still queued, as another request with that ID would create a user of its own on the server.
+     * A request of an earlier run holds nothing back, and none does without networking, as only the settings request can bring
+     * networking back.
+     *
+     * @return {@code true} while direct requests wait
+     */
+    private boolean directRequestsWait() {
+        if (isConsentUndecided()) {
+            return true;
+        }
+        InternalConfig current = config;
+        Long merge = lastMergeOfUndecidedUser.get();
+        return merge != null && current != null && current.getNetworkingEnabled() && sdkStorage.storableExists(current, Request.getStoragePrefix(), merge);
+    }
+
+    /**
+     * Keeps back a direct request that may not leave yet, only in the temporary consent mode.
+     *
+     * @param module the module that sends the request, whose last one is kept
+     * @param request sends the request, run once it may leave, if the module still runs then
+     * @return whether the request waits
+     */
+    boolean postponeDirectRequest(@Nonnull ModuleBase module, @Nonnull Runnable request) {
+        if (!directRequestsWait()) {
+            return false;
+        }
+        L.d("[SDKCore] postponeDirectRequest, the request of [" + module.getClass().getSimpleName() + "] waits for the consent or for the device ID change before it");
+        postponedRequests.put(module, request);
+        //the request it waits for can have left since, and nothing else would send it then
+        sendPostponedRequests();
+        return true;
+    }
+
+    /**
+     * Sends the direct requests that were kept back, once they may leave: after the decision, and when a request left the queue,
+     * sent or removed.
+     */
+    private void sendPostponedRequests() {
+        if (postponedRequests.isEmpty()) {
+            return;
+        }
+        synchronized (Countly.instance()) {
+            if (directRequestsWait()) {
+                return;
+            }
+            for (ModuleBase module : new ArrayList<>(postponedRequests.keySet())) {
+                Runnable request = postponedRequests.remove(module);
+                if (modules.containsValue(module)) {
+                    request.run();
+                }
+            }
+        }
     }
 
     /**
@@ -404,20 +732,16 @@ public class SDKCore {
         modules.put(CoreFeature.Sessions.getIndex(), new ModuleSessions());
         modules.put(CoreFeature.UserProfiles.getIndex(), new ModuleUserProfile());
 
-        if (config.requiresConsent()) {
-            consents = 0;
-        } else {
-            consents = config.getFeatures1();
-        }
+        consents = featuresBeforeAnyDecision();
 
-        if (!config.requiresConsent()) {
+        if (consents != 0) {
             for (CoreFeature feature : moduleMappings.keySet()) {
                 Class<? extends ModuleBase> cls = moduleMappings.get(feature);
                 if (cls == null) {
                     continue;
                 }
                 ModuleBase existing = module(cls);
-                if ((features & feature.getIndex()) > 0 && existing == null) {
+                if ((features & consents & feature.getIndex()) > 0 && existing == null) {
                     ModuleBase m = instantiateModule(feature);
                     if (m != null) {
                         modules.put(feature.getIndex(), m);
@@ -500,7 +824,7 @@ public class SDKCore {
             m.onSessionEnded(session, config);
         }
         ModuleSessions sessions = (ModuleSessions) module(CoreFeature.Sessions);
-        if (sessions != null) {
+        if (sessions != null && sessions.getSession() == session) {
             sessions.forgetSession();
         }
         return session;
@@ -593,6 +917,8 @@ public class SDKCore {
             config.viewIdProvider = NO_VIEW_IDS;
         }
 
+        startTempConsentModeIfEnabled();
+
         // ModuleSessions is always enabled, even without consent
         int consents = config.getFeatures1() | CoreFeature.Sessions.getIndex();
         // build modules
@@ -657,7 +983,9 @@ public class SDKCore {
 
                     @Override
                     public Boolean removeRequest(Request request) {
-                        return Storage.remove(config, request);
+                        Boolean removed = Storage.remove(config, request);
+                        sendPostponedRequests();
+                        return removed;
                     }
 
                     @Override
@@ -682,7 +1010,7 @@ public class SDKCore {
 
     private void initFinished(final InternalConfig config) {
         modules.forEach((feature, module) -> module.initFinished(config));
-        sendConsentState();
+        sendConsentState(consents);
         checkNetworking(config);
         L.onSdkInitFinished();
     }
@@ -701,7 +1029,7 @@ public class SDKCore {
         if (!current.requiresConsent()) {
             return ~0;
         }
-        int given = consents;
+        int given = isTempConsentMissing() ? 0 : consents;
         //a feature the app never enabled holds no data and can never get consent, so it holds no line back
         return given == 0 ? 0 : given | (~current.getFeatures1() & Log.UNATTRIBUTED_LINE_CONSENT);
     }
@@ -940,7 +1268,7 @@ public class SDKCore {
      *     are cleared, or marked as cached with value caching
      */
     private void catchUpAfterChange(boolean appKeyChanged) {
-        sendConsentState();
+        sendConsentState(consents);
         ModuleConfiguration configuration = moduleConfiguration;
         if (configuration != null) {
             configuration.fetchConfigFromServer(config);
@@ -971,8 +1299,13 @@ public class SDKCore {
             //events stored by an earlier run, which the events module restores once it runs
             sdkStorage.storeEventQueue("");
         }
+        if (isTempConsentMissing()) {
+            //the calls above write nothing while the consent is missing, and events of an earlier run can still be stored
+            sdkStorage.deleteEventQueue();
+        }
         int removed = ModuleRequests.removeQueuedRequests(config, null);
         L.i("[SDKCore] flushQueues, cleared the event queue and removed [" + removed + "] queued requests");
+        sendPostponedRequests();
     }
 
     /**
@@ -997,6 +1330,7 @@ public class SDKCore {
         String appKey = config.getServerAppKey();
         int removed = ModuleRequests.removeQueuedRequests(config, request -> !appKey.equals(request.params.get("app_key")));
         L.i("[SDKCore] removeDifferentAppKeysFromQueue, removed [" + removed + "] queued requests with another app key");
+        sendPostponedRequests();
     }
 
     /**
@@ -1037,12 +1371,21 @@ public class SDKCore {
             L.d("[SDKCore] notifyModulesDeviceIdChanged, newDeviceId is the same as oldDeviceId, skipping");
             return;
         }
-        if (!withMerge) {
+        boolean undecidedUserComes = !withMerge && isConsentUndecided();
+        if (undecidedUserComes) {
+            keepRecordedDataIn(SDKStorage.Destination.MEMORY);
+            consents = featuresBeforeAnyDecision();
+            //one that another thread used since the user before was forgotten belongs to nobody
+            module(ModuleSessions.class).forgetSession();
+        } else if (!withMerge) {
             //the consents stay as they are, but the server does not know them for the new user
-            sendConsentState();
+            sendConsentState(consents);
         }
         modules.forEach((feature, module) -> module.deviceIdChanged(old, withMerge));
         user.id = id.id;
+        if (undecidedUserComes) {
+            startFeatures();
+        }
     }
 
     public void login(String id) {
@@ -1139,7 +1482,7 @@ public class SDKCore {
         if (!current.requiresConsent()) {
             return true;
         }
-        return (consents & feature.getIndex()) == feature.getIndex();
+        return !isTempConsentMissing() && (consents & feature.getIndex()) == feature.getIndex();
     }
 
     public boolean hasConsentForFeature(CoreFeature feature) {
@@ -1203,6 +1546,9 @@ public class SDKCore {
             SessionImpl session = Storage.read(config, new SessionImpl(config, id));
             if (session == null) {
                 L.e("[SDKCore] no session with id " + id + " found while recovering");
+            } else if (isConsentUndecided() && !session.hasConsent(CoreFeature.Sessions)) {
+                L.d("[SDKCore] session " + id + " was recorded without consent, removing it");
+                Storage.remove(config, session);
             } else {
                 Boolean success = session.recover(config);
                 L.d("[SDKCore] session " + id + " recovery " + (success == null ? "won't recover" : success ? "success" : "failure"));
@@ -1238,7 +1584,7 @@ public class SDKCore {
             return false;
         }
 
-        Request request = ModuleRequests.nonSessionRequest(config);
+        Request request = ModuleRequests.nonSessionRequest(config).madeFrom(crash);
         request.params.add("crash", crash.getJSON());
 
         ModuleRequests.addRequiredParametersToParams(config, request.params);
