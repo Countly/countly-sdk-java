@@ -941,8 +941,11 @@ public class ModuleConfiguration extends ModuleBase implements ConfigurationProv
             final String requestedAppKey = config.getServerAppKey();
             final String requestedServerUrl = config.getServerURL().toString();
 
-            config.immediateRequestGenerator.createImmediateRequestMaker().doWork(requestData, "/o/sdk?", transport, false, true,
-                response -> onServerConfigResponse(config, response, fetchStartNs, requestedAfterDeviceIdChanges, requestedAppKey, requestedServerUrl), L);
+            //asked once the request has its device ID, as the user can change until then
+            if (!config.sdk.postponeDirectRequest(this, () -> fetchConfigFromServer(config))) {
+                config.immediateRequestGenerator.createImmediateRequestMaker().doWork(requestData, "/o/sdk?", transport, false, true,
+                    response -> onServerConfigResponse(config, response, fetchStartNs, requestedAfterDeviceIdChanges, requestedAppKey, requestedServerUrl), L);
+            }
         } catch (Exception e) {
             L.e("[ModuleConfiguration] fetchConfigFromServer, failed to request the configuration, [" + e + "]");
             decideLogGatheringOffIfUndecided("the server config request failed");

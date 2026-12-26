@@ -1,5 +1,6 @@
 package ly.count.sdk.java.internal;
 
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.function.BiFunction;
@@ -263,6 +264,30 @@ public class SessionImplTests {
         Assert.assertTrue(session.end(0L, Assert::assertTrue, null).get());
         Thread.sleep(200);
         validateEndedSession(session);
+    }
+
+    /**
+     * "end" with a recorded event and a started view that wait in the event queue
+     * they should be queued before the request that ends the session, so that the server gets them while it still runs
+     */
+    @Test
+    public void end_sendsRecordedEventsFirst() {
+        Countly.instance().init(TestUtils.getConfigSessions(Config.Feature.Events, Config.Feature.Views).setEventQueueSizeToSend(10));
+
+        Countly.session().begin();
+        Countly.instance().events().recordEvent("before_end");
+        Countly.instance().views().startView("Home");
+        Countly.session().end();
+
+        Map<String, String>[] requests = TestUtils.getCurrentRQ();
+        assertEquals(3, requests.length);
+        assertEquals("1", requests[0].get("begin_session"));
+        List<EventImpl> events = TestUtils.readEventsFromRequest(1, TestUtils.DEVICE_ID);
+        assertEquals(2, events.size());
+        assertEquals("before_end", events.get(0).key);
+        assertEquals("[CLY]_view", events.get(1).key);
+        assertEquals("1", requests[2].get("end_session"));
+        TestUtils.validateEQSize(0);
     }
 
     /**

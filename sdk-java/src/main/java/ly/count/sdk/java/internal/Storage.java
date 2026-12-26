@@ -161,6 +161,7 @@ public class Storage {
                 public Boolean call() throws Exception {
                     boolean success = true;
                     List<Long> ids = config.sdk.sdkStorage.storableList(config, prefix, 0);
+                    ids.addAll(config.sdk.sdkStorage.storableListInMemory(prefix));
                     for (Long id : ids) {
                         byte data[] = config.sdk.sdkStorage.storableReadBytes(config, prefix, id);
                         if (data != null) {

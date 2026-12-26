@@ -64,6 +64,15 @@ public class EventQueue {
     }
 
     /**
+     * Stores the events as they are now, also when there are none, as the storage took nothing while the user was undecided.
+     */
+    void storeAgain() {
+        synchronized (lockEQ) {
+            SDKCore.instance.sdkStorage.storeEventQueue(joinEvents(eventQueueMemoryCache));
+        }
+    }
+
+    /**
      * Restores events from disk
      */
     void restoreFromDisk() {
