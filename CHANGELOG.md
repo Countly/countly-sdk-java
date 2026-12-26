@@ -1,6 +1,10 @@
 ## XX.XX.XX
+* Added "enableTempConsentMode()" init config method to record in memory until the user gives or removes consent.
+* Added "giveAllConsents()" and "removeAllConsents()" to "Countly" to give or remove the consent for all features at once.
+
 * Mitigated an issue where events sent by content were recorded without their duration, which left the average visible time of in-app messages and the average completion time of surveys empty.
 * Mitigated an issue where the previous event of a custom event could be an internal one, and the first custom event had no previous event ID.
+* Mitigated an issue where events recorded on several threads at the same time could be lost.
 
 ## 26.12.0
 * !! Major breaking change !! New versions of `ly.count.sdk:java` and `ly.count.sdk:java-ui` are published at `https://maven.countly.com` instead of Maven Central. Add the repository once.
