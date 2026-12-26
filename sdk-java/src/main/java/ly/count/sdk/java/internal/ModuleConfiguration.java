@@ -314,6 +314,11 @@ public class ModuleConfiguration extends ModuleBase implements ConfigurationProv
         currentVSessionUpdateInterval = config.getSendUpdateEachSeconds();
         currentVMaxBreadcrumbCount = config.getMaxBreadcrumbCount();
         currentVMaxKeyLength = config.getMaxKeyLength();
+        currentVMaxValueSize = config.getMaxValueSize();
+        currentVMaxSegmentationValues = config.getMaxSegmentationValues();
+        currentVMaxStackTraceLinesPerThread = config.getMaxStackTraceLinesPerThread();
+        currentVMaxStackTraceLineLength = config.getMaxStackTraceLineLength();
+        currentVDropAgeHours = config.getRequestDropAgeHours();
         currentVZoneTimerInterval = config.content.zoneTimerInterval;
     }
 

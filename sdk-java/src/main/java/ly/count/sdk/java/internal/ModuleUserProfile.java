@@ -108,9 +108,8 @@ public class ModuleUserProfile extends ModuleBase {
     /**
      * Transforming changes in "sets" into a json contained in "changes"
      * <p>
-     * The SDK internal limits of the SDK behavior settings in effect apply here: string values of
-     * predefined properties, the picture excepted, are cut to the value size limit, and custom
-     * properties get the key length, value size and segmentation entry limits, the entry limit
+     * The SDK internal limits in effect apply here: string values of predefined properties are cut to
+     * the value size limit, the picture to a limit of its own, and custom properties get the key length, value size and segmentation entry limits, the entry limit
      * counting sets only, never modifications.
      *
      * @param changes JSONObject to store changes
@@ -120,6 +119,7 @@ public class ModuleUserProfile extends ModuleBase {
     void perform(JSONObject changes, Params params) throws JSONException {
         ConfigurationProvider limits = internalConfig.getConfigurationProvider();
         int maxValueSize = limits.getMaxValueSize();
+        int maxValueSizePicture = internalConfig.getMaxValueSizePicture();
         Map<String, Object> customSets = supportedCustomSets();
         Map<String, Object> limitedCustomSets = UtilsInternalLimits.applySegmentationLimits(customSets, limits, L, "[ModuleUserProfile] perform");
         boolean customSetsLimited = !customSets.equals(limitedCustomSets);
@@ -135,6 +135,7 @@ public class ModuleUserProfile extends ModuleBase {
                     changes.put(key, optString(key, UtilsInternalLimits.truncateIfString(value, maxValueSize, L, "[ModuleUserProfile] perform")));
                     break;
                 case PredefinedUserPropertyKeys.PICTURE:
+                    value = UtilsInternalLimits.truncateIfString(value, maxValueSizePicture, L, "[ModuleUserProfile] perform, picture");
                     if (value == null || (value instanceof String && ((String) value).isEmpty())) {
                         changes.put(PredefinedUserPropertyKeys.PICTURE, JSONObject.NULL);
                         internalConfig.sdk.user().picturePath = null;
@@ -151,6 +152,7 @@ public class ModuleUserProfile extends ModuleBase {
                     }
                     break;
                 case PredefinedUserPropertyKeys.PICTURE_PATH:
+                    value = UtilsInternalLimits.truncateIfString(value, maxValueSizePicture, L, "[ModuleUserProfile] perform, picture path");
                     if (value == null || (value instanceof String && ((String) value).isEmpty())) {
                         changes.put(PredefinedUserPropertyKeys.PICTURE, JSONObject.NULL);
                         internalConfig.sdk.user().picturePath = null;

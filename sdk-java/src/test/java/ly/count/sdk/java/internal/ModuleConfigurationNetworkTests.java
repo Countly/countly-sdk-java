@@ -366,6 +366,35 @@ public class ModuleConfigurationNetworkTests {
         Assert.assertEquals(0, logsContaining(DROPPED_UNSENT));
     }
 
+    /**
+     * The request drop age of the developer configuration drops old requests while the settings have
+     * none, and a {@code dort} of the settings overrides it, also with 0.
+     */
+    @Test
+    public void theDeveloperDropAge_dropsOldRequests_unlessTheSettingsOverrideIt() throws IOException, InterruptedException {
+        startQueueServer();
+        long now = System.currentTimeMillis();
+        long threeHoursAgo = now - 3 * HOUR_MS;
+        storeRequest(threeHoursAgo, "old", threeHoursAgo);
+        storeRequest(now - MINUTE_MS, "within_the_drop_age", now - 30 * MINUTE_MS);
+        init(networkedConfig().disableSdkBehaviorSettingsUpdates().setRequestDropAgeHours(1));
+
+        Assert.assertTrue("the queue never drained, logs: " + logs, waitNudging(() -> queuedRequestCount() == 0 && queueServer.received.size() == 1));
+        Assert.assertEquals(Collections.singletonList("within_the_drop_age"), receivedParams("marker"));
+        Assert.assertEquals(1, logsContaining("request [" + threeHoursAgo + "] is older than the request drop age of [1] hours"));
+
+        TestUtils.createCleanTestState();
+        queueServer.received.clear();
+        logs.clear();
+        storeRequest(threeHoursAgo, "old", threeHoursAgo);
+        init(networkedConfig().disableSdkBehaviorSettingsUpdates().setRequestDropAgeHours(1)
+            .setSdkBehaviorSettings(new ServerConfigBuilder().dropOldRequestTime(0).build()));
+
+        Assert.assertTrue("the queue never drained, logs: " + logs, waitNudging(() -> queuedRequestCount() == 0 && queueServer.received.size() == 1));
+        Assert.assertEquals(Collections.singletonList("old"), receivedParams("marker"));
+        Assert.assertEquals(0, logsContaining(DROPPED_UNSENT));
+    }
+
     // endregion
     // region helpers
 

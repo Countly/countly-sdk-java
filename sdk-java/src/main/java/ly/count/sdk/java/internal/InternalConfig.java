@@ -316,6 +316,70 @@ public class InternalConfig extends Config {
         return maxKeyLength;
     }
 
+    /**
+     * The value size limit the developer set.
+     *
+     * @return the limit, {@link Integer#MAX_VALUE} when none is set
+     */
+    int getMaxValueSize() {
+        return maxValueSize;
+    }
+
+    /**
+     * The limit of the user's picture the developer set, which the SDK behavior settings do not change.
+     *
+     * @return the limit, {@link Integer#MAX_VALUE} when none is set
+     */
+    int getMaxValueSizePicture() {
+        return maxValueSizePicture;
+    }
+
+    /**
+     * The segmentation entry limit the developer set.
+     *
+     * @return the limit, {@link Integer#MAX_VALUE} when none is set
+     */
+    int getMaxSegmentationValues() {
+        return maxSegmentationValues;
+    }
+
+    /**
+     * The limit of the stack trace lines per thread the developer set.
+     *
+     * @return the limit, {@link Integer#MAX_VALUE} when none is set
+     */
+    int getMaxStackTraceLinesPerThread() {
+        return maxStackTraceLinesPerThread;
+    }
+
+    /**
+     * The stack trace line length limit the developer set.
+     *
+     * @return the limit, {@link Integer#MAX_VALUE} when none is set
+     */
+    int getMaxStackTraceLineLength() {
+        return maxStackTraceLineLength;
+    }
+
+    /**
+     * The request drop age the developer set.
+     *
+     * @return the age in hours, {@code 0} to keep every request
+     */
+    int getRequestDropAgeHours() {
+        return requestDropAgeHours;
+    }
+
+    /**
+     * The user properties to send at the end of init.
+     *
+     * @return the properties, {@code null} for none
+     */
+    @Nullable
+    Map<String, Object> getUserProperties() {
+        return userProperties;
+    }
+
     String[] getLocationParams() {
         return new String[] { country, city, location, ip };
     }

@@ -149,6 +149,18 @@ public class ModuleRequests extends ModuleBase {
         return sessionRequest(config, null, null, null);
     }
 
+    /**
+     * Queues a request with the metrics the device has now, apart from any session.
+     *
+     * @param config configuration of the running SDK
+     * @param metricOverride metrics that win over the others, {@code null} for none
+     */
+    static void recordMetrics(@Nonnull InternalConfig config, @Nullable Map<String, String> metricOverride) {
+        Request request = nonSessionRequest(config);
+        request.params.add(Device.dev.buildMetrics(metricOverride));
+        pushAsync(config, request);
+    }
+
     public static void injectParams(InternalConfig config, ParamsInjector injector) {
         SessionImpl session = SDKCore.instance.getSession();
         if (session == null) {

@@ -1,8 +1,12 @@
 package ly.count.sdk.java.internal;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.IntFunction;
+import java.util.function.ToIntFunction;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
 import org.junit.After;
@@ -52,6 +56,12 @@ public class ConfigSurfaceTests {
             .setRequestQueueMaxSize(321)
             .setMaxBreadcrumbCount(12)
             .setMaxKeyLength(64)
+            .setMaxValueSize(65)
+            .setMaxValueSizePicture(66)
+            .setMaxSegmentationValues(67)
+            .setMaxStackTraceLinesPerThread(68)
+            .setMaxStackTraceLineLength(69)
+            .setRequestDropAgeHours(70)
             .setNetworkConnectTimeout(11)
             .setNetworkReadTimeout(12)
             .setNetworkRequestCooldown(1300)
@@ -94,6 +104,12 @@ public class ConfigSurfaceTests {
         // These two are only readable off the internal config, which is what the modules see.
         Assert.assertEquals(12, SDKCore.instance.config.getMaxBreadcrumbCount());
         Assert.assertEquals(64, SDKCore.instance.config.getMaxKeyLength());
+        Assert.assertEquals(65, SDKCore.instance.config.getMaxValueSize());
+        Assert.assertEquals(66, SDKCore.instance.config.getMaxValueSizePicture());
+        Assert.assertEquals(67, SDKCore.instance.config.getMaxSegmentationValues());
+        Assert.assertEquals(68, SDKCore.instance.config.getMaxStackTraceLinesPerThread());
+        Assert.assertEquals(69, SDKCore.instance.config.getMaxStackTraceLineLength());
+        Assert.assertEquals(70, SDKCore.instance.config.getRequestDropAgeHours());
         Assert.assertFalse(SDKCore.instance.config.isUnhandledCrashReportingEnabled());
     }
 
@@ -146,14 +162,14 @@ public class ConfigSurfaceTests {
         config.setEventQueueSizeToSend(-5);
         Assert.assertEquals("a negative event queue size must be refused", 23, config.getEventsBufferSize());
 
-        // key length accepts 1 and up, and sets no limit until it is called
-        Assert.assertEquals(Integer.MAX_VALUE, new InternalConfig(config).getMaxKeyLength());
-        config.setMaxKeyLength(40);
-        for (int bad : new int[] { 0, -1, Integer.MIN_VALUE }) {
-            config.setMaxKeyLength(bad);
-            Assert.assertEquals("key length must reject " + bad, 40, new InternalConfig(config).getMaxKeyLength());
-        }
-        Assert.assertEquals(1, new InternalConfig(config.setMaxKeyLength(1)).getMaxKeyLength());
+        // the limits accept 1 and up, and set no limit until they are called; the request drop age accepts 0 and up
+        assertAcceptsFrom(1, Integer.MAX_VALUE, "key length", config, config::setMaxKeyLength, InternalConfig::getMaxKeyLength);
+        assertAcceptsFrom(1, Integer.MAX_VALUE, "value size", config, config::setMaxValueSize, InternalConfig::getMaxValueSize);
+        assertAcceptsFrom(1, Integer.MAX_VALUE, "picture size", config, config::setMaxValueSizePicture, InternalConfig::getMaxValueSizePicture);
+        assertAcceptsFrom(1, Integer.MAX_VALUE, "segmentation values", config, config::setMaxSegmentationValues, InternalConfig::getMaxSegmentationValues);
+        assertAcceptsFrom(1, Integer.MAX_VALUE, "lines per thread", config, config::setMaxStackTraceLinesPerThread, InternalConfig::getMaxStackTraceLinesPerThread);
+        assertAcceptsFrom(1, Integer.MAX_VALUE, "line length", config, config::setMaxStackTraceLineLength, InternalConfig::getMaxStackTraceLineLength);
+        assertAcceptsFrom(0, 0, "request drop age", config, config::setRequestDropAgeHours, InternalConfig::getRequestDropAgeHours);
 
         // The boundary values themselves are valid.
         Assert.assertEquals(300, config.setNetworkConnectTimeout(300).getNetworkConnectionTimeout());
@@ -161,6 +177,58 @@ public class ConfigSurfaceTests {
         Assert.assertEquals(0, config.setNetworkRequestCooldown(0).getNetworkRequestCooldown());
         Assert.assertEquals(30000, config.setNetworkRequestCooldown(30000).getNetworkRequestCooldown());
         Assert.assertEquals(30, config.setNetworkImportantRequestCooldown(30).getNetworkImportantRequestCooldown());
+    }
+
+    /**
+     * Asserts that a setter leaves the default until it is called, refuses the values below its smallest
+     * one and keeps the good value then.
+     *
+     * @param smallest the smallest valid value
+     * @param unset the value before the setter is called
+     * @param option the option, for the messages
+     * @param config the configuration the setter belongs to
+     * @param setter the setter
+     * @param getter reads the option as the SDK does
+     */
+    private static void assertAcceptsFrom(int smallest, int unset, String option, Config config, IntFunction<Config> setter, ToIntFunction<InternalConfig> getter) {
+        Assert.assertEquals(option + " before it is set", unset, read(config, getter));
+        setter.apply(40);
+        for (int bad : new int[] { smallest - 1, -1, Integer.MIN_VALUE }) {
+            setter.apply(bad);
+            Assert.assertEquals(option + " must reject " + bad, 40, read(config, getter));
+        }
+        setter.apply(smallest);
+        Assert.assertEquals(option, smallest, read(config, getter));
+    }
+
+    /**
+     * An option as the SDK reads it, from its own copy of the configuration.
+     */
+    private static int read(Config config, ToIntFunction<InternalConfig> getter) {
+        return getter.applyAsInt(new InternalConfig(config));
+    }
+
+    /**
+     * A setter has no logger before init, so init logs a warning for each value the setters ignored, and
+     * counts each as w121.
+     */
+    @Test
+    public void ignoredValues_areWarnedAboutAtInit() {
+        List<String> warnings = new ArrayList<>();
+        Config config = TestUtils.getBaseConfig().setLogListener((message, level) -> {
+            if (level == Config.LoggingLevel.WARN && message.contains("[Config]")) {
+                warnings.add(message);
+            }
+        });
+        config.setMaxKeyLength(0).setMaxValueSize(0).setMaxValueSizePicture(-1).setMaxSegmentationValues(0)
+            .setMaxStackTraceLinesPerThread(0).setMaxStackTraceLineLength(0).setRequestDropAgeHours(-1)
+            .setUserProperties(null).setUserProperties(new HashMap<>());
+
+        Countly.instance().init(config);
+
+        Assert.assertEquals(warnings.toString(), 9, warnings.size());
+        Assert.assertTrue(warnings.get(2), warnings.get(2).contains("setMaxValueSizePicture, the value can not be less than 1, ignoring [-1]"));
+        Assert.assertEquals(9, SDKCore.instance.healthCheckCounter.snapshot().getJSONObject("lc").getInt("w121"));
     }
 
     /**

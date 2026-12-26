@@ -109,6 +109,11 @@ public class Countly implements Usage {
         }
         internalConfig.setLogger(L);
 
+        for (String ignoredValue : config.ignoredValues) {
+            L.w(ignoredValue);
+            L.recordLogCode("w121");
+        }
+
         if (internalConfig.enableBackendMode) {
             internalConfig.sdkName = "java-native-backend";
         }
@@ -119,6 +124,7 @@ public class Countly implements Usage {
             internalConfig.requestQueueMaxSize = 1;
         }
 
+        device.setLog(L);
         device.setMetricOverride(internalConfig.getMetricOverride());
         if (internalConfig.getApplicationVersion() != null) {
             device.setAppVersion(internalConfig.getApplicationVersion());
@@ -495,6 +501,26 @@ public class Countly implements Usage {
      */
     public void attemptToSendStoredRequests() {
         callIfInitialized("attemptToSendStoredRequests", SDKCore::attemptToSendStoredRequests);
+    }
+
+    /**
+     * Sends the device metrics without a session, see {@link #recordMetrics(Map)}.
+     */
+    public void recordMetrics() {
+        recordMetrics(null);
+    }
+
+    /**
+     * Sends the device metrics without a session, for example after an update of the application, so
+     * the user profile and the metric reports get the new values. While consent is required, it needs
+     * the consent of the {@link Config.Feature#Sessions} feature. Ignored in backend mode.
+     *
+     * @param metricOverride metrics that win over the ones of the device and of
+     *     {@link Config#setMetricOverride(Map)} in this call only, {@code null} for none; an entry with
+     *     an empty key or value is ignored
+     */
+    public void recordMetrics(Map<String, String> metricOverride) {
+        callIfInitialized("recordMetrics, overridden metrics:" + (metricOverride == null ? "[]" : metricOverride.keySet()), sdk -> sdk.recordMetrics(metricOverride));
     }
 
     /**
