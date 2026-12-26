@@ -223,11 +223,10 @@ public class ModuleEvents extends ModuleBase {
             cvid = viewIdProvider.getCurrentViewId();
         }
 
-        String previousEventIdToSend = this.previousEventId;
-        if (key.equals(FeedbackWidgetType.nps.eventKey) || key.equals(FeedbackWidgetType.survey.eventKey) || key.equals(ModuleViews.KEY_VIEW_EVENT) || key.equals(FeedbackWidgetType.rating.eventKey)) {
-            previousEventIdToSend = null;
-        } else {
-            this.previousEventId = eventId;
+        String previousEventIdToSend = null;
+        if (!keyAsGiven.startsWith("[CLY]_")) {
+            previousEventIdToSend = previousEventId == null ? "" : previousEventId;
+            previousEventId = eventId;
         }
 
         addEventToQueue(new EventImpl(key, count, sum, dur, segmentation, L, eventId, pvid, cvid, previousEventIdToSend));
