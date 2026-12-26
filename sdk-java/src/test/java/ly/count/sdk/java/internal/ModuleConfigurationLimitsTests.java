@@ -158,7 +158,7 @@ public class ModuleConfigurationLimitsTests {
         String viewId = Countly.instance().views().startView("SettingsScreen", TestUtils.map("visitor_type", "returning", "aa_first", 1));
         TestUtils.letTheClockCatchUp();
         Countly.instance().views().addSegmentationToViewWithID(viewId, TestUtils.map("added_key", "added_value", "bb_second", 2));
-        Countly.instance().views().stopViewWithID(viewId, TestUtils.map("visitor_type", "new_visitor", "cc_third", "third_value", "aa_unsupported", new int[] { 1 }));
+        Countly.instance().views().stopViewWithID(viewId, TestUtils.map("visitor_type", "new_visitor", "cc_third", "third_value", "aa_unsupported", new Object()));
         sendEventQueue();
 
         List<EventImpl> sent = sentEvents();
@@ -422,6 +422,90 @@ public class ModuleConfigurationLimitsTests {
         Assert.assertEquals("item", custom.getJSONObject("list").getString("$push"));
         Assert.assertEquals(2, custom.length());
         Assert.assertTrue(warningsContaining("key length limit of [4]") > 0);
+    }
+
+    /**
+     * The other limits of the developer configuration cut while the settings set none, the settings
+     * override each of them, and they apply again once the settings stop.
+     * <p>
+     * Verifies the string values and the number of entries of an event, the lines of a crash, and that
+     * the settings that carry one limit leave the developer's others in effect.
+     */
+    @Test
+    public void theDeveloperLimits_cut_untilTheSettingsOverrideThem() {
+        server.respondWith(new ServerConfigBuilder().networking(false));
+        init(configWithWarnings().enableFeatures(Config.Feature.Events, Config.Feature.CrashReporting).setEventQueueSizeToSend(100)
+            .setMaxValueSize(6).setMaxSegmentationValues(2).setMaxStackTraceLinesPerThread(3).setMaxStackTraceLineLength(20));
+        Assert.assertEquals(3, provider().getMaxStackTraceLinesPerThread());
+        Map<String, Object> segmentation = TestUtils.map("a", "long_value", "b", 2, "c", 3);
+        Exception exception = new Exception("a crash with a message that is longer than the limit");
+
+        Countly.instance().events().recordEvent("event_key", segmentation);
+        Countly.instance().crashes().recordHandledException(exception);
+        push(new ServerConfigBuilder().valueSizeLimit(8).networking(false));
+        Countly.instance().events().recordEvent("event_key", segmentation);
+        push(new ServerConfigBuilder().segmentationValuesLimit(1).traceLinesLimit(4).traceLengthLimit(30).networking(false));
+        Assert.assertEquals(4, provider().getMaxStackTraceLinesPerThread());
+        Countly.instance().events().recordEvent("event_key", segmentation);
+        Countly.instance().crashes().recordHandledException(exception);
+        push(new ServerConfigBuilder().networking(false));
+        Countly.instance().events().recordEvent("event_key", segmentation);
+        TestUtils.letTheClockCatchUp();
+
+        List<EventImpl> events = sentEvents();
+        events.addAll(TestUtils.getCurrentEQ());
+        Assert.assertEquals(keysOf(events).toString(), 4, events.size());
+        assertEvent(events.get(0), "event_key", TestUtils.map("a", "long_v", "b", 2));
+        assertEvent(events.get(1), "event_key", TestUtils.map("a", "long_val", "b", 2));
+        assertEvent(events.get(2), "event_key", TestUtils.map("a", "long_v"));
+        assertEvent(events.get(3), "event_key", TestUtils.map("a", "long_v", "b", 2));
+        List<JSONObject> crashes = crashRequests();
+        Assert.assertEquals(2, crashes.size());
+        Assert.assertEquals(truncateLines(stackTraceOf(exception), 20), crashes.get(0).getString("_error"));
+        Assert.assertEquals(truncateLines(stackTraceOf(exception), 30), crashes.get(1).getString("_error"));
+    }
+
+    /**
+     * The user's picture has a limit of its own, which only the developer sets.
+     * <p>
+     * Verifies that neither the developer's value size limit nor the one of the settings cuts the web
+     * address of the picture, that the picture limit cuts it for "picture" and "picturePath" and leaves
+     * the name to the value size limit, and that a picture given as bytes is sent whole.
+     */
+    @Test
+    public void thePictureLimit_cutsThePictureOnly() {
+        String picture = "https://count.ly/" + repeat("p", 6000) + ".png";
+        Countly.instance().init(TestUtils.getBaseConfig().enableFeatures(Config.Feature.UserProfiles).setMaxValueSize(6));
+        saveUser(PredefinedUserPropertyKeys.PICTURE, picture);
+        Assert.assertEquals(picture, userDetails(0).getString("picture"));
+        Assert.assertEquals("a long", userDetails(0).getString("name"));
+
+        TestUtils.createCleanTestState();
+        Countly.instance().init(TestUtils.getBaseConfig().enableFeatures(Config.Feature.UserProfiles).setMaxValueSizePicture(30)
+            .setSdkBehaviorSettings(new ServerConfigBuilder().valueSizeLimit(6).build()));
+        saveUser(PredefinedUserPropertyKeys.PICTURE, picture);
+        saveUser(PredefinedUserPropertyKeys.PICTURE_PATH, picture);
+        byte[] bytes = new byte[100];
+        saveUser(PredefinedUserPropertyKeys.PICTURE, bytes);
+
+        for (int i = 0; i < 2; i++) {
+            Assert.assertEquals(picture.substring(0, 30), userDetails(i).getString("picture"));
+            Assert.assertEquals("a long", userDetails(i).getString("name"));
+        }
+        Assert.assertEquals(Utils.Base64.encode(bytes), TestUtils.getCurrentRQ()[2].get(ModuleUserProfile.PICTURE_BYTES));
+    }
+
+    /**
+     * Saves a user with a name longer than the value size limit and a picture.
+     *
+     * @param key the key of the picture
+     * @param picture the picture
+     */
+    private static void saveUser(String key, Object picture) {
+        Countly.instance().userProfile().setProperty("name", "a long name");
+        Countly.instance().userProfile().setProperty(key, picture);
+        Countly.instance().userProfile().save();
+        TestUtils.letTheClockCatchUp();
     }
 
     /**

@@ -2,10 +2,21 @@ package ly.count.sdk.java.internal;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import org.junit.After;
 import org.junit.Assert;
 import org.junit.Test;
 
 public class DeviceTests {
+
+    private final Device shared = Device.dev;
+
+    /**
+     * Gives the tests after this one the shared device back, which a new device replaces.
+     */
+    @After
+    public void restoreTheSharedDevice() {
+        Device.dev = shared;
+    }
 
     /**
      * Lame test for checking metric override

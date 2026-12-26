@@ -4,7 +4,6 @@ import java.io.File;
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadInfo;
-import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
@@ -38,7 +37,8 @@ import static org.mockito.Mockito.mock;
  * direct ones over real connections.
  * <p>
  * Requests are compared by short names, in the order they arrive: "begin", "events[+Shop start, opened_the_shop]" with
- * "+" for the start of a view, " start" for the first one and "-" for its end, "location erased" and so on.
+ * "+" for the start of a view, " start" for the first one and "-" for its end, "location erased", "consent of all" for a consent
+ * state and so on.
  */
 public class TempConsentTestBase {
     static final String APP_KEY = "the_app_key";
@@ -71,7 +71,7 @@ public class TempConsentTestBase {
     static final String[] THE_VISIT = { "begin", "events[+Shop start, opened_the_shop]", "user", "crash", "location" };
     static final String[] WORDS_OF_THE_VISIT = { "Shop", "opened_the_shop", "Lovelace", "broken_shop", "Izmir" };
     //what runWithConsentAndNoServer() leaves in the request queue
-    static final String[] THE_EARLIER_RUN = { "begin", "crash" };
+    static final String[] THE_EARLIER_RUN = { "consent of none", "consent of all", "begin", "crash" };
     //what doThingsWithoutConsent() brings in
     static final String[] WORDS_WITHOUT_CONSENT = { "autumn", "platinum", "Cellar", "basement" };
 
@@ -85,13 +85,8 @@ public class TempConsentTestBase {
      * recorded while no SDK ran, which the next health check would report.
      */
     @Before
-    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
-    public void setUp() throws IOException, ReflectiveOperationException {
+    public void setUp() throws IOException {
         TestUtils.createCleanTestState();
-        //the metrics that a test overrides stay overridden for the next one
-        Field metricOverride = Device.class.getDeclaredField("metricOverride");
-        metricOverride.setAccessible(true);
-        ((Map<?, ?>) metricOverride.get(Device.dev)).clear();
         Countly.instance().init(TestUtils.getBaseConfig());
         TestUtils.createCleanTestState();
         server = startServer();

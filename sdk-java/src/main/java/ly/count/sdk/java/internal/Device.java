@@ -90,6 +90,18 @@ public class Device {
      * Build metrics {@link Params} object as required by Countly server
      */
     public Params buildMetrics() {
+        return buildMetrics(null);
+    }
+
+    /**
+     * Builds the metrics of one request.
+     *
+     * @param requestMetrics values that win over the device's own and the overridden ones, {@code null}
+     *     for none; an entry with an empty key or value is ignored
+     * @return the parameters of the request, with the metrics
+     */
+    @Nonnull
+    Params buildMetrics(@Nullable Map<String, String> requestMetrics) {
         Params params = new Params();
         Params.Obj metricObj = params.obj("metrics")
             .put("_device", getDevice())
@@ -114,6 +126,17 @@ public class Device {
             }
 
             metricObj.put(k, overrideValue);
+        }
+
+        if (requestMetrics != null) {
+            for (Map.Entry<String, String> metric : requestMetrics.entrySet()) {
+                if (Utils.isEmptyOrNull(metric.getKey()) || Utils.isEmptyOrNull(metric.getValue())) {
+                    L.w("[Device] buildMetrics, a metric needs a key and a value, ignoring the one with the key [" + metric.getKey() + "]");
+                    L.recordLogCode("w700");
+                } else {
+                    metricObj.put(metric.getKey(), metric.getValue());
+                }
+            }
         }
 
         //add the object after adding the overrides
@@ -207,6 +230,21 @@ public class Device {
     public Device setResolution(String resolution) {
         this.resolution = resolution;
         return this;
+    }
+
+    /**
+     * The app version as the metrics tell it to the server: the one of the metric override, otherwise the one stored by
+     * {@link #setAppVersion(String)}.
+     *
+     * @param configured the version of the config, for a device that has none
+     * @return the version, which can be null
+     */
+    String getAppVersionForServer(@Nullable String configured) {
+        String version = metricOverride.get("_app_version");
+        if (version == null) {
+            version = appVersion;
+        }
+        return version == null ? configured : version;
     }
 
     /**

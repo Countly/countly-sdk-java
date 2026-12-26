@@ -67,6 +67,11 @@ public class ModuleEvents extends ModuleBase {
                     endEventInternal(timedEventEntry.getKey(), timedEventEntry.getValue().segmentation, timedEventEntry.getValue().count, timedEventEntry.getValue().sum);
                 }
 
+                ModuleViews viewsModule = internalConfig.sdk.module(ModuleViews.class);
+                if (viewsModule != null) {
+                    viewsModule.stopAllViewsInternal(null);
+                }
+
                 // this part is to end and record the current view if exists
                 Session session = Countly.session();
                 if (session != null && session.isActive()) {
@@ -99,7 +104,7 @@ public class ModuleEvents extends ModuleBase {
      *
      * @param deviceId the device ID the events belong to, {@code null} for the current one
      */
-    private synchronized void addEventsToRequestQ(@Nullable String deviceId) {
+    synchronized void addEventsToRequestQ(@Nullable String deviceId) {
         L.d("[ModuleEvents] addEventsToRequestQ");
 
         if (eventQueue.getEQ().isEmpty()) {
@@ -223,11 +228,10 @@ public class ModuleEvents extends ModuleBase {
             cvid = viewIdProvider.getCurrentViewId();
         }
 
-        String previousEventIdToSend = this.previousEventId;
-        if (key.equals(FeedbackWidgetType.nps.eventKey) || key.equals(FeedbackWidgetType.survey.eventKey) || key.equals(ModuleViews.KEY_VIEW_EVENT) || key.equals(FeedbackWidgetType.rating.eventKey)) {
-            previousEventIdToSend = null;
-        } else {
-            this.previousEventId = eventId;
+        String previousEventIdToSend = null;
+        if (!keyAsGiven.startsWith("[CLY]_")) {
+            previousEventIdToSend = previousEventId == null ? "" : previousEventId;
+            previousEventId = eventId;
         }
 
         addEventToQueue(new EventImpl(key, count, sum, dur, segmentation, L, eventId, pvid, cvid, previousEventIdToSend));

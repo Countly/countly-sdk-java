@@ -2,12 +2,15 @@ package ly.count.sdk.java.internal;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
 import org.junit.After;
+import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -574,7 +577,7 @@ public class ModuleViewsTests {
      * - start session
      * - start view C - firstView false - event is created
      *
-     * There should be 5 events
+     * There should be 5 events: those of A leave the event queue before the session ends, the others wait there
      * </pre>
      *
      * @throws InterruptedException for wait
@@ -595,11 +598,44 @@ public class ModuleViewsTests {
 
         Countly.instance().views().startView("C");
 
-        validateView("A", 0.0, 0, 5, true, true, null, "idv1", "");
-        validateView("A", 1.0, 1, 5, false, false, null, "idv1", "");
-        validateView("B", 0.0, 2, 5, true, true, null, "idv2", "idv1");
-        validateView("B", 0.0, 3, 5, false, false, null, "idv2", "idv1");
-        validateView("C", 0.0, 4, 5, false, true, null, "idv3", "idv2");
+        List<EventImpl> eventsOfA = TestUtils.readEventsFromRequest(1, TestUtils.DEVICE_ID);
+        Assert.assertEquals(2, eventsOfA.size());
+        Map<String, Object> segmentationOfA = TestUtils.map("name", "A", "segment", TestUtils.getOS());
+        TestUtils.validateEvent(eventsOfA.get(0), ModuleViews.KEY_VIEW_EVENT, TestUtils.map(segmentationOfA, "start", "1", "visit", "1"), 1, 0.0, 0.0, "idv1", "", null, null);
+        TestUtils.validateEvent(eventsOfA.get(1), ModuleViews.KEY_VIEW_EVENT, segmentationOfA, 1, 0.0, 1.0, "idv1", "", null, null);
+
+        validateView("B", 0.0, 0, 3, true, true, null, "idv2", "idv1");
+        validateView("B", 0.0, 1, 3, false, false, null, "idv2", "idv1");
+        validateView("C", 0.0, 2, 3, false, true, null, "idv3", "idv2");
+    }
+
+    /**
+     * A change of the user while two views run
+     * the ends of both views belong to the old user, so they should be sent under the old device ID and before the end of
+     * the old session, and nothing of them should wait for the new user
+     */
+    @Test
+    public void deviceIdChange_withoutMerge_endsRunningViewsForTheOldUser() {
+        Countly.instance().init(TestUtils.getConfigViews().enableFeatures(Config.Feature.Sessions));
+        Countly.session().begin();
+        Countly.instance().views().startView("A");
+        Countly.instance().views().startAutoStoppedView("B");
+
+        Countly.instance().deviceId().changeWithoutMerge("new_user");
+
+        List<String> kinds = Arrays.asList("begin_session", "events", "end_session");
+        List<String> requests = new ArrayList<>();
+        for (Map<String, String> request : TestUtils.getCurrentRQ()) {
+            for (String kind : kinds) {
+                if (request.containsKey(kind)) {
+                    requests.add(kind + " of " + request.get("device_id"));
+                }
+            }
+        }
+        Assert.assertEquals(Arrays.asList("begin_session of " + TestUtils.DEVICE_ID, "events of " + TestUtils.DEVICE_ID,
+            "end_session of " + TestUtils.DEVICE_ID, "begin_session of new_user"), requests);
+        Assert.assertEquals(4, TestUtils.readEventsFromRequest(1, TestUtils.DEVICE_ID).size());
+        TestUtils.validateEQSize(0);
     }
 
     /**
@@ -840,6 +876,19 @@ public class ModuleViewsTests {
         Countly.instance().views().stopAllViews(TestUtils.map("bool", false));
         validateView("A", 0.0, 3, 5, false, false, TestUtils.map(clearedSegmentation, "all", "glob", "int", Integer.MIN_VALUE, "bool", false), "idv1", "idv1");
         validateView("B", 1.0, 4, 5, false, false, TestUtils.map(clearedSegmentation, "all", "glob", "int", Integer.MIN_VALUE, "bool", false), "idv2", "idv1");
+    }
+
+    /**
+     * A view started with a list in the global segmentation and an array in its own
+     * the view event should have both
+     */
+    @Test
+    public void startView_listsInSegmentation() {
+        Countly.instance().init(TestUtils.getConfigViews(TestUtils.map("rooms", Arrays.asList("a", "b"))));
+
+        Countly.instance().views().startView("A", TestUtils.map("floors", new int[] { 1, 2 }));
+
+        validateView("A", 0.0, 0, 1, true, true, TestUtils.map("rooms", Arrays.asList("a", "b"), "floors", Arrays.asList(1, 2)), "idv1", "");
     }
 
     static void validateView(String viewName, Double viewDuration, int idx, int size, boolean start, boolean visit, Map<String, Object> customSegmentation, String id, String pvid) {

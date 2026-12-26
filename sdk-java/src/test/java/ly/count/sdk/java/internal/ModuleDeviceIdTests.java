@@ -760,7 +760,7 @@ public class ModuleDeviceIdTests {
             if (existingEvents.size() > 2) {
                 expectedCVId = existingEvents.get(3).id;
             }
-            TestUtils.validateEvent(existingEvents.get(0), TestUtils.keysValues[2], null, 1, null, null, "_CLY_", null, "", null); // casual event
+            TestUtils.validateEvent(existingEvents.get(0), TestUtils.keysValues[2], null, 1, null, null, "_CLY_", null, "", ""); // casual event
             TestUtils.validateEvent(existingEvents.get(timedEventIdx), TestUtils.keysValues[0], null, 1, null, 1.0, "_CLY_", null, expectedCVId, existingEvents.get(0).id); // timed event
         }
 
