@@ -20,7 +20,7 @@ public class ModuleSessions extends ModuleBase {
         return session;
     }
 
-    public void forgetSession() {
+    public synchronized void forgetSession() {
         session = null;
     }
 
@@ -72,7 +72,8 @@ public class ModuleSessions extends ModuleBase {
     public void deviceIdChanged(String oldDeviceId, boolean withMerge) {
         Config.DID deviceId = internalConfig.getDeviceId();
         L.d("[ModuleSessions] deviceIdChanged, " + deviceId + ", old " + oldDeviceId);
-        if (!withMerge && session != null && session.isActive()) {
+        //the session of an undecided user began for the new device ID, the one before was forgotten with its user
+        if (!withMerge && session != null && session.isActive() && !internalConfig.sdk.isConsentUndecided()) {
             L.d("[ModuleSessions] deviceIdChanged, Ending session because device id was unset from [" + oldDeviceId + "]");
             session.endAutomatically(null, null, oldDeviceId);
         }

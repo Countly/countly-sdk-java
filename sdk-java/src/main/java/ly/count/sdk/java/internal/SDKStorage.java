@@ -14,6 +14,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.SortedMap;
+import java.util.TreeMap;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 import org.json.JSONObject;
 
@@ -39,6 +43,17 @@ public class SDKStorage implements StorageProvider {
     protected static final String key_content_trigger_gaps = "CONTENT_TRIGGER_GAPS";
 
     private JsonFileStorage jsonFileStorage;
+
+    /**
+     * Where the data goes that the SDK records.
+     */
+    enum Destination { DISK, MEMORY, NOWHERE }
+
+    private final AtomicReference<Destination> destination = new AtomicReference<>(Destination.DISK);
+    //what is kept in memory in place of files, by their names, used on the storage thread only
+    private final SortedMap<String, byte[]> heldFiles = new TreeMap<>();
+    //what has a lower storage ID was recorded for a user who refused the consent or left
+    private final AtomicLong firstIdOfTheUser = new AtomicLong();
 
     protected SDKStorage() {
 
@@ -108,9 +123,66 @@ public class SDKStorage implements StorageProvider {
         return deleted;
     }
 
+    /**
+     * Changes where the data goes that is recorded from now on. What is kept in memory is stored when the disk follows, behind
+     * what is stored already, and deleted otherwise. When nothing is kept any more, only the stored requests stay: the stored
+     * events, sessions, crashes, remote config values and content trigger times belong to a user who refused the consent or
+     * left. Must run on the storage thread, so every file written before is where the data went until now.
+     *
+     * @param config configuration of the running SDK
+     * @param next where the data goes
+     */
+    void keepRecordedDataIn(InternalConfig config, Destination next) {
+        Destination previous = destination.get();
+        synchronized (this) {
+            if (previous == Destination.DISK && next == Destination.NOWHERE) {
+                deleteEventQueue();
+                storablePurge(config, SessionImpl.getStoragePrefix());
+                storablePurge(config, CrashImpl.getStoragePrefix());
+            }
+            if (next == Destination.NOWHERE) {
+                jsonFileStorage.delete(key_remote_config);
+                jsonFileStorage.deleteAndSave(key_content_trigger_gaps);
+            }
+            destination.set(next);
+        }
+
+        if (previous == Destination.NOWHERE) {
+            firstIdOfTheUser.set(TimeUtils.uniqueStorageId());
+        }
+        if (previous == Destination.MEMORY && next == Destination.DISK) {
+            heldFiles.forEach((filename, data) -> writeFile(config, filename, data));
+        }
+        heldFiles.clear();
+    }
+
+    /**
+     * Whether what is recorded is kept in memory.
+     *
+     * @return {@code true} while it is
+     */
+    boolean keepsRecordedDataInMemory() {
+        return destination.get() == Destination.MEMORY;
+    }
+
     public Boolean storableWrite(ly.count.sdk.java.internal.InternalConfig config, String prefix, Long id, byte[] data) {
         String filename = getName(prefix, id.toString());
+        if (heldFiles.containsKey(filename)) {
+            heldFiles.put(filename, data);
+            return true;
+        }
+        return writeFile(config, filename, data);
+    }
 
+    /**
+     * Writes a file, over the one with the same name.
+     *
+     * @param config configuration of the running SDK
+     * @param filename the name of the file
+     * @param data the content of the file
+     * @return whether the file was written
+     */
+    private Boolean writeFile(InternalConfig config, String filename, byte[] data) {
         FileOutputStream stream = null;
         FileLock lock = null;
         try {
@@ -144,6 +216,15 @@ public class SDKStorage implements StorageProvider {
         return false;
     }
 
+    /**
+     * Stores something the SDK recorded, or keeps it in memory. It is dropped when it belongs to a user who refused the consent
+     * or left, unless it is a request that needs no consent.
+     *
+     * @param config configuration of the running SDK
+     * @param storable what the SDK recorded
+     * @param <T> its type
+     * @return whether it is stored or kept
+     */
     public <T extends Storable> Boolean storableWrite(ly.count.sdk.java.internal.InternalConfig config, T storable) {
         byte[] data = storable.store(L);
         if (data == null) {
@@ -151,6 +232,18 @@ public class SDKStorage implements StorageProvider {
             L.w("[SDKStorage] storableWrite, " + storable.storagePrefix() + " " + storable.storageId()
                 + " could not be serialised, nothing written");
             return false;
+        }
+
+        Request request = storable instanceof Request ? (Request) storable : null;
+        boolean needsConsent = request == null || !request.needsNoConsent();
+        Long source = request == null ? storable.storageId() : request.idOfItsSource();
+        if (needsConsent && (destination.get() == Destination.NOWHERE || source < firstIdOfTheUser.get())) {
+            L.d("[SDKStorage] storableWrite, " + storable.storagePrefix() + " " + storable.storageId() + " has no consent, nothing written");
+            return false;
+        }
+        if (destination.get() == Destination.MEMORY) {
+            heldFiles.put(getName(storable), data);
+            return true;
         }
         return storableWrite(config, storable.storagePrefix(), storable.storageId(), data);
     }
@@ -175,6 +268,11 @@ public class SDKStorage implements StorageProvider {
     }
 
     public byte[] storableReadBytes(InternalConfig config, String filename) {
+        byte[] held = heldFiles.get(filename);
+        if (held != null) {
+            return held;
+        }
+
         //every storable starts without a file, so a missing one is no error
         if (!new File(createFileFullPath(config, filename)).exists()) {
             return null;
@@ -248,7 +346,8 @@ public class SDKStorage implements StorageProvider {
     }
 
     public <T extends Storable> Boolean storableRemove(InternalConfig config, T storable) {
-        return deleteFile(config, getName(storable.storagePrefix(), storable.storageId().toString()));
+        String filename = getName(storable.storagePrefix(), storable.storageId().toString());
+        return heldFiles.remove(filename) != null || deleteFile(config, filename);
     }
 
     public <T extends Storable> Boolean storablePop(InternalConfig config, T storable) {
@@ -333,7 +432,32 @@ public class SDKStorage implements StorageProvider {
         return list;
     }
 
-    protected void storeEventQueue(String eventQueue) {
+    /**
+     * The storage IDs of what is kept in memory in place of files, which {@link #storableList} leaves out, so none of it is sent.
+     *
+     * @param prefix the storage prefix
+     * @return the IDs, lowest first
+     */
+    List<Long> storableListInMemory(String prefix) {
+        List<Long> list = new ArrayList<>();
+        for (String filename : heldFiles.keySet()) {
+            String id = extractName(filename, getName(prefix) + FILE_NAME_SEPARATOR);
+            if (id != null) {
+                list.add(Long.valueOf(id));
+            }
+        }
+        return list;
+    }
+
+    /**
+     * Stores the queued events, only while recorded data goes to the disk.
+     *
+     * @param eventQueue the events as one text
+     */
+    protected synchronized void storeEventQueue(String eventQueue) {
+        if (destination.get() != Destination.DISK) {
+            return;
+        }
         L.d("[SDKStorage] Writing EQ to json file");
 
         //write eventQueue that is consist of json objects of events and separated by ":::" delimiter
@@ -351,6 +475,13 @@ public class SDKStorage implements StorageProvider {
             // Handle the error if writing fails
             L.e("[SDKStorage] Failed to write EQ to json file: " + e.toString());
         }
+    }
+
+    /**
+     * Deletes the stored events, wherever recorded data goes.
+     */
+    synchronized void deleteEventQueue() {
+        deleteFile(config, getName(EVENT_QUEUE_FILE_NAME));
     }
 
     protected String readEventQueue() {
@@ -391,7 +522,9 @@ public class SDKStorage implements StorageProvider {
 
     @Override
     public void setRemoteConfigValues(JSONObject s) {
-        jsonFileStorage.addAndSave(key_remote_config, s);
+        if (destination.get() == Destination.DISK) {
+            jsonFileStorage.addAndSave(key_remote_config, s);
+        }
     }
 
     @Override
@@ -432,7 +565,7 @@ public class SDKStorage implements StorageProvider {
     @Override
     public void setHealthCheckState(String state) {
         JsonFileStorage storage = jsonFileStorage;
-        if (storage != null) {
+        if (storage != null && destination.get() != Destination.MEMORY) {
             storage.addAndSave(key_health_check, state == null ? "" : state);
         }
     }
@@ -446,7 +579,7 @@ public class SDKStorage implements StorageProvider {
     @Override
     public void setContentTriggerGaps(String gaps) {
         JsonFileStorage storage = jsonFileStorage;
-        if (storage != null) {
+        if (storage != null && destination.get() == Destination.DISK) {
             storage.addAndSave(key_content_trigger_gaps, gaps == null ? "" : gaps);
         }
     }
@@ -454,7 +587,7 @@ public class SDKStorage implements StorageProvider {
     @Override
     public void incrementAutomaticCrashCount() {
         JsonFileStorage storage = jsonFileStorage;
-        if (storage != null) {
+        if (storage != null && destination.get() == Destination.DISK) {
             synchronized (storage) {
                 storage.addAndSave(key_health_check_automatic_crashes, storage.getInt(key_health_check_automatic_crashes, 0) + 1);
             }

@@ -183,6 +183,11 @@ public class Config {
      */
     protected boolean requiresConsent = false;
 
+    /**
+     * Whether what is recorded before the user decided about the consent is held in memory.
+     */
+    protected boolean tempConsentModeEnabled = false;
+
     //endregion
 
     //Begin Remote Config Module Fields
@@ -574,7 +579,8 @@ public class Config {
     }
 
     /**
-     * In backend mode set the in memory request queue size.
+     * In backend mode set the in memory request queue size. With {@link #enableTempConsentMode()} it also
+     * limits how many requests wait for the consent, unless the SDK behavior settings set a size.
      *
      * @param requestQueueMaxSize int to set request queue maximum size for backend mode
      * @return {@code this} instance for method chaining
@@ -1029,6 +1035,23 @@ public class Config {
      */
     public Config setRequiresConsent(boolean requiresConsent) {
         this.requiresConsent = requiresConsent;
+        return this;
+    }
+
+    /**
+     * Until the user gives or removes the consent for all features, the SDK records as with consent,
+     * but keeps everything in memory and sends nothing. {@link Countly#giveAllConsents()} stores and
+     * sends what was recorded, {@link Countly#removeAllConsents()} deletes it. When the process ends
+     * before the decision, what was recorded is lost. Remote config, content and feedback wait for the
+     * consent. The decision is not stored, so give or remove the consent after every init. After a
+     * device ID change without merge the next user has not decided yet. Has an effect only while
+     * consent is required, and none in backend mode. With this option consent is given and removed for
+     * all features at once only. Off by default.
+     *
+     * @return {@code this} instance for method chaining
+     */
+    public Config enableTempConsentMode() {
+        this.tempConsentModeEnabled = true;
         return this;
     }
 

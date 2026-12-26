@@ -24,6 +24,7 @@ package ly.count.sdk.java {
     method public ly.count.sdk.java.Config! enableRemoteConfigAutomaticTriggers();
     method public ly.count.sdk.java.Config! enableRemoteConfigValueCaching();
     method public ly.count.sdk.java.Config! enableRequestCompression();
+    method public ly.count.sdk.java.Config! enableTempConsentMode();
     method @Deprecated public ly.count.sdk.java.Config! enableTestMode();
     method @Deprecated public ly.count.sdk.java.Config! enableUsePOST();
     method public ly.count.sdk.java.Config! enrollABOnRCDownload();
@@ -145,6 +146,7 @@ package ly.count.sdk.java {
     field protected int sendUpdateEachSeconds;
     field protected volatile String! serverAppKey;
     field protected volatile URL! serverURL;
+    field protected boolean tempConsentModeEnabled;
     field protected boolean unhandledCrashReportingEnabled;
     field public ly.count.sdk.java.internal.ConfigViews! views;
   }
@@ -216,6 +218,7 @@ package ly.count.sdk.java {
     method public void flushQueues();
     method @Deprecated public String! getDeviceId();
     method public ly.count.sdk.java.internal.DeviceIdType! getDeviceIdType();
+    method public static void giveAllConsents();
     method public void halt();
     method @Deprecated public static void init(File!, ly.count.sdk.java.Config!);
     method public void init(ly.count.sdk.java.Config!);
@@ -228,6 +231,7 @@ package ly.count.sdk.java {
     method public static void onConsent(ly.count.sdk.java.Config.Feature!...!);
     method public static void onConsentRemoval(ly.count.sdk.java.Config.Feature!...!);
     method public ly.count.sdk.java.internal.ModuleRemoteConfig.RemoteConfig! remoteConfig();
+    method public static void removeAllConsents();
     method public void removeDifferentAppKeysFromQueue();
     method public void replaceAllAppKeysInQueueWithCurrentAppKey();
     method public static ly.count.sdk.java.Session! session();

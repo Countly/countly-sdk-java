@@ -459,8 +459,11 @@ public class ModuleUserProfile extends ModuleBase {
             events.checkEventQueueToSend(true);
         }
 
-        ModuleRequests.pushAsync(internalConfig, new Request(generatedParams), false,
-            stored -> ModuleRequests.notifyContentTrigger(internalConfig, stored, ContentTriggers.Trigger.userProperties(sentPropertyNames(generatedParams))));
+        Request request = new Request(generatedParams);
+        if (!comesTooLate("[ModuleUserProfile] saveInternal")) {
+            ModuleRequests.pushAsync(internalConfig, request, false,
+                stored -> ModuleRequests.notifyContentTrigger(internalConfig, stored, ContentTriggers.Trigger.userProperties(sentPropertyNames(generatedParams))));
+        }
         clearInternal();
     }
 

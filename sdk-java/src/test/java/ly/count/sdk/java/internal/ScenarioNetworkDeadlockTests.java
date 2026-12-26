@@ -140,14 +140,13 @@ public class ScenarioNetworkDeadlockTests {
         // waiting longer for isSending() to clear is correct; a genuine deadlock
         // still fails the assertion when the budget runs out.
         long deadline = System.currentTimeMillis() + 30_000;
-        while (SDKCore.instance.networking.isSending() && System.currentTimeMillis() < deadline) {
+        boolean sending = SDKCore.instance.networking.isSending();
+        while (sending && System.currentTimeMillis() < deadline) {
             Thread.sleep(100);
+            sending = SDKCore.instance.networking.isSending();
         }
 
-        Assert.assertFalse(
-            "SDK should recover from 502 HTML response",
-            SDKCore.instance.networking.isSending()
-        );
+        Assert.assertFalse("SDK should recover from 502 HTML response", sending);
 
         for (int i = 0; i < 5; i++) {
             if (!SDKCore.instance.networking.isSending()) {

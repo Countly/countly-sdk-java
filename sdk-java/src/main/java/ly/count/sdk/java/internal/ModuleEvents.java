@@ -152,6 +152,14 @@ public class ModuleEvents extends ModuleBase {
         eventQueue.clear();
     }
 
+    /**
+     * Stores the queued events again, see {@link EventQueue#storeAgain()}. Takes the lock of moving the queued events into a
+     * request, so no event is stored that is in a request already.
+     */
+    synchronized void storeEventsAgain() {
+        eventQueue.storeAgain();
+    }
+
     protected void recordEventInternal(String key, int count, Double sum, Double dur, Map<String, Object> segmentation, String eventIdOverride) {
         ConfigurationProvider configProvider = internalConfig.getConfigurationProvider();
         if (!configProvider.getTrackingEnabled()) {
@@ -215,11 +223,10 @@ public class ModuleEvents extends ModuleBase {
             cvid = viewIdProvider.getCurrentViewId();
         }
 
-        String previousEventIdToSend = this.previousEventId;
-        if (key.equals(FeedbackWidgetType.nps.eventKey) || key.equals(FeedbackWidgetType.survey.eventKey) || key.equals(ModuleViews.KEY_VIEW_EVENT) || key.equals(FeedbackWidgetType.rating.eventKey)) {
-            previousEventIdToSend = null;
-        } else {
-            this.previousEventId = eventId;
+        String previousEventIdToSend = null;
+        if (!keyAsGiven.startsWith("[CLY]_")) {
+            previousEventIdToSend = previousEventId == null ? "" : previousEventId;
+            previousEventId = eventId;
         }
 
         addEventToQueue(new EventImpl(key, count, sum, dur, segmentation, L, eventId, pvid, cvid, previousEventIdToSend));
@@ -283,8 +290,11 @@ public class ModuleEvents extends ModuleBase {
      *
      * @param event the event
      */
-    private void addEventToQueue(@Nonnull EventImpl event) {
+    private synchronized void addEventToQueue(@Nonnull EventImpl event) {
         L.d("[ModuleEvents] addEventToQueue");
+        if (comesTooLate("[ModuleEvents] addEventToQueue")) {
+            return;
+        }
         eventQueue.addEvent(event);
         checkEventQueueToSend(false);
     }

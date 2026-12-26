@@ -35,13 +35,14 @@ class TimedEvents implements Storable, EventImpl.EventRecorder {
      */
     EventImpl event(InternalConfig config, String key) {
         EventImpl event = null;
-        if (Countly.instance().events().startEvent(key)) {
-            event = config.sdk.module(ModuleEvents.class).timedEvents.get(key);
-        } else {
-            if (events.containsKey(key)) {
-                event = events.remove(key);
-                SDKCore.instance.module(ModuleEvents.class).timedEvents.put(key, event);
-            }
+        boolean started = Countly.instance().events().startEvent(key);
+        //null when the feature stopped during the call
+        ModuleEvents eventsModule = config.sdk.module(ModuleEvents.class);
+        if (started && eventsModule != null) {
+            event = eventsModule.timedEvents.get(key);
+        } else if (eventsModule != null && events.containsKey(key)) {
+            event = events.remove(key);
+            eventsModule.timedEvents.put(key, event);
         }
 
         return event;

@@ -413,6 +413,26 @@ public class Countly implements Usage {
     }
 
     /**
+     * Consent function which enables every feature of the SDK that the configuration enabled, as
+     * {@link #onConsent(Config.Feature...)} with all of them does. With
+     * {@link Config#enableTempConsentMode()} it stores and sends what was recorded until now.
+     * Works only when {@link Config#setRequiresConsent(boolean)} is {@code true}.
+     */
+    public static void giveAllConsents() {
+        callIfInitialized("giveAllConsents", sdk -> sdk.onConsent(sdk.config().getFeatures1()));
+    }
+
+    /**
+     * Consent function which disables every feature of the SDK, as
+     * {@link #onConsentRemoval(Config.Feature...)} with all of them does. With
+     * {@link Config#enableTempConsentMode()} it deletes what was recorded before the user decided.
+     * Works only when {@link Config#setRequiresConsent(boolean)} is {@code true}.
+     */
+    public static void removeAllConsents() {
+        callIfInitialized("removeAllConsents", sdk -> sdk.onConsentRemoval(sdk.config(), consentFeatureIndexes("removeAllConsents", Config.Feature.values())));
+    }
+
+    /**
      * Changes the server URL while the SDK runs. Every later request goes to the new URL, queued
      * ones included; a request being sent finishes at the old one. The app key, salt and custom
      * request headers stay. Then the SDK requests its behavior settings from the new server, and

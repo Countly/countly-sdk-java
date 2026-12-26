@@ -45,10 +45,13 @@ public class ModuleLocation extends ModuleBase {
     }
 
     /**
-     * Queues a request carrying the location as it is now.
+     * Queues a request carrying the location as it is now. One that erases it needs no consent.
      */
     private void pushLocation() {
-        ModuleRequests.pushAsync(internalConfig, new Request(prepareLocationParams()), true, null);
+        Request request = new Request(prepareLocationParams());
+        if (!comesTooLate("[ModuleLocation] pushLocation")) {
+            ModuleRequests.pushAsync(internalConfig, locationDisabled ? request.withoutConsent() : request, true, null);
+        }
     }
 
     /**

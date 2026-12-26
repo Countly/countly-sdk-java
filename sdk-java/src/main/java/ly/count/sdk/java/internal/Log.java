@@ -606,6 +606,17 @@ public class Log {
     }
 
     /**
+     * Drops the lines that wait for their consent, so one given later does not release them, as after
+     * the user refused the consent or left.
+     */
+    void dropLinesAwaitingConsent() {
+        synchronized (logBufferLock) {
+            linesAwaitingConsent.clear();
+            awaitingConsentChars = 0;
+        }
+    }
+
+    /**
      * Moves the lines whose consent is given by now out of the waiting list into the buffer, in
      * capture order with the lines already there, and asks for a delivery when a full batch is
      * held. Called when the providers are set and whenever consent is given.
