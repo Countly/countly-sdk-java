@@ -1011,8 +1011,29 @@ public class SDKCore {
     private void initFinished(final InternalConfig config) {
         modules.forEach((feature, module) -> module.initFinished(config));
         sendConsentState(consents);
+        sendUserPropertiesOfConfig(config);
         checkNetworking(config);
         L.onSdkInitFinished();
+    }
+
+    /**
+     * Sets and saves the user properties the developer gave the configuration. Only at init, as a user
+     * profile module that starts later, with the consent, can belong to another user.
+     *
+     * @param config configuration of the SDK being initialized
+     */
+    private void sendUserPropertiesOfConfig(@Nonnull InternalConfig config) {
+        Map<String, Object> userProperties = config.getUserProperties();
+        if (userProperties == null) {
+            return;
+        }
+        ModuleUserProfile userProfile = runningModule(CoreFeature.UserProfiles, ModuleUserProfile.class);
+        if (userProfile == null) {
+            L.w("[SDKCore] sendUserPropertiesOfConfig, the user profiles feature is not enabled or has no consent, ignoring the user properties of the configuration");
+            return;
+        }
+        userProfile.setPropertiesInternal(userProperties);
+        userProfile.saveInternal();
     }
 
     /**
@@ -1283,6 +1304,22 @@ public class SDKCore {
         if (!config.isTemporaryIdEnabled()) {
             remoteConfig.rcAutomaticDownloadTrigger(false);
         }
+    }
+
+    /**
+     * Queues a request with the device metrics and no session, see {@link Countly#recordMetrics(Map)}.
+     *
+     * @param metricOverride metrics that win over the others in this request, {@code null} for none
+     */
+    public void recordMetrics(@Nullable Map<String, String> metricOverride) {
+        if (ignoredInBackendMode("recordMetrics")) {
+            return;
+        }
+        if (!hasConsentForFeature(CoreFeature.Sessions)) {
+            L.d("[SDKCore] recordMetrics, the sessions feature has no consent, ignoring the call");
+            return;
+        }
+        ModuleRequests.recordMetrics(config, metricOverride);
     }
 
     /**

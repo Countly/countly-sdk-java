@@ -1,8 +1,13 @@
 package ly.count.sdk.java.internal;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
+import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
 import ly.count.sdk.java.User;
 import org.junit.After;
@@ -22,6 +27,56 @@ public class ModuleUserProfileTests {
     @After
     public void stop() {
         Countly.instance().halt();
+    }
+
+    /**
+     * The user properties of the configuration are sent at the end of init, as setProperties and save
+     * send them. What the application changes in its map afterwards does not count.
+     */
+    @Test
+    public void setUserProperties_areSentAtTheEndOfInit() {
+        Map<String, Object> properties = new HashMap<>();
+        properties.put("name", "Test");
+        properties.put("plan", "gold");
+        properties.put("seats", 5);
+        Config config = TestUtils.getBaseConfig().enableFeatures(Config.Feature.UserProfiles).setUserProperties(properties);
+        properties.put("name", "changed later");
+
+        Countly.instance().init(config);
+
+        UserEditorTests.validateUserDetailsRequestInRQ(TestUtils.map("user_details", TestUtils.json(
+            "name", "Test",
+            "custom", TestUtils.map("plan", "gold", "seats", 5)
+        )));
+    }
+
+    /**
+     * Without the consent at init the user properties of the configuration are ignored. A consent given
+     * later does not bring them back, as it can be the one of another user.
+     */
+    @Test
+    public void setUserProperties_needTheConsentAtInit() {
+        List<String> warnings = new ArrayList<>();
+        Countly.instance().init(TestUtils.getBaseConfig().enableFeatures(Config.Feature.UserProfiles).setRequiresConsent(true)
+            .setLogListener((message, level) -> {
+                if (message.contains("ignoring the user properties of the configuration")) {
+                    warnings.add(message);
+                }
+            }).setUserProperties(TestUtils.map("name", "Test")));
+        Assert.assertEquals(1, warnings.size());
+
+        Countly.onConsent(Config.Feature.UserProfiles);
+        TestUtils.letTheClockCatchUp();
+        Countly.instance().userProfile().setProperty("plan", "gold");
+        Countly.instance().userProfile().save();
+
+        List<String> details = new ArrayList<>();
+        for (Map<String, String> request : TestUtils.getCurrentRQ()) {
+            if (request.containsKey("user_details")) {
+                details.add(request.get("user_details"));
+            }
+        }
+        Assert.assertEquals(Collections.singletonList("{\"custom\":{\"plan\":\"gold\"}}"), details);
     }
 
     /**

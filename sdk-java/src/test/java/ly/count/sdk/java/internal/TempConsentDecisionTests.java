@@ -81,6 +81,28 @@ public class TempConsentDecisionTests extends TempConsentTestBase {
         checkSent("consent of none", "consent of events", "consent of none");
     }
 
+    /** The user properties of the configuration and recorded metrics wait for the decision like everything else. */
+    @Test
+    public void userPropertiesOfTheConfigAndMetrics_waitForTheDecision() throws InterruptedException {
+        start(config().setUserProperties(Collections.singletonMap("name", "Lovelace")));
+        Countly.instance().recordMetrics(Collections.singletonMap("_store", "Izmir"));
+        settle();
+        checkNothingLeft();
+        checkNoWord("stored", disk.stored().toString(), "Lovelace", "Izmir");
+
+        giveAll();
+        sendRecorded();
+        check("sent requests", true, server.sent().contains("user"));
+        check("sent words", true, String.valueOf(server.queued).contains("Lovelace") && String.valueOf(server.queued).contains("Izmir"));
+
+        startAgainOnAnEmptyDevice(config().setUserProperties(Collections.singletonMap("name", "Lovelace")));
+        Countly.instance().recordMetrics(Collections.singletonMap("_store", "Izmir"));
+        removeAll();
+        sendRecorded();
+        checkSent("location erased", "consent of none");
+        checkNoWord("stored", disk.stored().toString(), "Lovelace", "Izmir");
+    }
+
     /** While consent is not required, the option changes neither a request nor what is stored, also when the user changes. */
     @Test
     public void withoutRequiredConsent_theOptionChangesNothing() throws InterruptedException {

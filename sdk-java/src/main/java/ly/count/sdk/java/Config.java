@@ -4,6 +4,7 @@ import java.io.File;
 import java.net.MalformedURLException;
 import java.net.URL;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -237,6 +238,46 @@ public class Config {
     protected int maxKeyLength = Integer.MAX_VALUE;
 
     /**
+     * Maximum length of the string values the SDK records, no limit by default.
+     */
+    protected int maxValueSize = Integer.MAX_VALUE;
+
+    /**
+     * Maximum length of the web address or path of the user's picture, no limit by default.
+     */
+    protected int maxValueSizePicture = Integer.MAX_VALUE;
+
+    /**
+     * Maximum number of segmentation entries and of custom user properties, no limit by default.
+     */
+    protected int maxSegmentationValues = Integer.MAX_VALUE;
+
+    /**
+     * Maximum number of stack trace lines per thread of a crash, no limit by default.
+     */
+    protected int maxStackTraceLinesPerThread = Integer.MAX_VALUE;
+
+    /**
+     * Maximum length of a stack trace line of a crash, no limit by default.
+     */
+    protected int maxStackTraceLineLength = Integer.MAX_VALUE;
+
+    /**
+     * Age, in hours, above which a queued request is dropped, 0 to keep every request.
+     */
+    protected int requestDropAgeHours = 0;
+
+    /**
+     * User properties to send at the end of init, {@code null} for none.
+     */
+    protected Map<String, Object> userProperties = null;
+
+    /**
+     * A warning for each value a setter ignored, logged at init, as there is no logger before it.
+     */
+    List<String> ignoredValues = new ArrayList<>();
+
+    /**
      * Enable automatic crash reporting for unhandled exceptions.
      */
     protected boolean unhandledCrashReportingEnabled = true;
@@ -353,14 +394,136 @@ public class Config {
      * @return {@code this} instance for method chaining
      */
     public Config setMaxKeyLength(int maxKeyLength) {
-        if (maxKeyLength < 1) {
-            if (configLog != null) {
-                configLog.e("[Config] maxKeyLength cannot be less than 1");
-            }
-        } else {
+        if (isAtLeast("setMaxKeyLength", maxKeyLength, 1)) {
             this.maxKeyLength = maxKeyLength;
         }
         return this;
+    }
+
+    /**
+     * Set the maximum length of the string values the SDK records: in the segmentation of events, views
+     * and crashes, in user properties, and of breadcrumbs. Longer values are truncated to this length.
+     * There is no limit by default. The value size limit of the SDK behavior settings overrides this
+     * value. The user's picture has a limit of its own, see {@link #setMaxValueSizePicture(int)}.
+     *
+     * @param maxValueSize the maximum value length, at least 1
+     * @return {@code this} instance for method chaining
+     */
+    public Config setMaxValueSize(int maxValueSize) {
+        if (isAtLeast("setMaxValueSize", maxValueSize, 1)) {
+            this.maxValueSize = maxValueSize;
+        }
+        return this;
+    }
+
+    /**
+     * Set the maximum length of the user properties "picture" and "picturePath" when they are strings: a
+     * longer web address or path is truncated to this length. There is no limit by default.
+     *
+     * @param maxValueSizePicture the maximum length, at least 1
+     * @return {@code this} instance for method chaining
+     */
+    public Config setMaxValueSizePicture(int maxValueSizePicture) {
+        if (isAtLeast("setMaxValueSizePicture", maxValueSizePicture, 1)) {
+            this.maxValueSizePicture = maxValueSizePicture;
+        }
+        return this;
+    }
+
+    /**
+     * Set the maximum number of entries in the segmentation of an event, a view or a crash, and of
+     * custom user properties sent together. Over this number, the entries whose keys sort last are
+     * dropped. There is no limit by default. The segmentation limit of the SDK behavior settings
+     * overrides this value.
+     *
+     * @param maxSegmentationValues the maximum number of entries, at least 1
+     * @return {@code this} instance for method chaining
+     */
+    public Config setMaxSegmentationValues(int maxSegmentationValues) {
+        if (isAtLeast("setMaxSegmentationValues", maxSegmentationValues, 1)) {
+            this.maxSegmentationValues = maxSegmentationValues;
+        }
+        return this;
+    }
+
+    /**
+     * Set how many stack trace lines a crash report has for each thread. The lines after them are
+     * dropped. There is no limit by default. The limit of the SDK behavior settings overrides this
+     * value.
+     *
+     * @param maxStackTraceLinesPerThread the maximum number of lines, at least 1
+     * @return {@code this} instance for method chaining
+     */
+    public Config setMaxStackTraceLinesPerThread(int maxStackTraceLinesPerThread) {
+        if (isAtLeast("setMaxStackTraceLinesPerThread", maxStackTraceLinesPerThread, 1)) {
+            this.maxStackTraceLinesPerThread = maxStackTraceLinesPerThread;
+        }
+        return this;
+    }
+
+    /**
+     * Set the maximum length of a stack trace line in a crash report. Longer lines are truncated to
+     * this length. There is no limit by default. The limit of the SDK behavior settings overrides this
+     * value.
+     *
+     * @param maxStackTraceLineLength the maximum line length, at least 1
+     * @return {@code this} instance for method chaining
+     */
+    public Config setMaxStackTraceLineLength(int maxStackTraceLineLength) {
+        if (isAtLeast("setMaxStackTraceLineLength", maxStackTraceLineLength, 1)) {
+            this.maxStackTraceLineLength = maxStackTraceLineLength;
+        }
+        return this;
+    }
+
+    /**
+     * Drop a queued request that could not be sent for this many hours instead of sending it. By
+     * default every request is kept until it is sent. The drop age of the SDK behavior settings
+     * overrides this value. Not used in backend mode, where the application sets the time of the data.
+     *
+     * @param requestDropAgeHours the age in hours, 0 to keep every request
+     * @return {@code this} instance for method chaining
+     */
+    public Config setRequestDropAgeHours(int requestDropAgeHours) {
+        if (isAtLeast("setRequestDropAgeHours", requestDropAgeHours, 0)) {
+            this.requestDropAgeHours = requestDropAgeHours;
+        }
+        return this;
+    }
+
+    /**
+     * Set user properties the SDK sends at the end of init, as if
+     * {@code userProfile().setProperties(...)} and {@code userProfile().save()} were called right
+     * after it. Needs the {@link Feature#UserProfiles} feature, and its consent at init while consent is
+     * required.
+     *
+     * @param userProperties predefined user properties, see {@link PredefinedUserPropertyKeys}, and
+     *     custom ones; {@code null} or an empty map is ignored
+     * @return {@code this} instance for method chaining
+     */
+    public Config setUserProperties(Map<String, Object> userProperties) {
+        if (userProperties == null || userProperties.isEmpty()) {
+            ignoredValues.add("[Config] setUserProperties, no user properties were provided, ignoring the call");
+        } else {
+            this.userProperties = new HashMap<>(userProperties);
+        }
+        return this;
+    }
+
+    /**
+     * Whether an option value is in its range. One below it is ignored, with a warning at init.
+     *
+     * @param setter the name of the setter, for the warning
+     * @param value the value as given
+     * @param minimum the smallest valid value
+     * @return {@code true} for a valid value
+     */
+    private boolean isAtLeast(String setter, int value, int minimum) {
+        if (value >= minimum) {
+            return true;
+        }
+        ignoredValues.add("[Config] " + setter + ", the value can not be less than " + minimum + ", ignoring [" + value + "]");
+        return false;
     }
 
     /**

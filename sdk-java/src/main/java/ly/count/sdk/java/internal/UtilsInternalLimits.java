@@ -10,10 +10,10 @@ import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 
 /**
- * Applies the SDK internal limits of the SDK behavior settings: the key length {@code lkl}, the value
- * size {@code lvs}, the number of segmentation entries {@code lsv}, the stack trace lines per thread
- * {@code ltlpt} and the stack trace line length {@code ltl}. {@link Integer#MAX_VALUE} is no limit,
- * and whatever no limit cuts is returned as the same instance.
+ * Applies the SDK internal limits, which the SDK behavior settings or the configuration set: the key
+ * length {@code lkl}, the value size {@code lvs}, the number of segmentation entries {@code lsv}, the
+ * stack trace lines per thread {@code ltlpt} and the stack trace line length {@code ltl}.
+ * {@link Integer#MAX_VALUE} is no limit, and whatever no limit cuts is returned as the same instance.
  * <p>
  * A map is never changed in place. One that has to change is rebuilt in sorted key order, so the
  * outcome never depends on the order of the map: when two keys are cut to the same key the one that
@@ -51,7 +51,7 @@ final class UtilsInternalLimits {
         }
 
         String truncated = truncate(key, maxKeyLength);
-        L.w(tag + ", the key [" + key + "] is longer than the key length limit of [" + maxKeyLength + "] of the SDK behavior settings, it is truncated to [" + truncated + "]");
+        L.w(tag + ", the key [" + key + "] is longer than the key length limit of [" + maxKeyLength + "], it is truncated to [" + truncated + "]");
         L.recordLogCode("w201");
         return truncated;
     }
@@ -72,7 +72,7 @@ final class UtilsInternalLimits {
         }
 
         String truncated = truncate(value, maxValueSize);
-        L.w(tag + ", a value of [" + value.length() + "] characters is longer than the value size limit of [" + maxValueSize + "] of the SDK behavior settings, it is truncated to [" + truncated + "]");
+        L.w(tag + ", a value of [" + value.length() + "] characters is longer than the value size limit of [" + maxValueSize + "], it is truncated to [" + truncated + "]");
         L.recordLogCode("w202");
         return truncated;
     }
@@ -163,7 +163,7 @@ final class UtilsInternalLimits {
             kept.put(key, segmentation.get(key));
         }
 
-        L.w(tag + ", the segmentation has [" + keys.size() + "] entries, over the limit of [" + maxSegmentationValues + "] of the SDK behavior settings, dropped the entries of the keys that sort last: " + keys.subList(maxSegmentationValues, keys.size()));
+        L.w(tag + ", the segmentation has [" + keys.size() + "] entries, over the limit of [" + maxSegmentationValues + "], dropped the entries of the keys that sort last: " + keys.subList(maxSegmentationValues, keys.size()));
         L.recordLogCode("w203");
         return kept;
     }
@@ -231,7 +231,7 @@ final class UtilsInternalLimits {
             return stackTrace;
         }
 
-        L.w(tag + ", [" + truncatedLines + "] stack trace lines are longer than the line length limit of [" + maxLineLength + "] of the SDK behavior settings, they are truncated");
+        L.w(tag + ", [" + truncatedLines + "] stack trace lines are longer than the line length limit of [" + maxLineLength + "], they are truncated");
         L.recordLogCode("w205");
         return truncated.toString();
     }
@@ -252,7 +252,7 @@ final class UtilsInternalLimits {
             return lineCount;
         }
 
-        L.w(tag + ", the stack trace of the thread [" + threadName + "] has [" + lineCount + "] lines, over the limit of [" + maxLinesPerThread + "] lines per thread of the SDK behavior settings, dropped the bottom ones");
+        L.w(tag + ", the stack trace of the thread [" + threadName + "] has [" + lineCount + "] lines, over the limit of [" + maxLinesPerThread + "] lines per thread, dropped the bottom ones");
         L.recordLogCode("w205");
         return maxLinesPerThread;
     }
