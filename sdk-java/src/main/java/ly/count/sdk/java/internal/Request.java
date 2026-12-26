@@ -4,6 +4,7 @@ import java.io.UnsupportedEncodingException;
 import java.net.URL;
 import java.nio.charset.Charset;
 import java.util.Map;
+import javax.annotation.Nullable;
 
 /**
  * Class which encapsulates request logic and manipulation: building, status of sending, etc.
@@ -24,6 +25,9 @@ public class Request implements Storable {
      */
     public Params params;
 
+    private boolean sentWithoutConsent = false;
+    private Storable source = null;
+
     /**
      * Create request from params with a new storage id based on the current time.
      */
@@ -40,6 +44,45 @@ public class Request implements Storable {
     public Request endpoint(String value) {
         this.params.add(ENDPOINT, value);
         return this;
+    }
+
+    /**
+     * Marks a request that is sent without any consent too, so it is queued also after the user refused the consent.
+     *
+     * @return this request
+     */
+    Request withoutConsent() {
+        this.sentWithoutConsent = true;
+        return this;
+    }
+
+    /**
+     * Ties the request to the session or crash it is made from, whose user it belongs to, however late it is made.
+     *
+     * @param source the session or crash, {@code null} for none
+     * @return this request
+     */
+    Request madeFrom(@Nullable Storable source) {
+        this.source = source;
+        return this;
+    }
+
+    /**
+     * The storage ID that tells which user the request belongs to: the one of its session or crash, else its own.
+     *
+     * @return the storage ID
+     */
+    Long idOfItsSource() {
+        return source == null ? id : source.storageId();
+    }
+
+    /**
+     * Whether the request is sent without any consent too.
+     *
+     * @return {@code true} after {@link #withoutConsent()}
+     */
+    boolean needsNoConsent() {
+        return sentWithoutConsent;
     }
 
     @SuppressWarnings("unchecked")

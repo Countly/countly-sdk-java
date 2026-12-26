@@ -1,5 +1,6 @@
 package ly.count.sdk.java.internal;
 
+import java.util.concurrent.atomic.AtomicBoolean;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import ly.count.sdk.java.Session;
@@ -18,7 +19,8 @@ public abstract class ModuleBase {
     //what a call through an interface while its module does not run hands to its callback
     static final String NOT_RUNNING_ERROR = "The feature does not run, as its consent is not given or it is not enabled";
 
-    private boolean active = false;
+    private final AtomicBoolean active = new AtomicBoolean(false);
+    private final AtomicBoolean stopped = new AtomicBoolean(false);
 
     protected Log L = null;
     InternalConfig internalConfig = null;
@@ -80,7 +82,7 @@ public abstract class ModuleBase {
      * @return {@code true} if module is allowed to continue to run, {@code false} otherwise
      */
     public boolean isActive() {
-        return active;
+        return active.get();
     }
 
     /**
@@ -89,7 +91,31 @@ public abstract class ModuleBase {
      * @param active a boolean parameter to either be true or false
      */
     public void setActive(boolean active) {
-        this.active = active;
+        this.active.set(active);
+    }
+
+    /**
+     * Marks the module as stopped for good, as the consent of its feature ended or another user came. Waits for what the module
+     * does under its own lock.
+     */
+    synchronized void setStopped() {
+        stopped.set(true);
+    }
+
+    /**
+     * Whether a call comes too late: it found the module running, but the module stopped since. What the call brings is ignored
+     * then, as it is of the time before. Code that does not hold the lock of the SDK creates its request or crash before it asks
+     * this: when the module stops right after, the storage knows from the ID that it is of the time before too.
+     *
+     * @param call the call, for the log line
+     * @return {@code true} once the module stopped
+     */
+    boolean comesTooLate(@Nonnull String call) {
+        if (stopped.get()) {
+            L.d(call + ", the feature stopped during the call, ignoring it");
+            return true;
+        }
+        return false;
     }
 
     /**

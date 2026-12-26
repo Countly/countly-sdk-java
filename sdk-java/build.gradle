@@ -28,6 +28,13 @@ if (findProperty('testJavaVersion')) {
   }
 }
 
+// The CI keeps no test report, so its log has to show why a test failed.
+tasks.withType(Test).configureEach {
+  testLogging {
+    exceptionFormat = 'full'
+  }
+}
+
 dependencies {
   implementation 'org.json:json:20260814'
   implementation 'com.google.code.findbugs:jsr305:3.0.2'

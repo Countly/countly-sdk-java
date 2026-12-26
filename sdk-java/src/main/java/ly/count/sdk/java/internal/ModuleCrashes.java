@@ -228,7 +228,7 @@ public class ModuleCrashes extends ModuleBase {
             crash.setName(legacyCrashName);
         }
 
-        boolean recorded = onCrash(config, crash) != null;
+        boolean recorded = !comesTooLate("[ModuleCrash] recordExceptionInternal") && onCrash(config, crash) != null;
         if (recorded && handled && config.sdk != null) {
             ModuleContent content = config.sdk.module(ModuleContent.class);
             if (content != null) {
