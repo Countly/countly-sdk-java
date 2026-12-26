@@ -88,11 +88,10 @@ public class RecordMetricsTests {
         TestUtils.letTheClockCatchUp();
         Countly.instance().recordMetrics(Collections.singletonMap("_locale", null));
 
-        Map<String, Object> expected = new JSONObject(Device.dev.buildMetrics().get("metrics")).toMap();
         List<Map<String, String>> requests = metricsRequests();
         Assert.assertEquals(3, requests.size());
         for (Map<String, String> request : requests) {
-            Assert.assertEquals(expected, metricsOf(request));
+            Assert.assertEquals(metricsOf(Device.dev.buildMetrics().map()), metricsOf(request));
         }
         Assert.assertEquals(3, SDKCore.instance.healthCheckCounter.snapshot().getJSONObject("lc").getInt("w700"));
     }
