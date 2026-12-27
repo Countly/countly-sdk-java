@@ -209,12 +209,14 @@ public class RequestScenarioTests {
             Countly.instance().views().startView("Home");
             Countly.instance().events().startEvent("timed");
             settle();
+            Countly.instance().crashes().addCrashBreadcrumb("step of the old user");
             Countly.instance().userProfile().setProperty("color", "red");
             Countly.instance().deviceId().changeWithoutMerge("parity-device-002");
             Countly.instance().events().endEvent("timed");
             Countly.instance().events().recordEvent("of_new_user");
             Countly.instance().userProfile().setProperty("size", 1);
             Countly.instance().userProfile().save();
+            Countly.instance().crashes().recordHandledException(new Exception("of the new user"));
             Countly.session().end();
         });
     }
