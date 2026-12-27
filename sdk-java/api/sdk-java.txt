@@ -84,11 +84,17 @@ package ly.count.sdk.java {
     method @Deprecated public ly.count.sdk.java.Config! setLoggingTag(String!);
     method public ly.count.sdk.java.Config! setMaxBreadcrumbCount(int);
     method public ly.count.sdk.java.Config! setMaxKeyLength(int);
+    method public ly.count.sdk.java.Config! setMaxSegmentationValues(int);
+    method public ly.count.sdk.java.Config! setMaxStackTraceLineLength(int);
+    method public ly.count.sdk.java.Config! setMaxStackTraceLinesPerThread(int);
+    method public ly.count.sdk.java.Config! setMaxValueSize(int);
+    method public ly.count.sdk.java.Config! setMaxValueSizePicture(int);
     method public ly.count.sdk.java.Config! setMetricOverride(Map<String!,String!>!);
     method public ly.count.sdk.java.Config! setNetworkConnectTimeout(int);
     method public ly.count.sdk.java.Config! setNetworkImportantRequestCooldown(int);
     method public ly.count.sdk.java.Config! setNetworkReadTimeout(int);
     method public ly.count.sdk.java.Config! setNetworkRequestCooldown(int);
+    method public ly.count.sdk.java.Config! setRequestDropAgeHours(int);
     method public ly.count.sdk.java.Config! setRequestQueueMaxSize(int);
     method public ly.count.sdk.java.Config! setRequiresConsent(boolean);
     method public ly.count.sdk.java.Config! setSdkBehaviorSettings(String!);
@@ -98,6 +104,7 @@ package ly.count.sdk.java {
     method @Deprecated public ly.count.sdk.java.Config! setSendUpdateEachSeconds(int);
     method public ly.count.sdk.java.Config! setUpdateSessionTimerDelay(int);
     method @Deprecated public ly.count.sdk.java.Config! setUsePOST(boolean);
+    method public ly.count.sdk.java.Config! setUserProperties(Map<String!,Object!>!);
     field protected String! applicationVersion;
     field protected boolean autoSendUserProperties;
     field protected boolean backoffMechanismEnabled;
@@ -125,6 +132,11 @@ package ly.count.sdk.java {
     field protected ly.count.sdk.java.Config.LoggingLevel! loggingLevel;
     field protected int maxBreadcrumbCount;
     field protected int maxKeyLength;
+    field protected int maxSegmentationValues;
+    field protected int maxStackTraceLineLength;
+    field protected int maxStackTraceLinesPerThread;
+    field protected int maxValueSize;
+    field protected int maxValueSizePicture;
     field protected final Map<String!,String!>! metricOverride;
     field protected Map<Integer!,Class<? extends ly.count.sdk.java.internal.ModuleBase!>!>! moduleOverrides;
     field protected int networkConnectionTimeout;
@@ -134,6 +146,7 @@ package ly.count.sdk.java {
     field protected Set<String!>! publicKeyPins;
     field protected List<ly.count.sdk.java.internal.RCDownloadCallback!>! remoteConfigGlobalCallbacks;
     field protected boolean requestCompressionEnabled;
+    field protected int requestDropAgeHours;
     field protected int requestQueueMaxSize;
     field protected boolean requiresConsent;
     field protected String! salt;
@@ -148,6 +161,7 @@ package ly.count.sdk.java {
     field protected volatile URL! serverURL;
     field protected boolean tempConsentModeEnabled;
     field protected boolean unhandledCrashReportingEnabled;
+    field protected Map<String!,Object!>! userProperties;
     field public ly.count.sdk.java.internal.ConfigViews! views;
   }
 
@@ -230,6 +244,8 @@ package ly.count.sdk.java {
     method public ly.count.sdk.java.Usage! logout();
     method public static void onConsent(ly.count.sdk.java.Config.Feature!...!);
     method public static void onConsentRemoval(ly.count.sdk.java.Config.Feature!...!);
+    method public void recordMetrics();
+    method public void recordMetrics(Map<String!,String!>!);
     method public ly.count.sdk.java.internal.ModuleRemoteConfig.RemoteConfig! remoteConfig();
     method public static void removeAllConsents();
     method public void removeDifferentAppKeysFromQueue();
@@ -1213,6 +1229,7 @@ package ly.count.sdk.java.internal {
     method public void onSignal(ly.count.sdk.java.internal.InternalConfig!, int);
     method public void onSignal(ly.count.sdk.java.internal.InternalConfig!, int, String!);
     method protected void prepareMappings();
+    method public void recordMetrics(Map<String!,String!>?);
     method protected void recover(ly.count.sdk.java.internal.InternalConfig!);
     method protected static void registerDefaultModuleMappings();
     method public ly.count.sdk.java.internal.ModuleRemoteConfig.RemoteConfig! remoteConfig();

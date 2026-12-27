@@ -259,6 +259,9 @@ final class StandInServer {
         if (request.containsKey("events")) {
             return "events" + eventNames(request);
         }
+        if (request.containsKey("consent")) {
+            return "consent of " + featuresWithConsent(new JSONObject(request.get("consent")));
+        }
         for (String[] kind : KINDS) {
             if (request.containsKey(kind[0])) {
                 return kind[1];
@@ -268,6 +271,16 @@ final class StandInServer {
             return request.get("location").isEmpty() ? "location erased" : "location";
         }
         return request.toString();
+    }
+
+    /** The features that have consent in a consent state: "all" of the ones it names, "none", or their names. */
+    private static String featuresWithConsent(JSONObject state) {
+        TreeSet<String> given = new TreeSet<>(state.keySet());
+        given.removeIf(feature -> !state.getBoolean(feature));
+        if (given.isEmpty()) {
+            return "none";
+        }
+        return given.size() == state.length() ? "all" : String.join(", ", given);
     }
 
     /** The short name of a direct request. A connection test asks each path without any parameter. */

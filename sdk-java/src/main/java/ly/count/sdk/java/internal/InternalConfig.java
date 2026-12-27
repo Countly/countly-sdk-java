@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 import ly.count.sdk.java.Config;
 
 /**
@@ -27,6 +28,8 @@ public class InternalConfig extends Config {
      * Stored to be able to refresh them.
      */
     private final List<DID> dids = new ArrayList<>();
+    //the last requests of a user are made after the ID changed
+    private DID previousDeviceId = null;
 
     ImmediateRequestGenerator immediateRequestGenerator = null;
     public SDKCore sdk;
@@ -118,7 +121,20 @@ public class InternalConfig extends Config {
             dids.remove(old);
         }
         dids.add(id);
+        previousDeviceId = old;
         return old;
+    }
+
+    /**
+     * The type of a device ID as a request tells it to the server.
+     *
+     * @param deviceId the current device ID or the one before it
+     * @return 0 when the app gave the ID, 1 when the SDK made it
+     */
+    int getDeviceIdTypeForServer(@Nullable String deviceId) {
+        DID previous = previousDeviceId;
+        DID did = previous != null && previous.id.equals(deviceId) ? previous : getDeviceId();
+        return did != null && did.strategy == DID.STRATEGY_UUID ? 1 : 0;
     }
 
     public boolean removeDeviceId(DID did) {
@@ -298,6 +314,70 @@ public class InternalConfig extends Config {
      */
     int getMaxKeyLength() {
         return maxKeyLength;
+    }
+
+    /**
+     * The value size limit the developer set.
+     *
+     * @return the limit, {@link Integer#MAX_VALUE} when none is set
+     */
+    int getMaxValueSize() {
+        return maxValueSize;
+    }
+
+    /**
+     * The limit of the user's picture the developer set, which the SDK behavior settings do not change.
+     *
+     * @return the limit, {@link Integer#MAX_VALUE} when none is set
+     */
+    int getMaxValueSizePicture() {
+        return maxValueSizePicture;
+    }
+
+    /**
+     * The segmentation entry limit the developer set.
+     *
+     * @return the limit, {@link Integer#MAX_VALUE} when none is set
+     */
+    int getMaxSegmentationValues() {
+        return maxSegmentationValues;
+    }
+
+    /**
+     * The limit of the stack trace lines per thread the developer set.
+     *
+     * @return the limit, {@link Integer#MAX_VALUE} when none is set
+     */
+    int getMaxStackTraceLinesPerThread() {
+        return maxStackTraceLinesPerThread;
+    }
+
+    /**
+     * The stack trace line length limit the developer set.
+     *
+     * @return the limit, {@link Integer#MAX_VALUE} when none is set
+     */
+    int getMaxStackTraceLineLength() {
+        return maxStackTraceLineLength;
+    }
+
+    /**
+     * The request drop age the developer set.
+     *
+     * @return the age in hours, {@code 0} to keep every request
+     */
+    int getRequestDropAgeHours() {
+        return requestDropAgeHours;
+    }
+
+    /**
+     * The user properties to send at the end of init.
+     *
+     * @return the properties, {@code null} for none
+     */
+    @Nullable
+    Map<String, Object> getUserProperties() {
+        return userProperties;
     }
 
     String[] getLocationParams() {

@@ -173,7 +173,7 @@ public class ModuleConfigurationGatesTests {
         Countly.onConsent(Config.Feature.Sessions);
         Assert.assertTrue(Countly.isTracking(Config.Feature.Sessions));
         Assert.assertFalse(Countly.session().isActive());
-        Assert.assertEquals(0, TestUtils.getCurrentRQ().length);
+        Assert.assertEquals("only the consent state is sent", requestsWith("consent"), TestUtils.getCurrentRQ().length);
 
         push(new ServerConfigBuilder().sessionTracking(true));
         Countly.session().begin();
@@ -385,7 +385,7 @@ public class ModuleConfigurationGatesTests {
      * request; that a response turning it off sends one erase request and a later change sends no
      * second one; that while it is off setting a location through the location interface, the
      * deprecated session call and the deprecated request builder sends nothing and a begin request
-     * carries no location; that while session tracking is off a location is not held back for a
+     * carries an empty location; that while session tracking is off a location is not held back for a
      * session that will not begin; that a response at init turning it off while the developer
      * disabled location sends a single erase request; and that the stored switch keeps the
      * developer's location out of the next init.
@@ -421,6 +421,7 @@ public class ModuleConfigurationGatesTests {
         requests = TestUtils.getCurrentRQ();
         Assert.assertEquals(Arrays.toString(requests), 6, requests.length);
         Assert.assertEquals("1", requests[4].get("begin_session"));
+        Assert.assertEquals("", requests[4].remove("location"));
         assertNoLocation(requests[4]);
 
         push(new ServerConfigBuilder().locationTracking(true).sessionTracking(false));
@@ -445,6 +446,7 @@ public class ModuleConfigurationGatesTests {
         requests = TestUtils.getCurrentRQ();
         Assert.assertEquals(2, requests.length);
         Assert.assertEquals("1", requests[1].get("begin_session"));
+        Assert.assertEquals("", requests[1].remove("location"));
         assertNoLocation(requests[1]);
     }
 

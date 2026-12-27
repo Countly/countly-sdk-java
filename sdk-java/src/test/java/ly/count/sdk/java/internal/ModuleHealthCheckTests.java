@@ -132,7 +132,7 @@ public class ModuleHealthCheckTests {
 
     @After
     public void stop() {
-        Countly.instance().halt();
+        TestUtils.createCleanTestState();
     }
 
     private HealthCheckCounter counter(MemoryStorage storage, Predicate<CoreFeature> consent) {

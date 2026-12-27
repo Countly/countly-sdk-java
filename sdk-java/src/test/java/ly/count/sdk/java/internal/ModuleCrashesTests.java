@@ -246,7 +246,7 @@ public class ModuleCrashesTests {
     private void validateCrashInRQ(Throwable expectedError, boolean fatal, JSONObject customSegment, String[] logs, int rqIdx) {
         Map<String, String>[] rq = TestUtils.getCurrentRQ();
         Assert.assertEquals(rqIdx + 1, rq.length);
-        Assert.assertEquals(10, rq[rqIdx].size());
+        Assert.assertEquals(11, rq[rqIdx].size());
         TestUtils.validateRequiredParams(rq[rqIdx]);
         JSONObject crashObj = new JSONObject(rq[rqIdx].get("crash"));
 

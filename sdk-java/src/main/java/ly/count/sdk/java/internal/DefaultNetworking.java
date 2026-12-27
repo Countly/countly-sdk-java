@@ -284,9 +284,9 @@ public class DefaultNetworking implements Networking {
     }
 
     /**
-     * Whether a queued request is older than the request drop age of the SDK behavior settings, a
-     * drop age of {@code 0} keeping every request. Never in backend mode, where the settings are
-     * inert and a request carries the time the application recorded it at.
+     * Whether a queued request is older than the request drop age in effect, a drop age of {@code 0}
+     * keeping every request. Never in backend mode, where a request carries the time the application
+     * recorded it at.
      *
      * @param config configuration of the running SDK
      * @param request the queued request
@@ -311,7 +311,7 @@ public class DefaultNetworking implements Networking {
      * @return whether the request was removed
      */
     private boolean dropWithoutSending(@Nonnull InternalConfig config, @Nonnull Request request) {
-        L.w("[Networking] dropWithoutSending, request [" + request.storageId() + "] is older than the request drop age of [" + config.getConfigurationProvider().getRequestDropAgeHours() + "] hours set by the SDK behavior settings, dropping it without sending");
+        L.w("[Networking] dropWithoutSending, request [" + request.storageId() + "] is older than the request drop age of [" + config.getConfigurationProvider().getRequestDropAgeHours() + "] hours, dropping it without sending");
         L.recordLogCode("w330");
         if (!Boolean.TRUE.equals(storageForRequestQueue.removeRequest(request))) {
             L.e("[Networking] dropWithoutSending, failed to remove request [" + request.storageId() + "], the queue drain stops here");

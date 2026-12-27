@@ -2,9 +2,11 @@ package ly.count.sdk.java.internal;
 
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import javax.annotation.Nonnull;
 import ly.count.sdk.java.Event;
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -369,7 +371,10 @@ class EventImpl implements Event, JSONable {
                     final String key = nameItr.next();
                     if (!segm.isNull(key)) {
                         Object segmKeyValue = segm.get(key);
-                        if (Utils.isValidDataType(segmKeyValue)) {
+                        if (segmKeyValue instanceof JSONArray) {
+                            segmKeyValue = ((JSONArray) segmKeyValue).toList();
+                        }
+                        if (Utils.isValidDataType(segmKeyValue) || segmKeyValue instanceof List) {
                             segmentation.put(key, segmKeyValue);
                         } else {
                             L.w("[EventImpl] fromJSON: Invalid data type for segmentation key: " + key + " value: " + segmKeyValue);

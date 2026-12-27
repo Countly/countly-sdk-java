@@ -698,8 +698,8 @@ public class UserEditorTests {
         Map<String, String>[] requestsInQ = TestUtils.getCurrentRQ();
         Assert.assertEquals(rqSize, requestsInQ.length);
 
-        TestUtils.validateRequiredParams(requestsInQ[requestIndex]); // this validates 9 params
-        Assert.assertEquals(9 + expectedParams.size(), requestsInQ[requestIndex].size()); // so we need to add expect 9 + params size
+        TestUtils.validateRequiredParams(requestsInQ[requestIndex]); // this validates 10 params
+        Assert.assertEquals(10 + expectedParams.size(), requestsInQ[requestIndex].size()); // so we need to add expect 10 + params size
         if (requestIndex > 0) { // validate begin session request
             validateBeginSession(requestsInQ[0]);
         }
@@ -715,7 +715,7 @@ public class UserEditorTests {
 
     /**
      * Validates that the request is a began session request
-     * There should be 9 required params + metrics + begin_session + session_id = 12 params
+     * There should be 10 required params + metrics + begin_session + session_id = 13 params
      *
      * @param request request to validate
      */
@@ -724,7 +724,7 @@ public class UserEditorTests {
         TestUtils.validateMetrics(request.get("metrics"));
         Assert.assertEquals("1", request.get("begin_session"));
         Assert.assertTrue(Long.parseLong(request.get("session_id")) > 0);
-        Assert.assertEquals(12, request.size());
+        Assert.assertEquals(13, request.size());
     }
 
     /**

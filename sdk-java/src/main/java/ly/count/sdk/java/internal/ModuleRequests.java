@@ -149,6 +149,18 @@ public class ModuleRequests extends ModuleBase {
         return sessionRequest(config, null, null, null);
     }
 
+    /**
+     * Queues a request with the metrics the device has now, apart from any session.
+     *
+     * @param config configuration of the running SDK
+     * @param metricOverride metrics that win over the others, {@code null} for none
+     */
+    static void recordMetrics(@Nonnull InternalConfig config, @Nullable Map<String, String> metricOverride) {
+        Request request = nonSessionRequest(config);
+        request.params.add(Device.dev.buildMetrics(metricOverride));
+        pushAsync(config, request);
+    }
+
     public static void injectParams(InternalConfig config, ParamsInjector injector) {
         SessionImpl session = SDKCore.instance.getSession();
         if (session == null) {
@@ -197,8 +209,21 @@ public class ModuleRequests extends ModuleBase {
                 .add("sdk_version", config.getSdkVersion());
         }
 
-        if (!Utils.isEmptyOrNull(config.getApplicationVersion())) {
-            params.add("av", config.getApplicationVersion());
+        addDeviceIdType(config, params);
+
+        String appVersion = Device.dev.getAppVersionForServer(config.getApplicationVersion());
+        if (!Utils.isEmptyOrNull(appVersion)) {
+            params.add("av", appVersion);
+        }
+    }
+
+    /**
+     * Adds the type of the device ID the request is for. A request of backend mode is for a device of its own and gets
+     * the type there.
+     */
+    private static void addDeviceIdType(InternalConfig config, Params params) {
+        if (!config.isBackendModeEnabled() && !params.has("t")) {
+            params.add("t", config.getDeviceIdTypeForServer(params.get(Params.PARAM_DEVICE_ID)));
         }
     }
 

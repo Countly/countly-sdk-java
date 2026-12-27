@@ -3,6 +3,7 @@ package ly.count.sdk.java.internal;
 import java.io.BufferedWriter;
 import java.io.File;
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -513,6 +514,7 @@ public class TestUtils {
         Assert.assertEquals(deviceId, params.get("device_id"));
         Assert.assertEquals(SERVER_APP_KEY, params.get("app_key"));
         Assert.assertEquals(APPLICATION_VERSION, params.get("av"));
+        Assert.assertTrue("0".equals(params.get("t")) || "1".equals(params.get("t")));
         Assert.assertTrue(Long.parseLong(params.get("timestamp")) > 0);
         Assert.assertTrue(hour >= 0 && hour < 24);
         Assert.assertTrue(dow >= 0 && dow < 7);
@@ -530,10 +532,25 @@ public class TestUtils {
     }
 
     /**
+     * Removes the metric overrides an earlier test left. Every test shares the device, and its API can only add them.
+     */
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
+    static void clearMetricOverride() {
+        try {
+            Field metricOverride = Device.class.getDeclaredField("metricOverride");
+            metricOverride.setAccessible(true);
+            ((Map<?, ?>) metricOverride.get(Device.dev)).clear();
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /**
      * Create a clean test state by deleting all files from test directory
      */
     public static void createCleanTestState() {
         Countly.instance().halt();
+        clearMetricOverride();
 
         try (Stream<Path> files = Files.list(getTestSDirectory().toPath())) {
             files.forEach(path -> {

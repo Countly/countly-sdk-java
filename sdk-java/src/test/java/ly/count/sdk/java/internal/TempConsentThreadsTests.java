@@ -34,7 +34,7 @@ public class TempConsentThreadsTests extends TempConsentTestBase {
         check("the user changed during the call", false, change.armed.get());
         events.checkEventQueueToSend(true);
         giveAll();
-        checkSent("begin");
+        checkSent("begin", "consent of all");
         check("device IDs", Collections.singletonList("bob"), server.valuesOf("device_id"));
     }
 
@@ -62,7 +62,7 @@ public class TempConsentThreadsTests extends TempConsentTestBase {
         checkNoWord("stored", disk.stored().toString(), "late");
         giveAll();
         sendRecorded();
-        checkSent("begin", "end", "location erased", "begin");
+        checkSent("consent of none", "consent of all", "begin", "end", "location erased", "consent of none", "consent of all", "begin");
     }
 
     /** Without the option too, an event that another thread records while the queued events are packed into a request is not lost. */
@@ -77,7 +77,7 @@ public class TempConsentThreadsTests extends TempConsentTestBase {
         event.waitForItsEnd(20_000);
         check("the events were being packed", false, event.armed.get());
         sendRecorded();
-        checkSent("begin", "events[before_it]", "events[in_the_middle]");
+        checkSent("consent of none", "consent of all", "begin", "events[before_it]", "events[in_the_middle]");
     }
 
     /**
