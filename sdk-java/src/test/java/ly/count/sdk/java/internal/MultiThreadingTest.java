@@ -100,22 +100,6 @@ public class MultiThreadingTest {
         Assert.assertEquals(locationThreads, locationCounter.get());
     }
 
-    private void print(List<EventImpl> events) {
-        System.out.println(events.stream().filter(e -> e.key.equals("[CLY]_survey")).count());
-        System.out.println(events.stream().filter(e -> e.key.equals("[CLY]_view")).count());
-        System.out.println(events.stream().filter(e -> !e.key.equals("[CLY]_view") && !e.key.equals("[CLY]_survey")).count());
-        System.out.println((int) Arrays.stream(TestUtils.getCurrentRQ()).filter(r -> r.containsKey("crash")).count());
-        Arrays.stream(TestUtils.getCurrentRQ()).filter(r -> r.containsKey("crash") && !r.get("crash").contains("java.lang.Exception")).forEach(r -> {
-            System.out.println(r.get("crash"));
-        });
-        System.out.println("-------------------- CALL COUNTS -----------------");
-        System.out.println("feedbackWidgetCounter: " + feedbackWidgetCounter.get());
-        System.out.println("crashCounter: " + crashCounter.get());
-        System.out.println("viewCounter: " + viewCounter.get());
-        System.out.println("eventCounter: " + eventCounter.get());
-        System.out.println("locationCounter: " + locationCounter.get());
-    }
-
     private void submitFeedbackWidget(int feedbackThreads, List<Thread> runs, CyclicBarrier gate) {
         for (int a = 0; a < feedbackThreads; a++) {
             int finalA = a;

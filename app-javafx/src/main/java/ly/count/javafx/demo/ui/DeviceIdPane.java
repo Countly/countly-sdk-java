@@ -17,11 +17,9 @@ public class DeviceIdPane {
     private final TextField loginId = new TextField("authenticated_user_42");
     private final Label currentId = new Label("(SDK not init)");
     private final Label currentType = new Label("-");
-    private final LogPanel log;
     private final Label statusLabel;
 
     public DeviceIdPane(LogPanel log, Label statusLabel) {
-        this.log = log;
         this.statusLabel = statusLabel;
         root.setPadding(new Insets(16));
 

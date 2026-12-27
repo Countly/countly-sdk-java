@@ -95,6 +95,7 @@ public class ModuleContent extends ModuleBase {
     private ContentCallback globalContentCallback = null;
 
     ModuleContent() {
+        super();
     }
 
     @Override

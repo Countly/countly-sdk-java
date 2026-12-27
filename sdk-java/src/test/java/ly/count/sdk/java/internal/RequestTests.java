@@ -50,14 +50,14 @@ public class RequestTests {
 
     @Test
     public void request_constructorObjectsNull() {
-        String[] paramsVals = new String[] { "asd", "123" };
+        String[] paramsVals = { "asd", "123" };
         Request request = new Request((Object[]) new Object[] { paramsVals[0], paramsVals[1] });
         Assert.assertEquals(paramsVals[0] + "=" + paramsVals[1], request.params.toString());
     }
 
     @Test
     public void request_constructorObjects() {
-        String[] paramsParts = new String[] { "abc", "123", "qwe", "456" };
+        String[] paramsParts = { "abc", "123", "qwe", "456" };
         String paramVals = paramsParts[0] + "=" + paramsParts[1] + "&" + paramsParts[2] + "=" + paramsParts[3];
         Params params = new Params(paramVals);
 
@@ -68,7 +68,7 @@ public class RequestTests {
 
     @Test
     public void request_build() {
-        String[] paramsParts = new String[] { "abc", "123", "qwe", "456" };
+        String[] paramsParts = { "abc", "123", "qwe", "456" };
         String paramVals = paramsParts[0] + "=" + paramsParts[1] + "&" + paramsParts[2] + "=" + paramsParts[3];
         Params params = new Params(paramVals);
 

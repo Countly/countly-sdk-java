@@ -219,7 +219,7 @@ public class EventImplWireTests {
     public void jsonRoundTrip_survivesAndRejectsCorruptEntries() {
         Log logger = mock(Log.class);
 
-        EventImpl original = event(logger, "roundTrip", 1234567890L, 7, 1.5, 2.5, "seg", "val");
+        EventImpl original = event(logger, "roundTrip", 1_234_567_890L, 7, 1.5, 2.5, "seg", "val");
         original.id = "eid";
         original.pvid = "pvid";
         original.cvid = "cvid";

@@ -15,7 +15,7 @@ import org.json.JSONObject;
  * accepted. Logs at debug level only, as every warning and error the SDK logs is counted here.
  */
 public class HealthCheckCounter {
-    static final int COUNT_CAP = 65535;
+    static final int COUNT_CAP = 65_535;
     static final int MAX_ERROR_MESSAGE_LENGTH = 1000;
 
     static final String KEY_LOG_ERROR = "LErr";

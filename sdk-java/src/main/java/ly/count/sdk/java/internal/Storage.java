@@ -166,11 +166,9 @@ public class Storage {
                         byte data[] = config.sdk.sdkStorage.storableReadBytes(config, prefix, id);
                         if (data != null) {
                             byte transformed[] = transformer.doTheJob(id, data);
-                            if (transformed != null) {
-                                if (!config.sdk.sdkStorage.storableWrite(config, prefix, id, transformed)) {
-                                    success = false;
-                                    config.getLogger().e("[Storage] Couldn't write transformed data for " + id);
-                                }
+                            if (transformed != null && !config.sdk.sdkStorage.storableWrite(config, prefix, id, transformed)) {
+                                success = false;
+                                config.getLogger().e("[Storage] Couldn't write transformed data for " + id);
                             }
                         } else {
                             success = false;

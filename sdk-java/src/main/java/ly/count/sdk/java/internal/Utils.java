@@ -20,6 +20,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
@@ -232,7 +233,7 @@ public class Utils {
             hexChars[j * 2] = BASE_16[v >>> 4];
             hexChars[j * 2 + 1] = BASE_16[v & 0x0F];
         }
-        return new String(hexChars).toLowerCase();
+        return new String(hexChars).toLowerCase(Locale.ROOT);
     }
 
     /**

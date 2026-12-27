@@ -16,7 +16,6 @@ import ly.count.sdk.java.CrashProcessor;
 public class ModuleCrashes extends ModuleBase {
 
     protected long started = 0;
-    private boolean crashed = false;
 
     protected InternalConfig config;
     private final Object crashHandlerLock = new Object();
@@ -139,9 +138,6 @@ public class ModuleCrashes extends ModuleBase {
     @Nonnull
     private Thread.UncaughtExceptionHandler createUncaughtExceptionHandler(@Nullable final Thread.UncaughtExceptionHandler previous) {
         return (thread, throwable) -> {
-            // needed since following UncaughtExceptionHandler can keep reference to this one
-            crashed = true;
-
             try {
                 if (isActive() && !stopped && isAutomaticCrashReportingEnabled()) {
                     L.stopHealthCheckRecordingForCrash();

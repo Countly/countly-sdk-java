@@ -14,7 +14,6 @@ import javafx.scene.web.WebView;
 import javafx.stage.Stage;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
-import ly.count.sdk.java.internal.ContentUrlHandler;
 import org.junit.After;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;

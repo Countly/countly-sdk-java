@@ -1,7 +1,5 @@
 package ly.count.sdk.java.ui;
 
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 import javafx.scene.Scene;
 import javafx.scene.layout.Pane;
 import javafx.scene.web.WebView;
@@ -9,7 +7,6 @@ import javafx.stage.Stage;
 import javafx.stage.StageStyle;
 import ly.count.sdk.java.internal.ContentPlacement;
 import javafx.stage.Window;
-import javafx.util.Duration;
 import org.junit.AfterClass;
 import org.junit.Assert;
 import org.junit.BeforeClass;

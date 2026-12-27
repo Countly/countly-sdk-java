@@ -134,8 +134,8 @@ public class ConfigSurfaceTests {
             Assert.assertEquals("read timeout must reject " + bad, 10, config.getNetworkReadTimeout());
         }
 
-        // request cooldown accepts 0..30000
-        for (int bad : new int[] { -1, 30001 }) {
+        // request cooldown accepts 0..30_000
+        for (int bad : new int[] { -1, 30_001 }) {
             config.setNetworkRequestCooldown(bad);
             Assert.assertEquals("request cooldown must reject " + bad, 100, config.getNetworkRequestCooldown());
         }
@@ -175,7 +175,7 @@ public class ConfigSurfaceTests {
         Assert.assertEquals(300, config.setNetworkConnectTimeout(300).getNetworkConnectionTimeout());
         Assert.assertEquals(1, config.setNetworkReadTimeout(1).getNetworkReadTimeout());
         Assert.assertEquals(0, config.setNetworkRequestCooldown(0).getNetworkRequestCooldown());
-        Assert.assertEquals(30000, config.setNetworkRequestCooldown(30000).getNetworkRequestCooldown());
+        Assert.assertEquals(30_000, config.setNetworkRequestCooldown(30_000).getNetworkRequestCooldown());
         Assert.assertEquals(30, config.setNetworkImportantRequestCooldown(30).getNetworkImportantRequestCooldown());
     }
 

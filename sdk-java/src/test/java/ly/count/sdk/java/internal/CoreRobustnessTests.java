@@ -250,7 +250,7 @@ public class CoreRobustnessTests {
 
         @Override
         public Long storageId() {
-            return 12345L;
+            return 12_345L;
         }
 
         @Override

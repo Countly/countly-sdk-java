@@ -22,10 +22,8 @@ public class EventsPane {
     private final TextField segKey = new TextField("source");
     private final TextField segValue = new TextField("demo");
     private final TextField timedKey = new TextField("timed_event");
-    private final LogPanel log;
 
     public EventsPane(LogPanel log) {
-        this.log = log;
         root.setPadding(new Insets(16));
 
         GridPane grid = new GridPane();
@@ -112,7 +110,9 @@ public class EventsPane {
     }
 
     private static Double parseOptionalDouble(String s) {
-        if (s == null || s.trim().isEmpty()) return 0.0;
+        if (s == null || s.isBlank()) {
+            return 0.0;
+        }
         try { return Double.parseDouble(s.trim()); } catch (Exception ignored) { return 0.0; }
     }
 

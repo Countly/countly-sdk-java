@@ -24,17 +24,22 @@
 * Mitigated an issue where, while consent was required, user properties were sent without the "UserProfiles" consent.
 * Mitigated an issue where users whose device ID the app provides were not counted as identified on the dashboard.
 * Mitigated an issue where an empty key in the metrics given to "setMetricOverride" stopped the initialization with an exception.
+* Mitigated an issue where the IP address given with the location had no effect.
+* Mitigated an issue where the location stayed off after SDK behavior settings turned location tracking on again.
 
 ## 26.12.0
 * !! Major breaking change !! New versions of `ly.count.sdk:java` and `ly.count.sdk:java-ui` are published at `https://maven.countly.com` instead of Maven Central. Add the repository once.
   Gradle, next to `mavenCentral()` in `dependencyResolutionManagement` of `settings.gradle` (or in `allprojects` of the root `build.gradle` in older projects):
+
   ```groovy
   maven {
     url = 'https://maven.countly.com'
     content { includeGroupByRegex 'ly\\.count\\..*' }
   }
   ```
+
   Maven, in `pom.xml`:
+
   ```xml
   <repositories>
     <repository>
@@ -45,6 +50,7 @@
     </repository>
   </repositories>
   ```
+
   Versions released before this one stay available on Maven Central. The files are signed with the same key as before (`FC8DB0DE234A273BA45E562FB8C83A079A5BBD0C`).
 * ! Minor breaking change ! `ly.count.sdk:java-ui` now has its own version numbers and is released only when it changes; see its own [CHANGELOG](sdk-java-ui/CHANGELOG.md). Use the latest version of each package instead of one shared number.
 * ! Minor breaking change ! SDK behavior settings are now enabled by default. The SDK fetches them from the server at initialization and every few hours, so changes made in SDK Manager > SDK Configuration on your server affect SDK behavior directly. They are not used in backend mode.
@@ -348,4 +354,3 @@
 
 * initial SDK release
 * MavenCentral rerelease 
-

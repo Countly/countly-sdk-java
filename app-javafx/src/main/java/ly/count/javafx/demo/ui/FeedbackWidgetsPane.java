@@ -60,7 +60,6 @@ public class FeedbackWidgetsPane {
     private final LogPanel log;
 
     private CountlyFeedbackWidget activeWidget;
-    private String activeWidgetVersion = "";
     private final List<CountlyFeedbackWidget> fetched = new ArrayList<>();
     // widgetId → wv ("" for legacy). Populated by the raw HTTP fetch.
     private final Map<String, String> widgetVersions = new ConcurrentHashMap<>();
@@ -134,7 +133,9 @@ public class FeedbackWidgetsPane {
 
     // ------------------- Widget fetch -------------------
     private void fetchWidgets() {
-        if (!SdkUtil.requireSdk(log)) return;
+        if (!SdkUtil.requireSdk(log)) {
+            return;
+        }
         log.info("[Widget] Fetching available feedback widgets...");
         cardList.getChildren().clear();
         fetched.clear();
@@ -189,7 +190,9 @@ public class FeedbackWidgetsPane {
 
     // ------------------- WebView presentation -------------------
     private void openWidget(CountlyFeedbackWidget widget, String widgetVersion) {
-        if (!SdkUtil.requireSdk(log)) return;
+        if (!SdkUtil.requireSdk(log)) {
+            return;
+        }
 
         String serverUrl = AppContext.liveServerUrl;
         String appKey = AppContext.liveAppKey;
@@ -202,7 +205,6 @@ public class FeedbackWidgetsPane {
             widget.widgetId, widget.type.name(), widgetVersion);
 
         activeWidget = widget;
-        activeWidgetVersion = widgetVersion == null ? "" : widgetVersion;
         log.info("[Widget] Opening " + widget.type + " \"" + widget.name
             + "\" (wv=" + (widgetVersion.isEmpty() ? "legacy" : widgetVersion) + ")");
         log.info("[Widget] URL: " + url);
@@ -214,14 +216,15 @@ public class FeedbackWidgetsPane {
     }
 
     private void closeActiveWidget(boolean userClosed) {
-        if (activeWidget == null) return;
+        if (activeWidget == null) {
+            return;
+        }
         if (userClosed) {
             // Mark as closed / cancelled — mirrors SDK's reportFeedbackWidgetManually(widget, null, null).
             Countly.instance().feedback().reportFeedbackWidgetManually(activeWidget, null, null);
             log.info("[Widget] Reported close for " + activeWidget.widgetId);
         }
         activeWidget = null;
-        activeWidgetVersion = "";
         engine.load("about:blank");
         showPlaceholder("Select a widget to present it here");
     }
@@ -273,7 +276,9 @@ public class FeedbackWidgetsPane {
 
     // ------------------- Inspect widget data -------------------
     private void inspectWidget(CountlyFeedbackWidget widget) {
-        if (!SdkUtil.requireSdk(log)) return;
+        if (!SdkUtil.requireSdk(log)) {
+            return;
+        }
         log.info("[Widget] Fetching widget data for " + widget.widgetId);
         Countly.instance().feedback().getFeedbackWidgetData(widget, (data, error) -> Platform.runLater(() -> {
             if (error != null) {
@@ -301,7 +306,9 @@ public class FeedbackWidgetsPane {
 
     // ------------------- Manual report dialog -------------------
     private void openManualReportDialog(CountlyFeedbackWidget widget) {
-        if (!SdkUtil.requireSdk(log)) return;
+        if (!SdkUtil.requireSdk(log)) {
+            return;
+        }
         Dialog<Void> dlg = new Dialog<>();
         dlg.setTitle("Report manually: " + widget.type + " / " + widget.name);
 
@@ -352,7 +359,9 @@ public class FeedbackWidgetsPane {
 
     // ------------------- URL interception -------------------
     private void interceptUrl(String url) {
-        if (url == null || url.isEmpty()) return;
+        if (url == null || url.isEmpty()) {
+            return;
+        }
 
         String host = safeHost(url);
         boolean isCommHost = FeedbackHttp.COMM_HOST.equals(host);
@@ -411,7 +420,9 @@ public class FeedbackWidgetsPane {
 
     private static boolean queryFlagSet(String url, String key, String expected) {
         int q = url.indexOf('?');
-        if (q < 0) return false;
+        if (q < 0) {
+            return false;
+        }
         String query = url.substring(q + 1);
         String needle = key + "=" + expected;
         return query.contains(needle);
@@ -420,7 +431,9 @@ public class FeedbackWidgetsPane {
     private static Map<String, String> parseQuery(String url) {
         Map<String, String> out = new HashMap<>();
         int q = url.indexOf('?');
-        if (q < 0) return out;
+        if (q < 0) {
+            return out;
+        }
         String query = url.substring(q + 1);
         for (String part : query.split("&")) {
             int eq = part.indexOf('=');

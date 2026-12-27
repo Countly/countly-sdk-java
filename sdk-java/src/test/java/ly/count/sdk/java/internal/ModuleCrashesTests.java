@@ -342,9 +342,6 @@ public class ModuleCrashesTests {
 
     public static class TestCrashProcessor implements CrashProcessor {
 
-        public TestCrashProcessor() {
-        }
-
         @Override
         public Crash process(Crash crash) {
             return null;

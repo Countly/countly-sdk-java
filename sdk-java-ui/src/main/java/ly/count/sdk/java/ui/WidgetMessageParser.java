@@ -21,7 +21,7 @@ public class WidgetMessageParser {
      * @return the parsed signal, or {@code null} when the payload is not a widget command
      */
     public static WidgetAction parse(String json) {
-        if (json == null || json.trim().isEmpty()) {
+        if (json == null || json.isBlank()) {
             return null;
         }
 

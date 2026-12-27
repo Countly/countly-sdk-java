@@ -82,7 +82,7 @@ final class FxTestToolkit {
         try {
             Platform.startup(ready::countDown);
             await(ready, "the JavaFX toolkit to start");
-        } catch (IllegalStateException alreadyRunning) {
+        } catch (IllegalStateException ignored) {
             // Another test class in this JVM got there first.
         }
 

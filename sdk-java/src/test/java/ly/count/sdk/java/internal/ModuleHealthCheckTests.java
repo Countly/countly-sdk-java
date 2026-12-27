@@ -326,7 +326,7 @@ public class ModuleHealthCheckTests {
         counter.recordUsage("events", "");
         counter.recordLogCode("w730", "views");
         counter.recordLogCode("w720", "events");
-        counter.recordLogCode("w101", 70000);
+        counter.recordLogCode("w101", 70_000);
         counter.recordLogCode("w101", 1);
 
         JSONObject snapshot = counter.snapshot();

@@ -111,10 +111,8 @@ public class InternalConfig extends Config {
     }
 
     public DID setDeviceId(DID id) {
-        if (id == null) {
-            if (configLog != null) {
-                configLog.e("DID cannot be null");
-            }
+        if (id == null && configLog != null) {
+            configLog.e("DID cannot be null");
         }
         DID old = getDeviceId();
         if (old != null) {

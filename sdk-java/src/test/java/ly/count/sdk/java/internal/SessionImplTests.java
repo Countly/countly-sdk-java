@@ -42,7 +42,7 @@ public class SessionImplTests {
     @Test
     public void constructor() {
         Countly.instance().init(TestUtils.getConfigSessions());
-        assertEquals(new Long(12_345L), createSessionImpl(12_345L).getId());
+        assertEquals(Long.valueOf(12_345L), createSessionImpl(12_345L).getId());
     }
 
     /**
@@ -513,7 +513,7 @@ public class SessionImplTests {
     @Test
     public void hashCode_id() {
         Countly.instance().init(TestUtils.getConfigSessions());
-        assertEquals(new Long(12_345L).hashCode(), createSessionImpl(12_345L).hashCode());
+        assertEquals(Long.valueOf(12_345L).hashCode(), createSessionImpl(12_345L).hashCode());
     }
 
     /**
@@ -534,8 +534,8 @@ public class SessionImplTests {
         session2.updated = session.updated;
         session2.ended = session.ended;
         session2.addParam("test", "value");
-        session.id = 12345L;
-        session2.id = 12345L;
+        session.id = 12_345L;
+        session2.id = 12_345L;
         Assert.assertTrue(session.equals(session2));
     }
 

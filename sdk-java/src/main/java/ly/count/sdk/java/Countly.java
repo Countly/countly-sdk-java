@@ -60,6 +60,7 @@ public class Countly implements Usage {
     }
 
     public Countly() {
+        super();
     }
 
     /**
@@ -170,12 +171,11 @@ public class Countly implements Usage {
             }
             cly.sdk.stop(clearData);
             SingletonHolder.empty();
-        } else {
-            //todo fix in the future
-            //if(cly.L != null) {
-            //    cly.L.e("[Countly] Countly isn't initialized to stop it");
-            //}
         }
+        //todo fix in the future
+        //if(cly.L != null) {
+        //    cly.L.e("[Countly] Countly isn't initialized to stop it");
+        //}
     }
 
     /**

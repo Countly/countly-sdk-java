@@ -23,7 +23,7 @@ import ly.count.sdk.java.internal.SDKCore;
  * ({@code myapp://...}), because a content block's whole purpose can be to deep link back into the
  * host application.
  */
-class ExternalBrowser {
+final class ExternalBrowser {
 
     /**
      * Schemes that are never opened, matching the Countly Android SDK's list exactly. A link comes
@@ -126,7 +126,7 @@ class ExternalBrowser {
      * @return {@code true} when the link was handed to the desktop
      */
     static boolean open(String url) {
-        if (url == null || url.trim().isEmpty()) {
+        if (url == null || url.isBlank()) {
             return false;
         }
 
@@ -327,7 +327,7 @@ class ExternalBrowser {
      */
     static List<String[]> linuxLaunchers(String url, String browserEnv, String defaultBrowserDesktopId) {
         List<String[]> launchers = new ArrayList<>();
-        if (browserEnv != null && !browserEnv.trim().isEmpty()) {
+        if (browserEnv != null && !browserEnv.isBlank()) {
             // BROWSER may hold several, colon separated, each possibly with a %s placeholder.
             for (String candidate : browserEnv.split(":")) {
                 String trimmed = candidate.trim();

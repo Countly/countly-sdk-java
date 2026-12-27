@@ -453,7 +453,7 @@ public class ContentScenarioTests {
                     }
                     Files.write(new File(dir, "card-" + variant + ".ppm").toPath(), body.toByteArray());
                 }
-            } catch (Throwable t) {
+            } catch (Throwable ignored) {
                 // The counts below are the evidence; the file is a convenience.
             }
 

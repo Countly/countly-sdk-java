@@ -173,7 +173,8 @@ public class Device {
      * @return currently available disk space in Mb
      */
     public Long getDiskAvailable() {
-        long total = 0, free = 0;
+        long total = 0;
+        long free = 0;
         for (File f : File.listRoots()) {
             total += f.getTotalSpace();
             free += f.getUsableSpace();
