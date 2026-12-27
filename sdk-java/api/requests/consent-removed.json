@@ -144,6 +144,32 @@
       "av": "<masked>",
       "consent": {
         "content": false,
+        "crashes": true,
+        "events": true,
+        "feedback": false,
+        "location": false,
+        "remote-config": false,
+        "sessions": true,
+        "users": false,
+        "views": true
+      },
+      "device_id": "parity-device-001",
+      "dow": "<masked>",
+      "hour": "<masked>",
+      "sdk_name": "java-native",
+      "sdk_version": "<masked>",
+      "t": "0",
+      "timestamp": "<masked>",
+      "tz": "<masked>"
+    }
+  },
+  {
+    "path": "/i",
+    "params": {
+      "app_key": "parity-app-key",
+      "av": "<masked>",
+      "consent": {
+        "content": false,
         "crashes": false,
         "events": false,
         "feedback": false,

@@ -321,6 +321,7 @@ public class RequestScenarioTests {
             Countly.instance().crashes().addCrashBreadcrumb("with the consent");
             settle();
             Countly.instance().userProfile().setProperty("late", 1);
+            Countly.onConsentRemoval(Config.Feature.UserProfiles);
             Countly.onConsentRemoval(features);
             Countly.instance().views().startView("After");
             Countly.instance().events().endEvent("timed");
