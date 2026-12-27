@@ -205,8 +205,8 @@ public class ModuleEvents extends ModuleBase {
         L.d("[ModuleEvents] recordEventInternal, Recording event with key: [" + key + "] and provided event ID of:[" + eventIdOverride + "] and segmentation with:[" + (segmentation == null ? "null" : segmentation.size()) + "] keys");
 
         Utils.removeInvalidDataFromSegments(segmentation, L);
-        sum = finiteOrNull(sum, "sum");
-        dur = finiteOrNull(dur, "duration");
+        Double validSum = finiteOrNull(sum, "sum");
+        Double validDuration = finiteOrNull(dur, "duration");
 
         if (isCustomEvent) {
             key = UtilsInternalLimits.truncateKey(key, configProvider.getMaxKeyLength(), L, "[ModuleEvents] recordEventInternal");
@@ -236,7 +236,7 @@ public class ModuleEvents extends ModuleBase {
             previousEventId = eventId;
         }
 
-        addEventToQueue(new EventImpl(key, count, sum, dur, segmentation, L, eventId, pvid, cvid, previousEventIdToSend));
+        addEventToQueue(new EventImpl(key, count, validSum, validDuration, segmentation, L, eventId, pvid, cvid, previousEventIdToSend));
         notifyContentTrigger(keyAsGiven, eventId, segmentation);
     }
 

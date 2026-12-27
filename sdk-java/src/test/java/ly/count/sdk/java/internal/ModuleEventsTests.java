@@ -651,9 +651,8 @@ public class ModuleEventsTests {
     @Test
     public void recordEvent_numbersThatAreNotFinite() {
         init(TestUtils.getConfigEvents(4));
-        Map<String, Object> segmentation = TestUtils.map("nan", Double.NaN, "infinite", Float.NEGATIVE_INFINITY, "price", 1.5,
-            "huge", new BigDecimal("1e400"), "list", Arrays.asList(1, Double.POSITIVE_INFINITY));
-        Countly.instance().events().recordEvent("with_them", segmentation, 1, Double.NaN, Double.POSITIVE_INFINITY);
+        Countly.instance().events().recordEvent("with_them", TestUtils.map("nan", Double.NaN, "infinite", Float.NEGATIVE_INFINITY, "price", 1.5,
+            "huge", new BigDecimal("1e400"), "list", Arrays.asList(1, Double.POSITIVE_INFINITY)), 1, Double.NaN, Double.POSITIVE_INFINITY);
         Countly.instance().events().recordEvent("later");
         moduleEvents.addEventsToRequestQ(null);
 

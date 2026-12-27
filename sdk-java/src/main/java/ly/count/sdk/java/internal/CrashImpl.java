@@ -137,11 +137,15 @@ public class CrashImpl implements Crash, Storable {
 
     protected CrashImpl addSegments(Map<String, Object> segments) {
         if (segments != null && !segments.isEmpty()) {
-            Map<String, Object> finite = new HashMap<>(segments);
-            if (finite.values().removeIf(Utils::isNotFinite)) {
-                L.w("[CrashImpl] addSegments, a number that is not finite is left out of the segmentation");
-            }
-            return add("_custom", new JSONObject(finite));
+            JSONObject custom = new JSONObject();
+            segments.forEach((key, value) -> {
+                if (Utils.isNotFinite(value)) {
+                    L.w("[CrashImpl] addSegments, the value of [" + key + "] is not a finite number, it is left out");
+                } else {
+                    custom.put(key, JSONObject.wrap(value));
+                }
+            });
+            return add("_custom", custom);
         }
         return this;
     }
