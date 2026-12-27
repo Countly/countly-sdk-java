@@ -14,6 +14,7 @@
 * Mitigated an issue where the previous event of a custom event could be an internal one, and the first custom event had no previous event ID.
 * Mitigated an issue where lists in the segmentation of events and views were removed. Their strings, numbers and booleans are now sent.
 * Mitigated an issue where a web address given as the user property "picture" was ignored.
+* Mitigated an issue where different changes of one user property before a save, such as "setProperty" and "increment", lost some of them, and "setOnce" kept its last value.
 * Mitigated an issue where events recorded before the end of a session were sent after it.
 * Mitigated an issue where the server did not know the consents of a user. While consent is required, the SDK now sends them after initialization, after each change and for each new user.
 * Mitigated an issue where, while consent was required, user properties were sent without the "UserProfiles" consent.
