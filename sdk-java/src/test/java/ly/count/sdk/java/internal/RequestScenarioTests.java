@@ -334,6 +334,11 @@ public class RequestScenarioTests {
             Countly.instance().events().endEvent("timed");
             Countly.instance().userProfile().save();
             Countly.instance().crashes().recordHandledException(new Exception("after all"));
+            Countly.onConsentRemoval(Config.Feature.Sessions);
+            Countly.onConsent(Config.Feature.Sessions);
+            Countly.session().begin();
+            //the end of a session has no duration when less than a second passed
+            Thread.sleep(1100);
             Countly.session().end();
         });
     }

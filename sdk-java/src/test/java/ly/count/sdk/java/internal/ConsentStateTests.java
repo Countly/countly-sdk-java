@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Stream;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
 import org.json.JSONObject;
@@ -54,6 +55,26 @@ public class ConsentStateTests {
         Countly.onConsentRemoval(Config.Feature.Sessions);
 
         Assert.assertEquals(Arrays.asList("consent []", "consent [events, sessions]", "begin_session", "end_session", "consent [events]"), requests());
+    }
+
+    /**
+     * Every consent removed in one call, while a view runs and a user property waits for its save
+     * the end of the view should be sent before the end of the session, and the user property not at all
+     */
+    @Test
+    public void removal_endsTheViewsBeforeTheSession() {
+        Config.Feature[] features = {Config.Feature.Sessions, Config.Feature.Events, Config.Feature.Views, Config.Feature.UserProfiles};
+        Countly.instance().init(config().enableFeatures(features).setRequiresConsent(true));
+        Countly.onConsent(features);
+        Countly.instance().views().startView("Home");
+        Countly.instance().userProfile().setProperty("waits", 1);
+        Countly.onConsentRemoval(features);
+
+        Assert.assertEquals(Arrays.asList("consent []", "consent [events, sessions, users, views]", "begin_session", "events", "end_session", "consent []"), requests());
+        List<EventImpl> views = TestUtils.readEventsFromRequest(3, TestUtils.DEVICE_ID);
+        Assert.assertEquals(2, views.size());
+        Assert.assertTrue(views.get(0).segmentation.containsKey("visit"));
+        Assert.assertFalse(views.get(1).segmentation.containsKey("visit"));
     }
 
     /**
@@ -129,7 +150,7 @@ public class ConsentStateTests {
             if (request.containsKey("consent")) {
                 result.add("consent " + featuresWithConsent(request.get("consent")));
             } else {
-                result.add(request.containsKey("begin_session") ? "begin_session" : request.containsKey("end_session") ? "end_session" : request.keySet().toString());
+                result.add(Stream.of("begin_session", "end_session", "events").filter(request::containsKey).findFirst().orElse(request.keySet().toString()));
             }
         }
         return result;

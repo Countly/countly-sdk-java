@@ -378,10 +378,11 @@ public class CountlyFacadeTests {
         Countly.instance().views().startView("third");
 
         List<EventImpl> queued = TestUtils.getCurrentEQ();
-        Assert.assertEquals(Arrays.asList(ModuleViews.KEY_VIEW_EVENT, "without_views", ModuleViews.KEY_VIEW_EVENT, "with_views", ModuleViews.KEY_VIEW_EVENT), TestUtils.keysInEQ());
-        Assert.assertTrue(Utils.isEmptyOrNull(queued.get(1).cvid));
-        Assert.assertEquals(second, queued.get(3).cvid);
-        Assert.assertEquals(second, queued.get(4).pvid);
+        //the first view ends when its consent is removed
+        Assert.assertEquals(Arrays.asList(ModuleViews.KEY_VIEW_EVENT, ModuleViews.KEY_VIEW_EVENT, "without_views", ModuleViews.KEY_VIEW_EVENT, "with_views", ModuleViews.KEY_VIEW_EVENT), TestUtils.keysInEQ());
+        Assert.assertTrue(Utils.isEmptyOrNull(queued.get(2).cvid));
+        Assert.assertEquals(second, queued.get(4).cvid);
+        Assert.assertEquals(second, queued.get(5).pvid);
     }
 
     /**

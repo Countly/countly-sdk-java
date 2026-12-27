@@ -59,14 +59,11 @@ public class ModuleEvents extends ModuleBase {
         super.deviceIdChanged(oldDeviceId, withMerge);
         L.d("[ModuleEvents] deviceIdChanged: oldDeviceId = " + oldDeviceId + ", withMerge = " + withMerge);
         if (!withMerge) {
-            //the new device ID is already set, so the events ended here are sent below under the old one, never on their own
+            L.d("[ModuleEvents] deviceIdChanged, clearing [" + timedEvents.size() + "] running timed events of the previous user");
+            timedEvents.clear();
+            //the new device ID is already set, so the views ended here are sent below under the old one, never on their own
             threadEndingEventsOfThePreviousDeviceId = Thread.currentThread();
             try {
-                for (Map.Entry<String, EventImpl> timedEventEntry : timedEvents.entrySet()) {
-                    L.d("[ModuleEvents] deviceIdChanged, Ending timed event: [" + timedEventEntry.getKey() + "]");
-                    endEventInternal(timedEventEntry.getKey(), timedEventEntry.getValue().segmentation, timedEventEntry.getValue().count, timedEventEntry.getValue().sum);
-                }
-
                 ModuleViews viewsModule = internalConfig.sdk.module(ModuleViews.class);
                 if (viewsModule != null) {
                     viewsModule.stopAllViewsInternal(null);

@@ -88,17 +88,6 @@
       "events": [
         {
           "count": 1,
-          "cvid": "<masked>",
-          "dow": "<masked>",
-          "dur": "<masked>",
-          "hour": "<masked>",
-          "id": "<masked>",
-          "key": "timed",
-          "peid": "<masked>",
-          "timestamp": "<masked>"
-        },
-        {
-          "count": 1,
           "dow": "<masked>",
           "dur": "<masked>",
           "hour": "<masked>",
@@ -224,7 +213,6 @@
         "_disk_current": "<masked>",
         "_disk_total": "<masked>",
         "_error": "<masked>",
-        "_logs": "step of the old user",
         "_manufacture": "<masked>",
         "_muted": "<masked>",
         "_nonfatal": true,

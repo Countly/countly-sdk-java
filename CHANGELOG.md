@@ -1,5 +1,6 @@
 ## XX.XX.XX
 * ! Minor breaking change ! Sessions of users without the location consent now begin with an empty location, so the server no longer finds their location by the IP address. The same applies while location tracking is turned off in SDK behavior settings.
+* ! Minor breaking change ! Timed events that run when the device ID changes without merge are now cleared. Before, they were ended and sent for the previous user.
 
 * Added "enableTempConsentMode()" init config method to record in memory until the user gives or removes consent.
 * Added "giveAllConsents()" and "removeAllConsents()" to "Countly" to give or remove the consent for all features at once.
@@ -26,6 +27,9 @@
 * Mitigated an issue where an empty key in the metrics given to "setMetricOverride" stopped the initialization with an exception.
 * Mitigated an issue where the IP address given with the location had no effect.
 * Mitigated an issue where the location stayed off after SDK behavior settings turned location tracking on again.
+* Mitigated an issue where running views recorded no end, and so no duration, when the "Views" consent was removed.
+* Mitigated an issue where events that were not sent yet were lost when the "Events" consent was removed.
+* Mitigated an issue where a crash report could carry the breadcrumbs of the previous user after a device ID change without merge.
 
 ## 26.12.0
 * !! Major breaking change !! New versions of `ly.count.sdk:java` and `ly.count.sdk:java-ui` are published at `https://maven.countly.com` instead of Maven Central. Add the repository once.

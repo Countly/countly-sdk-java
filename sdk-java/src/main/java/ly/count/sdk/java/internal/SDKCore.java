@@ -336,12 +336,14 @@ public class SDKCore {
     }
 
     /**
-     * Removes the consent for features: ends the session, erases the location and stops the features, each when it is among them.
+     * Removes the consent for features: ends the views and the session, erases the location and stops the features, each when it
+     * is among them.
      *
      * @param config configuration of the running SDK
      * @param noConsent consents to remove
      */
     private void removeConsent(final InternalConfig config, int noConsent) {
+        endViewsWithTheirConsent(noConsent);
         if (removingConsent(noConsent, CoreFeature.Sessions)) {
             SessionImpl session = module(ModuleSessions.class).getSession();
             if (session != null && session.isActive()) {
@@ -370,6 +372,28 @@ public class SDKCore {
                 existing.stop(config, true);
                 modules.remove(feature.getIndex());
             }
+        }
+    }
+
+    /**
+     * Ends the running views when their consent is removed. Called while every feature still has its consent. User properties
+     * that wait for their save go first when they lose their consent too, as an event would save them. The queued events are
+     * sent when the feature that holds them stops.
+     *
+     * @param noConsent consents to remove
+     */
+    private void endViewsWithTheirConsent(int noConsent) {
+        ModuleUserProfile userProfile = module(ModuleUserProfile.class);
+        if (userProfile != null && removingConsent(noConsent, CoreFeature.UserProfiles)) {
+            userProfile.clearInternal();
+        }
+        ModuleViews views = module(ModuleViews.class);
+        if (views != null && removingConsent(noConsent, CoreFeature.Views)) {
+            views.stopAllViewsInternal(null);
+        }
+        ModuleEvents events = module(ModuleEvents.class);
+        if (events != null && removingConsent(noConsent, CoreFeature.Events)) {
+            events.checkEventQueueToSend(true);
         }
     }
 

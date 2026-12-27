@@ -685,29 +685,30 @@ public class ModuleConfigurationTests {
     }
 
     /**
-     * A journey trigger that a device ID change without merge ends is sent with the other events of
-     * the previous device ID, under that ID.
+     * A journey trigger view that a device ID change without merge ends is sent with the other events
+     * of the previous device ID, under that ID.
      * <p>
-     * Verifies with {@code checkout} as a journey trigger and networking off that ending a timed
-     * {@code checkout} on the change does not send the queue under the new ID: the queued event and
-     * the trigger are stored in one request that carries the previous device ID, and that request
-     * refreshes no content zone for the new device ID.
+     * Verifies with {@code checkout} as a journey trigger and networking off that ending the view on
+     * the change does not send the queue under the new ID: the queued event and both events of the
+     * view are stored in one request that carries the previous device ID, and that request refreshes
+     * no content zone for the new device ID.
      */
     @Test
     public void journeyTrigger_endedByADeviceIdChange_isSentUnderThePreviousDeviceId() {
-        server.respondWith(new ServerConfigBuilder().journeyTriggerEvents(names("checkout")).eventQueueSize(100).networking(false));
-        init(TestUtils.getConfigSdkBehaviorSettings().enableFeatures(Config.Feature.Events));
+        server.respondWith(new ServerConfigBuilder().journeyTriggerViews(names("checkout")).eventQueueSize(100).networking(false));
+        init(TestUtils.getConfigSdkBehaviorSettings().enableFeatures(Config.Feature.Events, Config.Feature.Views));
 
+        Countly.instance().views().startView("checkout");
         Countly.instance().events().recordEvent("old_user_event");
-        Countly.instance().events().startEvent("checkout");
         Countly.instance().deviceId().changeWithoutMerge("new_device_id");
         TestUtils.letTheClockCatchUp();
 
         Assert.assertEquals(1, TestUtils.getCurrentRQ().length);
         List<EventImpl> events = TestUtils.readEventsFromRequest(0, TestUtils.DEVICE_ID);
-        Assert.assertEquals(2, events.size());
-        Assert.assertEquals("old_user_event", events.get(0).key);
-        Assert.assertEquals("checkout", events.get(1).key);
+        Assert.assertEquals(3, events.size());
+        Assert.assertEquals("old_user_event", events.get(1).key);
+        Assert.assertEquals("checkout", events.get(2).segmentation.get("name"));
+        Assert.assertFalse(events.get(2).segmentation.containsKey("visit"));
     }
 
     /**
