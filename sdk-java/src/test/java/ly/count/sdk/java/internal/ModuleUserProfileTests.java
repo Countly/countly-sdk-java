@@ -1,14 +1,18 @@
 package ly.count.sdk.java.internal;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
+import java.util.stream.Collectors;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
 import ly.count.sdk.java.User;
+import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
@@ -76,6 +80,121 @@ public class ModuleUserProfileTests {
             }
         }
         Assert.assertEquals(Collections.singletonList("{\"custom\":{\"plan\":\"gold\"}}"), details);
+    }
+
+    /**
+     * What was changed but not saved before a device ID change without merge belongs to the old user, also when the
+     * application sends the user properties itself. Nothing of it waits for the new user.
+     */
+    @Test
+    public void deviceIdChange_withoutMerge_savesTheChangesOfTheOldUser() {
+        for (Config config : new Config[] { TestUtils.getBaseConfig(), TestUtils.getBaseConfig().disableAutoSendUserProperties() }) {
+            TestUtils.createCleanTestState();
+            Countly.instance().init(config);
+            String oldUser = Countly.instance().deviceId().getID();
+            Countly.instance().userProfile().setProperty("color", "red");
+            Countly.instance().userProfile().incrementBy("visits", 2);
+
+            Countly.instance().deviceId().changeWithoutMerge("new_user");
+            Countly.instance().userProfile().setProperty("size", 1);
+            Countly.instance().userProfile().save();
+
+            Assert.assertEquals(Arrays.asList(
+                oldUser + " {color=red, visits={$inc=2}}", "new_user {size=1}"), customPropertiesByUser());
+            Countly.instance().halt();
+        }
+    }
+
+    /**
+     * With merge both IDs are the same user, so what waits is sent under the new ID.
+     */
+    @Test
+    public void deviceIdChange_withMerge_keepsTheChanges() {
+        Countly.instance().init(TestUtils.getBaseConfig());
+        Countly.instance().userProfile().setProperty("color", "red");
+        Countly.instance().deviceId().changeWithMerge("same_user");
+        Countly.instance().userProfile().save();
+
+        Assert.assertEquals(Collections.singletonList("same_user {color=red}"), customPropertiesByUser());
+    }
+
+    /**
+     * @return the custom properties of every queued request with user details, each after its device ID
+     */
+    private static List<String> customPropertiesByUser() {
+        return Arrays.stream(TestUtils.getCurrentRQ())
+            .filter(request -> request.containsKey("user_details"))
+            .map(request -> request.get("device_id") + " "
+                + new TreeMap<>(new JSONObject(request.get("user_details")).getJSONObject("custom").toMap()))
+            .collect(Collectors.toList());
+    }
+
+    /**
+     * While consent is required, user properties need the "UserProfiles" consent. Changes made before it is given are
+     * ignored, also once it is given, and nothing is sent for them, whichever other consent is given.
+     */
+    @Test
+    public void changesWithoutTheConsent_areIgnored() {
+        Countly.instance().init(TestUtils.getBaseConfig().enableFeatures(Config.Feature.UserProfiles, Config.Feature.Events, Config.Feature.Sessions).setRequiresConsent(true));
+        Countly.instance().userProfile().setProperty("early", 1);
+        Countly.instance().userProfile().increment("early_visits");
+        Countly.instance().userProfile().save();
+
+        Countly.onConsent(Config.Feature.Sessions, Config.Feature.Events);
+        Countly.instance().userProfile().setProperty("still_early", 1);
+        Countly.instance().events().recordEvent("consented");
+        Countly.session().end();
+        Assert.assertEquals(Collections.emptyList(), sentCustomProperties());
+
+        Countly.onConsent(Config.Feature.UserProfiles);
+        Countly.instance().userProfile().setProperty("late", 1);
+        Countly.instance().userProfile().save();
+        Assert.assertEquals(Collections.singletonList("{\"late\":1}"), sentCustomProperties());
+    }
+
+    /**
+     * Without required consent the user properties work as before, also when the feature is not enabled.
+     */
+    @Test
+    public void consentNotRequired_theFeatureNeedNotBeEnabled() {
+        Countly.instance().init(new Config(TestUtils.SERVER_URL, TestUtils.SERVER_APP_KEY, TestUtils.getTestSDirectory()).setCustomDeviceId("user").enableFeatures(Config.Feature.Events));
+        Countly.instance().userProfile().setProperty("plan", "gold");
+        Countly.instance().userProfile().save();
+        Assert.assertEquals(Collections.singletonList("{\"plan\":\"gold\"}"), sentCustomProperties());
+    }
+
+    /**
+     * @return the custom properties of every queued request with user details
+     */
+    private static List<String> sentCustomProperties() {
+        List<String> found = new ArrayList<>();
+        for (Map<String, String> request : TestUtils.getCurrentRQ()) {
+            if (request.containsKey("user_details")) {
+                found.add(new JSONObject(request.get("user_details")).getJSONObject("custom").toString());
+            }
+        }
+        return found;
+    }
+
+    /**
+     * JSON has no NaN and no infinity. A change with such a number is ignored, an earlier one of the same property stays, and
+     * the other changes are sent.
+     */
+    @Test
+    public void numbersThatAreNotFinite_areIgnored() {
+        Countly.instance().init(TestUtils.getBaseConfig());
+        Countly.instance().userProfile().setProperty("score", 5);
+        Countly.instance().userProfile().setProperty("score", Double.NaN);
+        Countly.instance().userProfile().setProperties(TestUtils.map("infinite", Float.POSITIVE_INFINITY, "plan", "gold"));
+        Countly.instance().userProfile().setProperty("values", new Object[] { 1, Double.NaN });
+        Countly.instance().userProfile().multiply("factor", Double.NaN);
+        Countly.instance().userProfile().saveMax("top", Double.POSITIVE_INFINITY);
+        Countly.instance().userProfile().saveMin("low", Double.NEGATIVE_INFINITY);
+        Countly.instance().userProfile().push("list", Double.NaN);
+        Countly.instance().userProfile().save();
+
+        JSONObject details = new JSONObject(TestUtils.getCurrentRQ()[0].get("user_details"));
+        Assert.assertEquals("{plan=gold, score=5, values=[1]}", new TreeMap<>(details.getJSONObject("custom").toMap()).toString());
     }
 
     /**
@@ -278,7 +397,7 @@ public class ModuleUserProfileTests {
     /**
      * "setOnce" with multiple calls
      * Validating that multiple calls to setOnce with same key will result in only one key in the request
-     * Last calls' value should be the one in the request
+     * First calls' value should be the one in the request, as the server would keep it too
      */
     @Test
     public void setOnce() {
@@ -287,6 +406,28 @@ public class ModuleUserProfileTests {
         Countly.instance().userProfile().setOnce(TestUtils.eKeys[0], TestUtils.eKeys[1]);
         Countly.instance().userProfile().save();
         UserEditorTests.validateUserDetailsRequestInRQ(TestUtils.map("user_details", UserEditorTests.c(
-            UserEditorTests.opJson(TestUtils.eKeys[0], "$setOnce", TestUtils.eKeys[1]))));
+            UserEditorTests.opJson(TestUtils.eKeys[0], "$setOnce", 56))));
+    }
+
+    /**
+     * The server cannot apply two different changes to one property in one request. So a different change of a property that
+     * has one pending sends the pending ones first, and all changes arrive in the order of the calls.
+     */
+    @Test
+    public void differentChangesOfOneProperty_arriveInTheirOrder() {
+        Countly.instance().init(TestUtils.getBaseConfig().disableAutoSendUserProperties());
+        Countly.instance().userProfile().setProperty("score", 1);
+        Countly.instance().userProfile().increment("score");
+        Countly.instance().userProfile().incrementBy("score", 2);
+        Countly.instance().userProfile().setProperty("score", 5);
+        Countly.instance().userProfile().push("list", "x");
+        Countly.instance().userProfile().pull("list", "x");
+        Countly.instance().userProfile().setProperty("other", true);
+        Countly.instance().userProfile().save();
+
+        String sent = Arrays.stream(TestUtils.getCurrentRQ())
+            .map(request -> new TreeMap<>(new JSONObject(request.get("user_details")).getJSONObject("custom").toMap()).toString())
+            .collect(Collectors.joining(", "));
+        Assert.assertEquals("{score=1}, {score={$inc=3}}, {list={$push=x}, score=5}, {list={$pull=x}, other=true}", sent);
     }
 }

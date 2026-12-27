@@ -64,7 +64,6 @@ public class ViewImplTests {
         segmentations.put("name", TestUtils.keysValues[0]);
         segmentations.put("visit", "1");
         segmentations.put("segment", TestUtils.getOS());
-        segmentations.put("start", "1");
         TestUtils.validateEventInEQ("[CLY]_view", segmentations, 1, 0.0, null, 0, 1, TestUtils.keysValues[0], "", null, null);
     }
 
@@ -129,7 +128,6 @@ public class ViewImplTests {
         segmentations.put("name", TestUtils.keysValues[0]);
         segmentations.put("visit", "1");
         segmentations.put("segment", TestUtils.getOS());
-        segmentations.put("start", "1");
         TestUtils.validateEventInEQ("[CLY]_view", segmentations, 1, 0.0, null, 0, 1, TestUtils.keysValues[0], "", null, null);
 
         segmentations.remove("start");
@@ -159,7 +157,6 @@ public class ViewImplTests {
         segmentations.put("name", TestUtils.keysValues[0]);
         segmentations.put("visit", "1");
         segmentations.put("segment", TestUtils.getOS());
-        segmentations.put("start", "1");
         TestUtils.validateEventInEQ("[CLY]_view", segmentations, 1, 0.0, null, 0, 1, TestUtils.keysValues[0], "", null, null);
 
         segmentations.remove("start");

@@ -9,13 +9,19 @@
 * Added "recordMetrics" to "Countly" to send the device metrics without a session.
 
 * Mitigated an issue where the end of a view that was open during a device ID change without merge was sent for the new user.
+* Mitigated an issue where user properties that were not saved before a device ID change without merge were sent for the new user.
 * Mitigated an issue where events sent by content were recorded without their duration, which left the average visible time of in-app messages and the average completion time of surveys empty.
 * Mitigated an issue where events recorded on several threads at the same time could be lost.
+* Mitigated an issue where an event with a count below 1 was not recorded, and one with a negative duration kept it.
 * Mitigated an issue where the previous event of a custom event could be an internal one, and the first custom event had no previous event ID.
 * Mitigated an issue where lists in the segmentation of events and views were removed. Their strings, numbers and booleans are now sent.
+* Mitigated an issue where a "NaN" or an infinite number in an event stopped the sending of all later events, and one in a user property or a crash threw an exception or lost the data.
 * Mitigated an issue where a web address given as the user property "picture" was ignored.
+* Mitigated an issue where different changes of one user property before a save, such as "setProperty" and "increment", lost some of them, and "setOnce" kept its last value.
 * Mitigated an issue where events recorded before the end of a session were sent after it.
+* Mitigated an issue where only the first view after the initialization was marked as the first view of a session, also when no session was running.
 * Mitigated an issue where the server did not know the consents of a user. While consent is required, the SDK now sends them after initialization, after each change and for each new user.
+* Mitigated an issue where, while consent was required, user properties were sent without the "UserProfiles" consent.
 * Mitigated an issue where users whose device ID the app provides were not counted as identified on the dashboard.
 * Mitigated an issue where an empty key in the metrics given to "setMetricOverride" stopped the initialization with an exception.
 

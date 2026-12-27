@@ -151,8 +151,9 @@ public class ModuleConfigurationLimitsTests {
     @Test
     public void views_nameAndSegmentationAreCut_whileTheKeysTheSdkAddsAreNeitherCutNorCounted() {
         server.respondWith(smallLimits());
-        init(configWithWarnings().enableFeatures(Config.Feature.Events, Config.Feature.Views).setEventQueueSizeToSend(100));
+        init(configWithWarnings().enableFeatures(Config.Feature.Sessions, Config.Feature.Events, Config.Feature.Views).setEventQueueSizeToSend(100));
         String platform = SDKCore.instance.config.getSdkPlatform();
+        Countly.session().begin();
         Countly.instance().views().setGlobalViewSegmentation(TestUtils.map("global_key", "global_value"));
 
         String viewId = Countly.instance().views().startView("SettingsScreen", TestUtils.map("visitor_type", "returning", "aa_first", 1));
@@ -182,7 +183,7 @@ public class ModuleConfigurationLimitsTests {
         Assert.assertEquals("1", queued.get(1).segmentation.get(ModuleViews.KEY_VISIT));
         assertEvent(queued.get(2), ModuleViews.KEY_VIEW_EVENT, TestUtils.map("globa", "global",
             ModuleViews.KEY_NAME, "Profi", ModuleViews.KEY_SEGMENT, platform));
-        Assert.assertEquals(1, TestUtils.getCurrentRQ().length);
+        Assert.assertEquals(2, TestUtils.getCurrentRQ().length);
     }
 
     /**
@@ -585,7 +586,6 @@ public class ModuleConfigurationLimitsTests {
         Map<String, Object> viewStart = new HashMap<>(queued.get(2).segmentation);
         Assert.assertEquals(longKey, viewStart.remove(ModuleViews.KEY_NAME));
         Assert.assertEquals("1", viewStart.remove(ModuleViews.KEY_VISIT));
-        Assert.assertEquals("1", viewStart.remove(ModuleViews.KEY_START));
         Assert.assertNotNull(viewStart.remove(ModuleViews.KEY_SEGMENT));
         Assert.assertEquals(wide, viewStart);
         Map<String, Object> viewEnd = new HashMap<>(queued.get(3).segmentation);

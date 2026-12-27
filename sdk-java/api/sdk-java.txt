@@ -1048,7 +1048,6 @@ package ly.count.sdk.java.internal {
 
   public class ModuleUserProfile extends ly.count.sdk.java.internal.ModuleBase {
     method protected void clearInternal();
-    method public void deviceIdChanged(String!, boolean);
     method public void initFinished(ly.count.sdk.java.internal.InternalConfig!);
     method protected void saveInternal();
     method protected void setPropertiesInternal(Map<String!,Object!>);
@@ -1075,7 +1074,6 @@ package ly.count.sdk.java.internal {
     method public void deviceIdChanged(String!, boolean);
     method public String getCurrentViewId();
     method public String getPreviousViewId();
-    method protected void setFirstViewInternal(boolean);
     method public void updateGlobalViewSegmentationInternal(Map<String!,Object!>);
   }
 

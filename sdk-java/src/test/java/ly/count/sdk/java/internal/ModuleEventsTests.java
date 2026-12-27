@@ -134,17 +134,35 @@ public class ModuleEventsTests {
     }
 
     /**
-     * Recording an event with negative count
-     * "recordEvent" function should not create an event with given key and negative count
-     * in memory and cache queue should be empty
+     * An event with a count below 1 happened too, so it is recorded with the default count of 1
      */
     @Test
-    public void recordEvent_negativeCount() {
+    public void recordEvent_countBelowOne() {
         init(TestUtils.getConfigEvents(4));
 
-        TestUtils.validateEQSize(0, moduleEvents.eventQueue);
-        Countly.instance().events().recordEvent("recordEvent_negativeCount", -1);
-        TestUtils.validateEQSize(0, moduleEvents.eventQueue);
+        Countly.instance().events().recordEvent("negative", -1);
+        Countly.instance().events().recordEvent("zero", null, 0, 2.5, null);
+
+        List<EventImpl> events = TestUtils.getCurrentEQ();
+        Assert.assertEquals(2, events.size());
+        Assert.assertEquals(1, events.get(0).count);
+        Assert.assertEquals(1, events.get(1).count);
+        Assert.assertEquals(Double.valueOf(2.5), events.get(1).sum);
+    }
+
+    /**
+     * An event cannot last less than no time, so a negative duration is left out. The sum can be negative, for example for a
+     * refund.
+     */
+    @Test
+    public void recordEvent_negativeDuration() {
+        init(TestUtils.getConfigEvents(4));
+
+        Countly.instance().events().recordEvent("refund", null, 1, -9.99, -3.0);
+
+        EventImpl event = TestUtils.getCurrentEQ().get(0);
+        Assert.assertNull(event.duration);
+        Assert.assertEquals(Double.valueOf(-9.99), event.sum);
     }
 
     /**
@@ -642,6 +660,28 @@ public class ModuleEventsTests {
         Thread.sleep(2500); // wait for the tick
         RQ = TestUtils.getCurrentRQ();
         Assert.assertEquals(0, RQ.length);
+    }
+
+    /**
+     * JSON has no NaN and no infinity. Such a number is left out of an event, whose other values are sent, and the later
+     * events are sent too.
+     */
+    @Test
+    public void recordEvent_numbersThatAreNotFinite() {
+        init(TestUtils.getConfigEvents(4));
+        Countly.instance().events().recordEvent("with_them", TestUtils.map("nan", Double.NaN, "infinite", Float.NEGATIVE_INFINITY, "price", 1.5,
+            "huge", new BigDecimal("1e400"), "list", Arrays.asList(1, Double.POSITIVE_INFINITY)), 1, Double.NaN, Double.POSITIVE_INFINITY);
+        Countly.instance().events().recordEvent("later");
+        moduleEvents.addEventsToRequestQ(null);
+
+        JSONArray sent = new JSONArray(TestUtils.getCurrentRQ()[0].get("events"));
+        Assert.assertEquals(2, sent.length());
+        JSONObject withThem = sent.getJSONObject(0);
+        Assert.assertFalse(withThem.has("sum") || withThem.has("dur"));
+        JSONObject sentSegmentation = withThem.getJSONObject("segmentation");
+        Assert.assertEquals(TestUtils.map("price", 1.5, "huge", 1, "list", 1).keySet(), sentSegmentation.keySet());
+        Assert.assertEquals("[1]", sentSegmentation.getJSONArray("list").toString());
+        Assert.assertEquals("later", sent.getJSONObject(1).getString("key"));
     }
 
     private void validateTimedEventSize(int expectedQueueSize, int expectedTimedEventSize) {

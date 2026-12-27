@@ -72,7 +72,11 @@ public class ModuleUserProfile extends ModuleBase {
             object.put("$max", Math.max(object.optDouble("$max", (Double) value), (Double) value));
             json.put(key, object);
         }),
-        SET_ONCE((json, key, value) -> json.put(key, json.optJSONObject(key, new JSONObject()).put("$setOnce", value))),
+        SET_ONCE((json, key, value) -> {
+            JSONObject object = json.optJSONObject(key, new JSONObject());
+            object.put("$setOnce", object.opt("$setOnce") == null ? value : object.get("$setOnce"));
+            json.put(key, object);
+        }),
         PULL((json, key, value) -> json.put(key, json.optJSONObject(key, new JSONObject()).accumulate("$pull", value))),
         PUSH((json, key, value) -> json.put(key, json.optJSONObject(key, new JSONObject()).accumulate("$push", value))),
         PUSH_UNIQUE((json, key, value) -> json.put(key, json.optJSONObject(key, new JSONObject()).accumulate("$addToSet", value)));
@@ -315,14 +319,31 @@ public class ModuleUserProfile extends ModuleBase {
             return;
         }
 
+        if (Utils.isNotFinite(value)) {
+            L.w("[ModuleUserProfile] modifyCustomData, the value [" + value + "] of key [" + key + "] is not a finite number, ignoring the modification");
+            return;
+        }
+
         if (!UtilsListingFilters.applyUserPropertyFilter(key, internalConfig.getConfigurationProvider())) {
             L.w("[ModuleUserProfile] modifyCustomData, key [" + key + "] is filtered out by the user property filter of the SDK behavior settings, ignoring the modification");
             return;
         }
 
+        if (sets.containsKey(key) || ops.stream().anyMatch(op -> op.key.equals(key) && op.op != mod)) {
+            savePendingChangesFirst();
+        }
         ops.add(new OpParams(key, value, mod));
         applyCacheLimitToModifications();
         isSynced = false;
+    }
+
+    /**
+     * Sends the pending changes before a different change of a property that is among them. The server cannot apply both in one
+     * request, and this keeps the order of the calls.
+     */
+    private void savePendingChangesFirst() {
+        L.d("[ModuleUserProfile] savePendingChangesFirst, a property with a pending change gets a different one, saving the pending changes first");
+        saveInternal();
     }
 
     /**
@@ -345,13 +366,21 @@ public class ModuleUserProfile extends ModuleBase {
                 L.w("[ModuleUserProfile] setPropertiesInternal, key [" + key + "] is filtered out by the user property filter of the SDK behavior settings, it will not be set");
                 continue;
             }
-            accepted.put(key, entry.getValue());
+            Object value = entry.getValue();
+            if (Utils.isNotFinite(value)) {
+                L.w("[ModuleUserProfile] setPropertiesInternal, the value [" + value + "] of key [" + key + "] is not a finite number, it will not be set");
+                continue;
+            }
+            accepted.put(key, value instanceof Object[] ? Arrays.stream((Object[]) value).filter(item -> !Utils.isNotFinite(item)).toArray() : value);
         }
 
         if (accepted.isEmpty()) {
             return;
         }
 
+        if (ops.stream().anyMatch(op -> accepted.containsKey(op.key))) {
+            savePendingChangesFirst();
+        }
         sets.putAll(accepted);
         applyCacheLimitToCustomProperties();
         isSynced = false;
@@ -535,15 +564,6 @@ public class ModuleUserProfile extends ModuleBase {
     @Override
     protected void onTimer() {
         if (internalConfig.isAutoSendUserProperties()) {
-            saveInternal();
-        }
-    }
-
-    @Override
-    public void deviceIdChanged(String oldDeviceId, boolean withMerge) {
-        super.deviceIdChanged(oldDeviceId, withMerge);
-        L.d("[ModuleUserProfile] deviceIdChanged: oldDeviceId = " + oldDeviceId + ", withMerge = " + withMerge);
-        if (internalConfig.isAutoSendUserProperties() && !withMerge) {
             saveInternal();
         }
     }
