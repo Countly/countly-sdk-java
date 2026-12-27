@@ -18,6 +18,8 @@
 * Mitigated an issue where the server did not know the consents of a user. While consent is required, the SDK now sends them after initialization, after each change and for each new user.
 * Mitigated an issue where users whose device ID the app provides were not counted as identified on the dashboard.
 * Mitigated an issue where an empty key in the metrics given to "setMetricOverride" stopped the initialization with an exception.
+* Mitigated an issue where the IP address given with the location had no effect.
+* Mitigated an issue where the location stayed off after SDK behavior settings turned location tracking on again.
 
 ## 26.12.0
 * !! Major breaking change !! New versions of `ly.count.sdk:java` and `ly.count.sdk:java-ui` are published at `https://maven.countly.com` instead of Maven Central. Add the repository once.

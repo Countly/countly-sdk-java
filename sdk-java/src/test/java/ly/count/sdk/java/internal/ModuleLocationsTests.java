@@ -82,7 +82,7 @@ public class ModuleLocationsTests {
         Countly.instance().init(TestUtils.getBaseConfig().setFeatures(Config.Feature.Location));
         Countly.session().begin();
         Countly.instance().location().setLocation("US", "New York", "1,2", "1.1.1.1");
-        validateLocationRequestInRQ(TestUtils.map("country_code", "US", "city", "New York", "location", "1,2", "ip", "1.1.1.1"), 0);
+        validateLocationRequestInRQ(TestUtils.map("country_code", "US", "city", "New York", "location", "1,2"), 0);
     }
 
     /**
@@ -95,7 +95,7 @@ public class ModuleLocationsTests {
         Countly.instance().init(TestUtils.getBaseConfig().setFeatures(Config.Feature.Location));
         Countly.session().begin();
         Countly.instance().location().setLocation(null, "New York", "1,2", "1.1.1.1");
-        validateLocationRequestInRQ(TestUtils.map("city", "New York", "location", "1,2", "ip", "1.1.1.1"), 0);
+        validateLocationRequestInRQ(TestUtils.map("city", "New York", "location", "1,2"), 0);
     }
 
     /**
@@ -107,9 +107,9 @@ public class ModuleLocationsTests {
     public void setLocation_notBeganSession() {
         Countly.instance().init(TestUtils.getBaseConfig().setFeatures(Config.Feature.Location, Config.Feature.Sessions));
         Countly.instance().location().setLocation("US", "New York", "1,2", "1.1.1.1");
-        validateLocationRequestInRQ(TestUtils.map("country_code", "US", "city", "New York", "location", "1,2", "ip", "1.1.1.1"), 0);
+        validateLocationRequestInRQ(TestUtils.map("country_code", "US", "city", "New York", "location", "1,2"), 0);
         Countly.session().begin();
-        validateLocationRequestInRQ(TestUtils.map("country_code", "US", "city", "New York", "location", "1,2", "ip", "1.1.1.1", "begin_session", "1"), 1);
+        validateLocationRequestInRQ(TestUtils.map("country_code", "US", "city", "New York", "location", "1,2", "ip_address", "1.1.1.1", "begin_session", "1"), 1);
     }
 
     /**
@@ -122,10 +122,10 @@ public class ModuleLocationsTests {
         Countly.instance().init(TestUtils.getBaseConfig().setFeatures(Config.Feature.Location, Config.Feature.Sessions)
             .setLocation("US", "New York", "1,2", "1.1.1.1"));
         Thread.sleep(100);
-        validateLocationRequestInRQ(TestUtils.map("country_code", "US", "city", "New York", "location", "1,2", "ip", "1.1.1.1"), 0);
+        validateLocationRequestInRQ(TestUtils.map("country_code", "US", "city", "New York", "location", "1,2"), 0);
         Countly.session().begin();
         Thread.sleep(100);
-        validateLocationRequestInRQ(TestUtils.map("country_code", "US", "city", "New York", "location", "1,2", "ip", "1.1.1.1", "begin_session", "1"), 1);
+        validateLocationRequestInRQ(TestUtils.map("country_code", "US", "city", "New York", "location", "1,2", "ip_address", "1.1.1.1", "begin_session", "1"), 1);
     }
 
     /**
@@ -141,6 +141,22 @@ public class ModuleLocationsTests {
         validateLocationRequestInRQ(TestUtils.map("location", ""), 0);
         Countly.session().begin();
         validateLocationRequestInRQ(TestUtils.map("location", "", "begin_session", "1"), 1);
+    }
+
+    /**
+     * "setLocation" with nothing but an IP address, during a session
+     * The server uses it only when a session begins, so no request should be sent now, and the next session should carry it
+     */
+    @Test
+    public void setLocation_ipAddressOnly() {
+        Countly.instance().init(TestUtils.getBaseConfig().setFeatures(Config.Feature.Location, Config.Feature.Sessions));
+        Countly.session().begin();
+        Countly.instance().location().setLocation(null, null, null, "1.1.1.1");
+        Assert.assertEquals(1, TestUtils.getCurrentRQ().length);
+
+        Countly.session().end();
+        Countly.session().begin();
+        validateLocationRequestInRQ(TestUtils.map("ip_address", "1.1.1.1", "begin_session", "1"), 2);
     }
 
     /**
