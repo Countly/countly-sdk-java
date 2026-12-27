@@ -9,6 +9,7 @@
 * Added "recordMetrics" to "Countly" to send the device metrics without a session.
 
 * Mitigated an issue where the end of a view that was open during a device ID change without merge was sent for the new user.
+* Mitigated an issue where user properties that were not saved before a device ID change without merge were sent for the new user.
 * Mitigated an issue where events sent by content were recorded without their duration, which left the average visible time of in-app messages and the average completion time of surveys empty.
 * Mitigated an issue where events recorded on several threads at the same time could be lost.
 * Mitigated an issue where the previous event of a custom event could be an internal one, and the first custom event had no previous event ID.

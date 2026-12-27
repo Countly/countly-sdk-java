@@ -1,14 +1,17 @@
 package ly.count.sdk.java.internal;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
 import ly.count.sdk.java.User;
+import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
@@ -76,6 +79,56 @@ public class ModuleUserProfileTests {
             }
         }
         Assert.assertEquals(Collections.singletonList("{\"custom\":{\"plan\":\"gold\"}}"), details);
+    }
+
+    /**
+     * What was changed but not saved before a device ID change without merge belongs to the old user, also when the
+     * application sends the user properties itself. Nothing of it waits for the new user.
+     */
+    @Test
+    public void deviceIdChange_withoutMerge_savesTheChangesOfTheOldUser() {
+        for (Config config : new Config[] { TestUtils.getBaseConfig(), TestUtils.getBaseConfig().disableAutoSendUserProperties() }) {
+            TestUtils.createCleanTestState();
+            Countly.instance().init(config);
+            String oldUser = Countly.instance().deviceId().getID();
+            Countly.instance().userProfile().setProperty("color", "red");
+            Countly.instance().userProfile().incrementBy("visits", 2);
+
+            Countly.instance().deviceId().changeWithoutMerge("new_user");
+            Countly.instance().userProfile().setProperty("size", 1);
+            Countly.instance().userProfile().save();
+
+            Assert.assertEquals(Arrays.asList(
+                oldUser + " {color=red, visits={$inc=2}}", "new_user {size=1}"), customPropertiesByUser());
+            Countly.instance().halt();
+        }
+    }
+
+    /**
+     * With merge both IDs are the same user, so what waits is sent under the new ID.
+     */
+    @Test
+    public void deviceIdChange_withMerge_keepsTheChanges() {
+        Countly.instance().init(TestUtils.getBaseConfig());
+        Countly.instance().userProfile().setProperty("color", "red");
+        Countly.instance().deviceId().changeWithMerge("same_user");
+        Countly.instance().userProfile().save();
+
+        Assert.assertEquals(Collections.singletonList("same_user {color=red}"), customPropertiesByUser());
+    }
+
+    /**
+     * @return the custom properties of every queued request with user details, each after its device ID
+     */
+    private static List<String> customPropertiesByUser() {
+        List<String> found = new ArrayList<>();
+        for (Map<String, String> request : TestUtils.getCurrentRQ()) {
+            if (request.containsKey("user_details")) {
+                Map<String, Object> custom = new JSONObject(request.get("user_details")).getJSONObject("custom").toMap();
+                found.add(request.get("device_id") + " " + new TreeMap<>(custom));
+            }
+        }
+        return found;
     }
 
     /**

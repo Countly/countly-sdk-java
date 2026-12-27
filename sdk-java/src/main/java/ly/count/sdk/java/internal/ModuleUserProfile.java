@@ -539,15 +539,6 @@ public class ModuleUserProfile extends ModuleBase {
         }
     }
 
-    @Override
-    public void deviceIdChanged(String oldDeviceId, boolean withMerge) {
-        super.deviceIdChanged(oldDeviceId, withMerge);
-        L.d("[ModuleUserProfile] deviceIdChanged: oldDeviceId = " + oldDeviceId + ", withMerge = " + withMerge);
-        if (internalConfig.isAutoSendUserProperties() && !withMerge) {
-            saveInternal();
-        }
-    }
-
     public class UserProfile {
 
         /**

@@ -574,11 +574,13 @@ public class SDKCore {
     }
 
     /**
-     * A device ID change without merge brings another user, who has not decided about the consent. Until the device ID changes,
-     * what was recorded with the consent of the current user is queued, everything else about them is forgotten.
+     * A device ID change without merge brings another user. The user properties set so far are sent before the device ID
+     * changes. In the temporary consent mode the new user has not decided about the consent, so what was recorded with the
+     * consent of the current user is queued then too, and everything else about them is forgotten.
      */
     void onUserLeaves() {
         if (tempConsent.get() == TempConsent.OFF) {
+            saveUserProperties();
             return;
         }
         if (tempConsent.get() == TempConsent.GIVEN) {
@@ -586,13 +588,24 @@ public class SDKCore {
             if (events != null) {
                 events.deviceIdChanged(config.getDeviceId().id, false);
             }
-            ModuleUserProfile.saveIfSentAutomatically(config);
+            saveUserProperties();
         }
         //only a refusal erases the location
         consents = consents & ~CoreFeature.Location.getIndex();
         forgetTheUser();
         tempConsent.set(TempConsent.UNDECIDED);
         keepRecordedDataIn(SDKStorage.Destination.NOWHERE);
+    }
+
+    /**
+     * Sends the user properties set so far while the device ID is still the one of their user, also when the application
+     * sends them itself.
+     */
+    private void saveUserProperties() {
+        ModuleUserProfile userProfile = module(ModuleUserProfile.class);
+        if (userProfile != null) {
+            userProfile.saveInternal();
+        }
     }
 
     /**
