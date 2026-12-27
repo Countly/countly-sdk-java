@@ -9,6 +9,7 @@ import java.util.function.BiConsumer;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
 import ly.count.sdk.java.User;
+import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
@@ -76,6 +77,53 @@ public class ModuleUserProfileTests {
             }
         }
         Assert.assertEquals(Collections.singletonList("{\"custom\":{\"plan\":\"gold\"}}"), details);
+    }
+
+    /**
+     * While consent is required, user properties need the "UserProfiles" consent. Changes made before it is given are
+     * ignored, also once it is given, and nothing is sent for them, whichever other consent is given.
+     */
+    @Test
+    public void changesWithoutTheConsent_areIgnored() {
+        Countly.instance().init(TestUtils.getBaseConfig().enableFeatures(Config.Feature.UserProfiles, Config.Feature.Events, Config.Feature.Sessions).setRequiresConsent(true));
+        Countly.instance().userProfile().setProperty("early", 1);
+        Countly.instance().userProfile().increment("early_visits");
+        Countly.instance().userProfile().save();
+
+        Countly.onConsent(Config.Feature.Sessions, Config.Feature.Events);
+        Countly.instance().userProfile().setProperty("still_early", 1);
+        Countly.instance().events().recordEvent("consented");
+        Countly.session().end();
+        Assert.assertEquals(Collections.emptyList(), sentCustomProperties());
+
+        Countly.onConsent(Config.Feature.UserProfiles);
+        Countly.instance().userProfile().setProperty("late", 1);
+        Countly.instance().userProfile().save();
+        Assert.assertEquals(Collections.singletonList("{\"late\":1}"), sentCustomProperties());
+    }
+
+    /**
+     * Without required consent the user properties work as before, also when the feature is not enabled.
+     */
+    @Test
+    public void consentNotRequired_theFeatureNeedNotBeEnabled() {
+        Countly.instance().init(new Config(TestUtils.SERVER_URL, TestUtils.SERVER_APP_KEY, TestUtils.getTestSDirectory()).setCustomDeviceId("user").enableFeatures(Config.Feature.Events));
+        Countly.instance().userProfile().setProperty("plan", "gold");
+        Countly.instance().userProfile().save();
+        Assert.assertEquals(Collections.singletonList("{\"plan\":\"gold\"}"), sentCustomProperties());
+    }
+
+    /**
+     * @return the custom properties of every queued request with user details
+     */
+    private static List<String> sentCustomProperties() {
+        List<String> found = new ArrayList<>();
+        for (Map<String, String> request : TestUtils.getCurrentRQ()) {
+            if (request.containsKey("user_details")) {
+                found.add(new JSONObject(request.get("user_details")).getJSONObject("custom").toString());
+            }
+        }
+        return found;
     }
 
     /**

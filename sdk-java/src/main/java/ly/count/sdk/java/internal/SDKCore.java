@@ -730,7 +730,10 @@ public class SDKCore {
         }
         modules.put(0, new ModuleConnectionTest());
         modules.put(CoreFeature.Sessions.getIndex(), new ModuleSessions());
-        modules.put(CoreFeature.UserProfiles.getIndex(), new ModuleUserProfile());
+        //while consent is required, the user profile runs from its consent on, except in the temporary consent mode, which keeps the data itself
+        if (!config.requiresConsent() || tempConsent.get() != TempConsent.OFF) {
+            modules.put(CoreFeature.UserProfiles.getIndex(), new ModuleUserProfile());
+        }
 
         consents = featuresBeforeAnyDecision();
 
@@ -1717,7 +1720,7 @@ public class SDKCore {
     }
 
     /**
-     * The user profile interface: the running module's, or one that ignores calls until the user profile module runs.
+     * The user profile interface: the running module's, or one that ignores calls until the user profile module runs, as its consent is required and not given.
      *
      * @return the interface, never {@code null}
      */
