@@ -1,6 +1,5 @@
 package ly.count.sdk.java.ui;
 
-import java.util.concurrent.atomic.AtomicReference;
 import javafx.scene.Scene;
 import javafx.scene.layout.Pane;
 import javafx.scene.web.WebView;
