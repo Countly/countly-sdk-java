@@ -19,10 +19,8 @@ public class CrashesPane {
     private final TextField segKey = new TextField("screen");
     private final TextField segVal = new TextField("settings");
 
-    private final LogPanel log;
 
     public CrashesPane(LogPanel log) {
-        this.log = log;
         root.setPadding(new Insets(16));
 
         GridPane grid = new GridPane();

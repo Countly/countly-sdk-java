@@ -185,6 +185,7 @@ public class ModuleEvents extends ModuleBase {
             return;
         }
 
+        Map<String, Object> eventSegmentation = segmentation;
         boolean isCustomEvent = !INTERNAL_EVENT_KEYS.contains(key);
         if (isCustomEvent) {
             if (!configProvider.getCustomEventTrackingEnabled()) {
@@ -197,23 +198,24 @@ public class ModuleEvents extends ModuleBase {
                 return;
             }
 
-            segmentation = filteredCustomEventSegmentation(key, segmentation, configProvider);
+            eventSegmentation = filteredCustomEventSegmentation(key, segmentation, configProvider);
         }
 
-        String keyAsGiven = key;
+        L.d("[ModuleEvents] recordEventInternal, Recording event with key: [" + key + "] and provided event ID of:[" + eventIdOverride + "] and segmentation with:[" + (eventSegmentation == null ? "null" : eventSegmentation.size()) + "] keys");
 
-        L.d("[ModuleEvents] recordEventInternal, Recording event with key: [" + key + "] and provided event ID of:[" + eventIdOverride + "] and segmentation with:[" + (segmentation == null ? "null" : segmentation.size()) + "] keys");
+        Utils.removeInvalidDataFromSegments(eventSegmentation, L);
 
-        Utils.removeInvalidDataFromSegments(segmentation, L);
-
+        String keyToSend = key;
         if (isCustomEvent) {
-            key = UtilsInternalLimits.truncateKey(key, configProvider.getMaxKeyLength(), L, "[ModuleEvents] recordEventInternal");
-            segmentation = UtilsInternalLimits.applySegmentationLimits(segmentation, configProvider, L, "[ModuleEvents] recordEventInternal");
+            keyToSend = UtilsInternalLimits.truncateKey(key, configProvider.getMaxKeyLength(), L, "[ModuleEvents] recordEventInternal");
+            eventSegmentation = UtilsInternalLimits.applySegmentationLimits(eventSegmentation, configProvider, L, "[ModuleEvents] recordEventInternal");
         }
 
         ModuleUserProfile.saveIfSentAutomatically(internalConfig);
 
-        String eventId, pvid = null, cvid = null;
+        String eventId;
+        String pvid = null;
+        String cvid = null;
         if (Utils.isEmptyOrNull(eventIdOverride)) {
             L.d("[ModuleEvents] recordEventInternal, Generating new event id because it was null or empty");
             eventId = idGenerator.generateId();
@@ -222,20 +224,20 @@ public class ModuleEvents extends ModuleBase {
         }
 
         ViewIdProvider viewIdProvider = internalConfig.viewIdProvider;
-        if (key.equals(ModuleViews.KEY_VIEW_EVENT)) {
+        if (ModuleViews.KEY_VIEW_EVENT.equals(keyToSend)) {
             pvid = viewIdProvider.getPreviousViewId();
         } else {
             cvid = viewIdProvider.getCurrentViewId();
         }
 
         String previousEventIdToSend = null;
-        if (!keyAsGiven.startsWith("[CLY]_")) {
+        if (!key.startsWith("[CLY]_")) {
             previousEventIdToSend = previousEventId == null ? "" : previousEventId;
             previousEventId = eventId;
         }
 
-        addEventToQueue(new EventImpl(key, count, sum, dur, segmentation, L, eventId, pvid, cvid, previousEventIdToSend));
-        notifyContentTrigger(keyAsGiven, eventId, segmentation);
+        addEventToQueue(new EventImpl(keyToSend, count, sum, dur, eventSegmentation, L, eventId, pvid, cvid, previousEventIdToSend));
+        notifyContentTrigger(key, eventId, eventSegmentation);
     }
 
     /**
@@ -366,7 +368,6 @@ public class ModuleEvents extends ModuleBase {
         if (count < 1) {
             L.w("[ModuleEvents] endEventInternal, Countly event count should be greater than zero [" + count + "]. Changing value to 1");
             L.recordLogCode("w750", HealthCheckCounter.AREA_EVENTS);
-            count = 1;
         }
 
         L.d("[ModuleEvents] Ending event: [" + key + "]");
@@ -374,7 +375,7 @@ public class ModuleEvents extends ModuleBase {
         long currentTimestamp = TimeUtils.timestampMs();
         double duration = (currentTimestamp - event.timestamp) / 1000.0;
 
-        recordEventInternal(key, count, sum, duration, segmentation, null);
+        recordEventInternal(key, Math.max(count, 1), sum, duration, segmentation, null);
         return true;
     }
 

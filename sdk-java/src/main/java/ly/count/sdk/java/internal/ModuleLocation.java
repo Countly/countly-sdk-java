@@ -20,6 +20,7 @@ public class ModuleLocation extends ModuleBase {
     String locationLegacy;
 
     ModuleLocation() {
+        super();
         locationInterface = new Location();
     }
 

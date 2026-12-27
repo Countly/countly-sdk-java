@@ -364,15 +364,15 @@ public class SessionImpl implements Session, Storable, EventImpl.EventRecorder {
      * @return calculated session duration to send in seconds
      */
     private Long updateDuration(Long now) {
-        now = now == null ? System.nanoTime() : now;
+        final long calledAt = now == null ? System.nanoTime() : now;
         long duration;
 
         if (updated == null) {
-            duration = now - began;
+            duration = calledAt - began;
         } else {
-            duration = now - updated;
+            duration = calledAt - updated;
         }
-        updated = now;
+        updated = calledAt;
         return TimeUtils.nsToSec(duration);
     }
 
@@ -610,11 +610,8 @@ public class SessionImpl implements Session, Storable, EventImpl.EventRecorder {
     }
 
     public byte[] store(Log L) {
-        ByteArrayOutputStream bytes = null;
-        ObjectOutputStream stream = null;
-        try {
-            bytes = new ByteArrayOutputStream();
-            stream = new ObjectOutputStream(bytes);
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ObjectOutputStream stream = new ObjectOutputStream(bytes)) {
             stream.writeLong(id);
             stream.writeLong(began == null ? 0 : began);
             stream.writeLong(updated == null ? 0 : updated);
@@ -625,46 +622,20 @@ public class SessionImpl implements Session, Storable, EventImpl.EventRecorder {
             }
             stream.writeUTF(params.toString());
             stream.writeInt(consents);
-            stream.close();
+            stream.flush();
             return bytes.toByteArray();
         } catch (IOException e) {
             if (L != null) {
                 L.e("[SessionImpl] Cannot serialize session" + e);
-            }
-        } finally {
-            if (stream != null) {
-                try {
-                    stream.close();
-                } catch (IOException e) {
-                    if (L != null) {
-                        L.e("[SessionImpl] Cannot happen" + e);
-                    }
-                }
-            }
-            if (bytes != null) {
-                try {
-                    bytes.close();
-                } catch (IOException e) {
-                    if (L != null) {
-                        L.e("[SessionImpl] Cannot happen" + e);
-                    }
-                }
             }
         }
         return null;
     }
 
     public boolean restore(byte[] data, Log L) {
-        ByteArrayInputStream bytes = null;
-        ObjectInputStream stream = null;
-
-        try {
-            bytes = new ByteArrayInputStream(data);
-            stream = new ObjectInputStream(bytes);
-            if (id != stream.readLong()) {
-                if (L != null) {
-                    L.e("[SessionImpl] Wrong file for session deserialization");
-                }
+        try (ObjectInputStream stream = new ObjectInputStream(new ByteArrayInputStream(data))) {
+            if (id != stream.readLong() && L != null) {
+                L.e("[SessionImpl] Wrong file for session deserialization");
             }
 
             began = stream.readLong();
@@ -689,25 +660,6 @@ public class SessionImpl implements Session, Storable, EventImpl.EventRecorder {
         } catch (IOException e) {
             if (L != null) {
                 L.e("[SessionImpl] Cannot deserialize session" + e);
-            }
-        } finally {
-            if (stream != null) {
-                try {
-                    stream.close();
-                } catch (IOException e) {
-                    if (L != null) {
-                        L.e("[SessionImpl] Cannot happen" + e);
-                    }
-                }
-            }
-            if (bytes != null) {
-                try {
-                    bytes.close();
-                } catch (IOException e) {
-                    if (L != null) {
-                        L.e("[SessionImpl] Cannot happen" + e);
-                    }
-                }
             }
         }
 

@@ -7,11 +7,13 @@
 .header-bar {
     -fx-background-color: #1f2430;
 }
+
 .app-title {
-    -fx-text-fill: #ffffff;
+    -fx-text-fill: #fff;
     -fx-font-size: 16px;
     -fx-font-weight: bold;
 }
+
 .status-pill {
     -fx-background-color: #444a57;
     -fx-text-fill: #eaeaea;
@@ -19,6 +21,7 @@
     -fx-padding: 4 10 4 10;
     -fx-font-size: 12px;
 }
+
 .status-ok {
     -fx-background-color: #2ecc71;
     -fx-text-fill: white;
@@ -35,6 +38,7 @@
     -fx-background-color: #eaecf1;
     -fx-border-color: transparent transparent #d3d7de transparent;
 }
+
 .panel-title {
     -fx-font-weight: bold;
     -fx-text-fill: #2a2f3a;
@@ -54,11 +58,12 @@
 .log-area:focused  { -fx-faint-focus-color: transparent; -fx-focus-color: transparent; }
 
 .widget-card {
-    -fx-background-color: #ffffff;
+    -fx-background-color: #fff;
     -fx-border-color: #d3d7de;
     -fx-border-radius: 8;
     -fx-background-radius: 8;
 }
+
 .widget-card:hover {
     -fx-border-color: #4a90d9;
     -fx-background-color: #f0f7ff;
@@ -68,6 +73,7 @@
     -fx-font-weight: bold;
     -fx-font-size: 14px;
 }
+
 .widget-sub {
     -fx-font-size: 11px;
     -fx-text-fill: #8a909b;

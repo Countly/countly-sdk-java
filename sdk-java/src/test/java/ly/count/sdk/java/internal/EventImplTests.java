@@ -105,8 +105,8 @@ public class EventImplTests {
             EventImpl eventImpl1 = (EventImpl) event1;
 
             Assert.assertEquals(5, eventImpl1.count);
-            Assert.assertEquals(new Double(21.0), eventImpl1.duration);
-            Assert.assertEquals(new Double(17.0), eventImpl1.sum);
+            Assert.assertEquals(Double.valueOf(21.0), eventImpl1.duration);
+            Assert.assertEquals(Double.valueOf(17.0), eventImpl1.sum);
             Assert.assertEquals("test_event", eventImpl1.key);
             Assert.assertEquals(true, eventImpl1.getSegment("test"));
         }, "test_event", L);
@@ -253,8 +253,8 @@ public class EventImplTests {
 
         Assert.assertEquals("test_getter_event", event.getKey());
         Assert.assertEquals(47, event.getCount());
-        Assert.assertEquals(new Double(59.5), event.getDuration());
-        Assert.assertEquals(new Double(37.0), event.getSum());
+        Assert.assertEquals(Double.valueOf(59.5), event.getDuration());
+        Assert.assertEquals(Double.valueOf(37.0), event.getSum());
         Assert.assertEquals(90, event.getSegment("get_func"));
     }
 
@@ -276,8 +276,8 @@ public class EventImplTests {
         event.setSegmentation(segmentation);
 
         Assert.assertEquals(9, event.count);
-        Assert.assertEquals(new Double(78.0), event.duration);
-        Assert.assertEquals(new Double(46.0), event.sum);
+        Assert.assertEquals(Double.valueOf(78.0), event.duration);
+        Assert.assertEquals(Double.valueOf(46.0), event.sum);
         Assert.assertEquals("37656387", event.getSegment("donated_amount"));
     }
 }

@@ -18,7 +18,6 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
 
-import static ly.count.sdk.java.internal.TestUtils.getOS;
 import static ly.count.sdk.java.internal.TestUtils.validateEvent;
 import static org.mockito.Mockito.mock;
 
@@ -51,7 +50,7 @@ public class ModuleFeedbackTests {
         init(TestUtils.getConfigFeedback());
 
         List<CountlyFeedbackWidget> result = new ArrayList<>();
-        String error = ModuleFeedback.parseFeedbackList(null, result);
+        ModuleFeedback.parseFeedbackList(null, result);
         Assert.assertNotNull(result);
         Assert.assertEquals(0, result.size());
     }
@@ -71,7 +70,7 @@ public class ModuleFeedbackTests {
         JSONObject jObj = new JSONObject(requestJson);
 
         List<CountlyFeedbackWidget> ret = new ArrayList<>();
-        String error = ModuleFeedback.parseFeedbackList(jObj, ret);
+        ModuleFeedback.parseFeedbackList(jObj, ret);
         Assert.assertNotNull(ret);
         Assert.assertEquals(4, ret.size());
 
@@ -138,7 +137,7 @@ public class ModuleFeedbackTests {
         JSONObject jObj = new JSONObject(requestJson);
 
         List<CountlyFeedbackWidget> ret = new ArrayList<>();
-        String error = ModuleFeedback.parseFeedbackList(jObj, ret);
+        ModuleFeedback.parseFeedbackList(jObj, ret);
         Assert.assertNotNull(ret);
         Assert.assertEquals(6, ret.size());
 
@@ -306,7 +305,7 @@ public class ModuleFeedbackTests {
             return;
         }
 
-        StringBuilder widgetListUrl = new StringBuilder(64);
+        StringBuilder widgetListUrl = new StringBuilder(128);
         widgetListUrl.append(TestUtils.SERVER_URL);
         widgetListUrl.append("/feedback/");
         widgetListUrl.append(widgetInfo.type.name());

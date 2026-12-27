@@ -67,13 +67,11 @@ public class ModuleBackendMode extends ModuleBase {
     private void recordEventInternal(String deviceID, String key, int count, Double sum, Double dur, Map<String, Object> segmentation, Long timestamp) {
         L.d(String.format("recordEventInternal: deviceID = %s, key = %s,, count = %d, sum = %f, dur = %f, segmentation = %s, timestamp = %d", deviceID, key, count, sum, dur, segmentation, timestamp));
 
-        if (timestamp == null || timestamp < 1) {
-            timestamp = TimeUtils.uniqueTimestampMs();
-        }
+        final long recordedAt = timestamp == null || timestamp < 1 ? TimeUtils.uniqueTimestampMs() : timestamp;
 
         removeInvalidDataFromSegments(segmentation);
 
-        JSONObject jsonObject = buildEventJSONObject(key, count, sum, dur, segmentation, timestamp);
+        JSONObject jsonObject = buildEventJSONObject(key, count, sum, dur, segmentation, recordedAt);
 
         if (!eventQueues.containsKey(deviceID)) {
             eventQueues.put(deviceID, new JSONArray());
@@ -89,9 +87,7 @@ public class ModuleBackendMode extends ModuleBase {
     private void sessionBeginInternal(String deviceID, Map<String, String> metrics, Map<String, String> location, Long timestamp) {
         L.d(String.format("sessionBeginInternal: deviceID = %s, timestamp = %d", deviceID, timestamp));
 
-        if (timestamp == null || timestamp < 1) {
-            timestamp = TimeUtils.uniqueTimestampMs();
-        }
+        final long recordedAt = timestamp == null || timestamp < 1 ? TimeUtils.uniqueTimestampMs() : timestamp;
 
         Request request = new Request();
         request.params.add("device_id", deviceID);
@@ -107,7 +103,7 @@ public class ModuleBackendMode extends ModuleBase {
             }
         }
 
-        addTimeInfoIntoRequest(request, timestamp);
+        addTimeInfoIntoRequest(request, recordedAt);
 
         addRequestToRequestQ(request);
     }
@@ -115,25 +111,21 @@ public class ModuleBackendMode extends ModuleBase {
     private void sessionUpdateInternal(String deviceID, Double duration, Long timestamp) {
         L.d(String.format("sessionUpdateInternal: deviceID = %s, duration = %f, timestamp = %d", deviceID, duration, timestamp));
 
-        if (timestamp == null || timestamp < 1) {
-            timestamp = TimeUtils.uniqueTimestampMs();
-        }
+        final long recordedAt = timestamp == null || timestamp < 1 ? TimeUtils.uniqueTimestampMs() : timestamp;
 
         Request request = new Request();
         request.params.add("device_id", deviceID);
         request.params.add("session_duration", duration);
         addRequiredParameters(request);
 
-        addTimeInfoIntoRequest(request, timestamp);
+        addTimeInfoIntoRequest(request, recordedAt);
         addRequestToRequestQ(request);
     }
 
     private void sessionEndInternal(String deviceID, double duration, Long timestamp) {
         L.d(String.format("sessionEndInternal: deviceID = %s, duration = %f, timestamp = %d", deviceID, duration, timestamp));
 
-        if (timestamp == null || timestamp < 1) {
-            timestamp = TimeUtils.uniqueTimestampMs();
-        }
+        final long recordedAt = timestamp == null || timestamp < 1 ? TimeUtils.uniqueTimestampMs() : timestamp;
 
         //Add events against device ID to request Q
         addEventsAgainstDeviceIdToRequestQ(deviceID);
@@ -145,16 +137,14 @@ public class ModuleBackendMode extends ModuleBase {
         request.params.add("session_duration", duration);
         addRequiredParameters(request);
 
-        addTimeInfoIntoRequest(request, timestamp);
+        addTimeInfoIntoRequest(request, recordedAt);
         addRequestToRequestQ(request);
     }
 
     public void recordExceptionInternal(String deviceID, String message, String stacktrace, Map<String, Object> segmentation, Map<String, String> crashDetails, Long timestamp) {
         L.d(String.format("recordExceptionInternal: deviceID = %s, message = %s, stacktrace = %s, segmentation = %s, timestamp = %d", deviceID, message, stacktrace, segmentation, timestamp));
 
-        if (timestamp == null || timestamp < 1) {
-            timestamp = TimeUtils.uniqueTimestampMs();
-        }
+        final long recordedAt = timestamp == null || timestamp < 1 ? TimeUtils.uniqueTimestampMs() : timestamp;
 
         removeInvalidDataFromSegments(segmentation);
 
@@ -175,7 +165,7 @@ public class ModuleBackendMode extends ModuleBase {
         request.params.add("crash", crash);
         addRequiredParameters(request);
 
-        addTimeInfoIntoRequest(request, timestamp);
+        addTimeInfoIntoRequest(request, recordedAt);
 
         addRequestToRequestQ(request);
     }
@@ -183,9 +173,7 @@ public class ModuleBackendMode extends ModuleBase {
     private void recordUserPropertiesInternal(String deviceID, Map<String, Object> userProperties, Long timestamp) {
         L.d(String.format("recordUserPropertiesInternal: deviceID = %s, userProperties = %s, timestamp = %d", deviceID, userProperties, timestamp));
 
-        if (timestamp == null || timestamp < 1) {
-            timestamp = TimeUtils.uniqueTimestampMs();
-        }
+        final long recordedAt = timestamp == null || timestamp < 1 ? TimeUtils.uniqueTimestampMs() : timestamp;
 
         removeInvalidDataFromSegments(userProperties);
 
@@ -218,21 +206,19 @@ public class ModuleBackendMode extends ModuleBase {
         request.params.add("user_details", properties);
         addRequiredParameters(request);
 
-        addTimeInfoIntoRequest(request, timestamp);
+        addTimeInfoIntoRequest(request, recordedAt);
         addRequestToRequestQ(request);
     }
 
     void recordDirectRequestInternal(String deviceID, Map<String, String> requestData, Long timestamp) {
         L.d(String.format("recordDirectRequestInternal: deviceID = %s, requestJson = %s, timestamp = %d", deviceID, requestData, timestamp));
 
-        if (timestamp == null || timestamp < 1) {
-            timestamp = TimeUtils.uniqueTimestampMs();
-        }
+        final long recordedAt = timestamp == null || timestamp < 1 ? TimeUtils.uniqueTimestampMs() : timestamp;
 
         Request request = new Request();
         request.params.add("device_id", deviceID);
         request.params.add("dr", "1");
-        addTimeInfoIntoRequest(request, timestamp);
+        addTimeInfoIntoRequest(request, recordedAt);
         addRequiredParameters(request);
 
         for (Map.Entry<String, String> item : requestData.entrySet()) {
@@ -345,7 +331,6 @@ public class ModuleBackendMode extends ModuleBase {
             return segments;
         }
 
-        int i = 0;
         List<String> toRemove = new ArrayList<>();
         for (Map.Entry<String, Object> item : segments.entrySet()) {
             Object type = item.getValue();
@@ -396,13 +381,10 @@ public class ModuleBackendMode extends ModuleBase {
                 return;
             }
 
-            if (segmentation == null) {
-                segmentation = new HashMap<>();
-            }
+            final Map<String, Object> viewSegmentation = segmentation == null ? new HashMap<>() : segmentation;
+            viewSegmentation.put("name", name);
 
-            segmentation.put("name", name);
-
-            recordEventInternal(deviceID, "[CLY]_view", 1, null, null, segmentation, timestamp);
+            recordEventInternal(deviceID, "[CLY]_view", 1, null, null, viewSegmentation, timestamp);
         }
 
         /**
@@ -433,11 +415,7 @@ public class ModuleBackendMode extends ModuleBase {
                 return;
             }
 
-            if (count < 1) {
-                count = 1;
-            }
-
-            recordEventInternal(deviceID, key, count, sum, dur, segmentation, timestamp);
+            recordEventInternal(deviceID, key, Math.max(count, 1), sum, dur, segmentation, timestamp);
         }
 
         /**
@@ -481,11 +459,7 @@ public class ModuleBackendMode extends ModuleBase {
                 return;
             }
 
-            if (duration < 0) {
-                duration = 0;
-            }
-
-            sessionUpdateInternal(deviceID, duration, timestamp);
+            sessionUpdateInternal(deviceID, duration < 0 ? 0 : duration, timestamp);
         }
 
         /**
@@ -507,11 +481,7 @@ public class ModuleBackendMode extends ModuleBase {
                 return;
             }
 
-            if (duration < 0) {
-                duration = 0;
-            }
-
-            sessionEndInternal(deviceID, duration, timestamp);
+            sessionEndInternal(deviceID, duration < 0 ? 0 : duration, timestamp);
         }
 
         /**
@@ -640,7 +610,6 @@ public class ModuleBackendMode extends ModuleBase {
          * @return sum of request queue size and event queue size
          */
         public int getQueueSize() {
-            int queueSize = 0;
             int eSize = eventQueues.size();
             int rSize = SDKCore.instance.requestQueueMemory.size();
 

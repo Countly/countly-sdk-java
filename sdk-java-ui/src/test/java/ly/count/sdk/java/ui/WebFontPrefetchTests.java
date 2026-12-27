@@ -164,7 +164,7 @@ public class WebFontPrefetchTests {
 
     @Test
     public void aPageWithTooManyFacesIsCapped() {
-        StringBuilder css = new StringBuilder();
+        StringBuilder css = new StringBuilder(2048);
         for (int i = 0; i < 20; i++) {
             css.append("@font-face{font-family:'F").append(i).append("';src:url('")
                 .append(base).append("/face").append(i).append(".woff') format('woff');}");

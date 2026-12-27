@@ -99,21 +99,29 @@ public class RemoteConfigPane {
     }
 
     private String formatValues(Map<String, RCData> values) {
-        if (values == null || values.isEmpty()) return "(no values)";
+        if (values == null || values.isEmpty()) {
+            return "(no values)";
+        }
         StringBuilder sb = new StringBuilder();
         values.forEach((k, v) -> sb.append(k).append(" = ").append(fmt(v)).append('\n'));
         return sb.toString();
     }
 
     private static String fmt(RCData v) {
-        if (v == null) return "null";
-        return String.valueOf(v.value) + " (currentUser=" + v.isCurrentUsersData + ")";
+        if (v == null) {
+            return "null";
+        }
+        return v.value + " (currentUser=" + v.isCurrentUsersData + ")";
     }
 
     private static String[] split(String csv) {
-        if (csv == null || csv.trim().isEmpty()) return new String[0];
+        if (csv == null || csv.isBlank()) {
+            return new String[0];
+        }
         String[] parts = csv.split(",");
-        for (int i = 0; i < parts.length; i++) parts[i] = parts[i].trim();
+        for (int i = 0; i < parts.length; i++) {
+            parts[i] = parts[i].trim();
+        }
         return parts;
     }
 

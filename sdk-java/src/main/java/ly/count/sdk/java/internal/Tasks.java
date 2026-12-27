@@ -80,11 +80,9 @@ public class Tasks {
                 Future<T> existing = pending.get(task.id);
 
                 // In case task with same id is already in queue and isn't running yet, return its future instead of adding another task
-                if (existing != null) {
-                    if (!existing.isDone() && !existing.isCancelled() && (running == null || !running.equals(task.id))) {
-                        //                        L.d(task.id + " exists");
-                        return existing;
-                    }
+                if (existing != null && !existing.isDone() && !existing.isCancelled() && (running == null || !running.equals(task.id))) {
+                    //                        L.d(task.id + " exists");
+                    return existing;
                 }
             }
 
@@ -131,10 +129,8 @@ public class Tasks {
                 if (!executor.awaitTermination(5, TimeUnit.SECONDS)) {
                     executor.shutdownNow(); // Cancel currently executing tasks
                     // Wait a while for tasks to respond to being cancelled
-                    if (!executor.awaitTermination(5, TimeUnit.SECONDS)) {
-                        if (L != null) {
-                            L.e("[Task] didn't shutdown gracefully");
-                        }
+                    if (!executor.awaitTermination(5, TimeUnit.SECONDS) && L != null) {
+                        L.e("[Task] didn't shutdown gracefully");
                     }
                 }
             } catch (Throwable t) {

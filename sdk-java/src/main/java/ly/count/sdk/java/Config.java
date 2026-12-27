@@ -360,12 +360,11 @@ public class Config {
      */
     public Config(String serverURL, String serverAppKey, File sdkStorageRootDirectory) {
         //the last '/' should be deleted
-        if (serverURL != null && serverURL.length() > 0 && serverURL.charAt(serverURL.length() - 1) == '/') {
-            serverURL = serverURL.substring(0, serverURL.length() - 1);
-        }
+        final boolean endsWithSlash = serverURL != null && serverURL.length() > 0 && serverURL.charAt(serverURL.length() - 1) == '/';
+        final String trimmedServerURL = endsWithSlash ? serverURL.substring(0, serverURL.length() - 1) : serverURL;
 
         try {
-            this.serverURL = new URL(serverURL);
+            this.serverURL = new URL(trimmedServerURL);
         } catch (MalformedURLException e) {
             throw new IllegalArgumentException(e);
         }
@@ -997,7 +996,7 @@ public class Config {
      * @return {@code this} instance for method chaining
      */
     public Config setNetworkRequestCooldown(int milliseconds) {
-        if (milliseconds < 0 || milliseconds > 30000) {
+        if (milliseconds < 0 || milliseconds > 30_000) {
             if (configLog != null) {
                 configLog.e("[Config] Request cooldown must be between 0 and 30000");
             }

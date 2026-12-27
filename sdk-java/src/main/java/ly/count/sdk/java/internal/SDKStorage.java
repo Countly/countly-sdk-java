@@ -56,7 +56,7 @@ public class SDKStorage implements StorageProvider {
     private final AtomicLong firstIdOfTheUser = new AtomicLong();
 
     protected SDKStorage() {
-
+        super();
     }
 
     public SDKStorage init(InternalConfig config) {
@@ -105,18 +105,16 @@ public class SDKStorage implements StorageProvider {
     }
 
     public int storablePurge(InternalConfig config, String prefix) {
-        prefix = getName(prefix) + FILE_NAME_SEPARATOR;
+        final String filePrefix = getName(prefix) + FILE_NAME_SEPARATOR;
 
-        L.i("[SDKStorage] Purging storage for prefix " + prefix);
+        L.i("[SDKStorage] Purging storage for prefix " + filePrefix);
 
         int deleted = 0;
 
         String[] files = getFileList(config);
         for (String file : files) {
-            if (file.startsWith(prefix)) {
-                if (deleteFile(config, file)) {
-                    deleted++;
-                }
+            if (file.startsWith(filePrefix) && deleteFile(config, file)) {
+                deleted++;
             }
         }
 
@@ -278,21 +276,12 @@ public class SDKStorage implements StorageProvider {
             return null;
         }
 
-        ByteArrayOutputStream buffer = null;
-        FileInputStream stream = null;
-
-        try {
-            buffer = new ByteArrayOutputStream();
-
-            stream = openFileAsInputStream(config, filename);
-
+        try (FileInputStream stream = openFileAsInputStream(config, filename); ByteArrayOutputStream buffer = new ByteArrayOutputStream()) {
             int read;
             byte[] data = new byte[4096];
             while ((read = stream.read(data, 0, data.length)) != -1) {
                 buffer.write(data, 0, read);
             }
-
-            stream.close();
 
             return buffer.toByteArray();
         } catch (FileNotFoundException e) {
@@ -300,21 +289,6 @@ public class SDKStorage implements StorageProvider {
             return null;
         } catch (IOException e) {
             L.e("[SDKStorage] Error while reading file " + filename + " " + e);
-        } finally {
-            if (stream != null) {
-                try {
-                    stream.close();
-                } catch (IOException e) {
-                    L.e("[SDKStorage] Couldn't close input stream for " + filename + " " + e);
-                }
-            }
-            if (buffer != null) {
-                try {
-                    buffer.close();
-                } catch (IOException e) {
-                    L.e("[SDKStorage] Cannot happen" + e);
-                }
-            }
         }
         return null;
     }
@@ -334,7 +308,7 @@ public class SDKStorage implements StorageProvider {
 
     public <T extends Storable> Map.Entry<Long, byte[]> storableReadBytesOneOf(InternalConfig config, T storable, boolean asc) {
         List<Long> list = storableList(config, storable.storagePrefix(), asc ? 1 : -1);
-        if (list.size() > 0) {
+        if (!list.isEmpty()) {
             return new AbstractMap.SimpleEntry<>(list.get(0), storableReadBytes(config, getName(storable.storagePrefix(), list.get(0).toString())));
         }
         return null;
@@ -402,9 +376,9 @@ public class SDKStorage implements StorageProvider {
         if (Utils.isEmptyOrNull(prefix)) {
             L.e("[SDKStorage] Cannot get list of ids without prefix");
         }
-        prefix = prefix + FILE_NAME_SEPARATOR;
+        final String filePrefix = prefix + FILE_NAME_SEPARATOR;
 
-        String alternativePrefix = FILE_NAME_PREFIX + FILE_NAME_SEPARATOR + prefix;
+        String alternativePrefix = FILE_NAME_PREFIX + FILE_NAME_SEPARATOR + filePrefix;
 
         List<Long> list = new ArrayList<>();
 
@@ -415,14 +389,14 @@ public class SDKStorage implements StorageProvider {
         for (int i = 0; i < files.length; i++) {
             int idx = slice >= 0 ? i : files.length - 1 - i;
             String file = files[idx];
-            if (file.startsWith(prefix) || file.startsWith(alternativePrefix)) {
+            if (file.startsWith(filePrefix) || file.startsWith(alternativePrefix)) {
                 try {
-                    String name = extractName(file, file.startsWith(prefix) ? prefix : alternativePrefix);
+                    String name = extractName(file, file.startsWith(filePrefix) ? filePrefix : alternativePrefix);
                     if (name != null) {
                         list.add(Long.parseLong(name));
                     }
                 } catch (NumberFormatException nfe) {
-                    L.e("[SDKStorage] Wrong file name: " + file + " / " + prefix);
+                    L.e("[SDKStorage] Wrong file name: " + file + " / " + filePrefix);
                 }
                 if (list.size() >= max) {
                     break;

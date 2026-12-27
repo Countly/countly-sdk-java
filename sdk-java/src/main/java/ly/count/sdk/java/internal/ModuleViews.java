@@ -21,7 +21,7 @@ public class ModuleViews extends ModuleBase implements ViewIdProvider {
     static final String KEY_START = "start";
     static final String KEY_START_VALUE = "1";
     Map<String, ViewData> viewDataMap = new LinkedHashMap<>(); // map viewIDs to its viewData
-    String[] reservedSegmentationKeysViews = new String[] { KEY_NAME, KEY_VISIT, KEY_START, KEY_SEGMENT };
+    String[] reservedSegmentationKeysViews = { KEY_NAME, KEY_VISIT, KEY_START, KEY_SEGMENT };
     //interface for SDK users
     Views viewsInterface;
     IdGenerator idGenerator;
@@ -36,6 +36,7 @@ public class ModuleViews extends ModuleBase implements ViewIdProvider {
     }
 
     ModuleViews() {
+        super();
     }
 
     @Override
