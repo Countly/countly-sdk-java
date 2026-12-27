@@ -404,7 +404,7 @@ public class ModuleConfigurationGatesTests {
         Assert.assertEquals("Izmir", requests[0].get("city"));
         Assert.assertEquals("1", requests[1].get("begin_session"));
         Assert.assertEquals("Izmir", requests[1].get("city"));
-        Assert.assertEquals("1.1.1.1", requests[1].get("ip"));
+        Assert.assertEquals("1.1.1.1", requests[1].get("ip_address"));
 
         push(new ServerConfigBuilder().locationTracking(false));
         push(new ServerConfigBuilder().locationTracking(false).eventQueueSize(5));
@@ -448,6 +448,37 @@ public class ModuleConfigurationGatesTests {
         Assert.assertEquals("1", requests[1].get("begin_session"));
         Assert.assertEquals("", requests[1].remove("location"));
         assertNoLocation(requests[1]);
+    }
+
+    /**
+     * {@code lt} on again ends the off state of the server, but not the one of the app.
+     * <p>
+     * Verifies that a session that begins after the settings turned location tracking off and on
+     * again carries no location, not even an empty one, so the server can look one up; and that a
+     * location the app disabled in between stays off.
+     */
+    @Test
+    public void locationTracking_onAgain_keepsOnlyTheChoiceOfTheApp() {
+        server.respondWith(new ServerConfigBuilder().networking(false));
+        init(TestUtils.getConfigSdkBehaviorSettings().enableFeatures(Config.Feature.Location, Config.Feature.Sessions));
+
+        push(new ServerConfigBuilder().locationTracking(false));
+        push(new ServerConfigBuilder());
+        Countly.session().begin();
+        Countly.session().end();
+        Map<String, String>[] requests = TestUtils.getCurrentRQ();
+        Assert.assertEquals(3, requests.length);
+        Assert.assertEquals("", requests[0].get("location"));
+        Assert.assertEquals("1", requests[1].get("begin_session"));
+        assertNoLocation(requests[1]);
+
+        push(new ServerConfigBuilder().locationTracking(false));
+        Countly.instance().location().disableLocation();
+        push(new ServerConfigBuilder());
+        Countly.session().begin();
+        requests = TestUtils.getCurrentRQ();
+        Assert.assertEquals("1", requests[requests.length - 1].get("begin_session"));
+        Assert.assertEquals("", requests[requests.length - 1].get("location"));
     }
 
     /**
@@ -495,14 +526,15 @@ public class ModuleConfigurationGatesTests {
         push(new ServerConfigBuilder().locationTracking(true));
         Countly.instance().user().edit().set(PredefinedUserPropertyKeys.NAME, "Other").commit();
         requests = TestUtils.getCurrentRQ();
-        Assert.assertEquals(5, requests.length);
-        Assert.assertEquals("Other", new JSONObject(requests[4].get("user_details")).getString("name"));
-        assertNoLocation(requests[4]);
+        Assert.assertEquals(6, requests.length);
+        Assert.assertEquals("", requests[4].get("location"));
+        Assert.assertEquals("Other", new JSONObject(requests[5].get("user_details")).getString("name"));
+        assertNoLocation(requests[5]);
 
         Countly.instance().user().edit().setLocation(3.5, 4.5).commit();
         requests = TestUtils.getCurrentRQ();
-        Assert.assertEquals(6, requests.length);
-        Assert.assertEquals("3.5,4.5", requests[5].get("location"));
+        Assert.assertEquals(7, requests.length);
+        Assert.assertEquals("3.5,4.5", requests[6].get("location"));
     }
 
     /**
@@ -819,7 +851,7 @@ public class ModuleConfigurationGatesTests {
      * @param request the request parameters
      */
     private static void assertNoLocation(Map<String, String> request) {
-        for (String param : Arrays.asList("location", "city", "country_code", "ip")) {
+        for (String param : Arrays.asList("location", "city", "country_code", "ip_address")) {
             Assert.assertFalse("carries " + param + ": " + request, request.containsKey(param));
         }
     }
