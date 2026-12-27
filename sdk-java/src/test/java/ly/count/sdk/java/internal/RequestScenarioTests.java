@@ -208,8 +208,8 @@ public class RequestScenarioTests {
             Countly.session().begin();
             Countly.instance().views().startView("Home");
             Countly.instance().events().startEvent("timed");
-            Countly.instance().userProfile().setProperty("color", "red");
             settle();
+            Countly.instance().userProfile().setProperty("color", "red");
             Countly.instance().deviceId().changeWithoutMerge("parity-device-002");
             Countly.instance().events().endEvent("timed");
             Countly.instance().events().recordEvent("of_new_user");
@@ -306,7 +306,7 @@ public class RequestScenarioTests {
     @Test
     public void consentRemoved() throws IOException, InterruptedException {
         assertRequests("consent-removed", config().setRequiresConsent(true), () -> {
-            Config.Feature[] features = {Config.Feature.Events, Config.Feature.Views, Config.Feature.CrashReporting, Config.Feature.UserProfiles};
+            Config.Feature[] features = {Config.Feature.UserProfiles, Config.Feature.Events, Config.Feature.Views, Config.Feature.CrashReporting};
             Countly.instance().crashes().addCrashBreadcrumb("before the consent");
             Countly.instance().userProfile().setProperty("early", 1);
             Countly.instance().views().startView("Early");
@@ -318,9 +318,9 @@ public class RequestScenarioTests {
             Countly.session().begin();
             Countly.instance().views().startView("Home");
             Countly.instance().events().startEvent("timed");
-            Countly.instance().userProfile().setProperty("late", 1);
             Countly.instance().crashes().addCrashBreadcrumb("with the consent");
             settle();
+            Countly.instance().userProfile().setProperty("late", 1);
             Countly.onConsentRemoval(features);
             Countly.instance().views().startView("After");
             Countly.instance().events().endEvent("timed");
