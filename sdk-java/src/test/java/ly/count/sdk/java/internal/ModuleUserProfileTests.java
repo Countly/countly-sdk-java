@@ -1,12 +1,14 @@
 package ly.count.sdk.java.internal;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
+import java.util.stream.Collectors;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
 import ly.count.sdk.java.User;
@@ -308,10 +310,9 @@ public class ModuleUserProfileTests {
         Countly.instance().userProfile().setProperty("other", true);
         Countly.instance().userProfile().save();
 
-        List<Map<String, Object>> sent = new ArrayList<>();
-        for (Map<String, String> request : TestUtils.getCurrentRQ()) {
-            sent.add(new TreeMap<>(new JSONObject(request.get("user_details")).getJSONObject("custom").toMap()));
-        }
-        Assert.assertEquals("[{score=1}, {score={$inc=3}}, {list={$push=x}, score=5}, {list={$pull=x}, other=true}]", sent.toString());
+        String sent = Arrays.stream(TestUtils.getCurrentRQ())
+            .map(request -> new TreeMap<>(new JSONObject(request.get("user_details")).getJSONObject("custom").toMap()).toString())
+            .collect(Collectors.joining(", "));
+        Assert.assertEquals("{score=1}, {score={$inc=3}}, {list={$push=x}, score=5}, {list={$pull=x}, other=true}", sent);
     }
 }
