@@ -64,7 +64,8 @@ public class ModuleSessions extends ModuleBase {
     }
 
     /**
-     * Handles one single case of device id change with auto sessions handling, see first {@code if} here:
+     * Handles one single case of device id change with auto sessions handling, see first {@code if} here. The session of the next
+     * user begins when the consent allows it:
      *
      * @see ModuleDeviceIdCore#deviceIdChanged(String, boolean)
      */
@@ -78,7 +79,7 @@ public class ModuleSessions extends ModuleBase {
             session.endAutomatically(null, null, oldDeviceId);
         }
         
-        if (deviceId != null && oldDeviceId != null && (session == null || !session.isActive()) && !withMerge) {
+        if (deviceId != null && oldDeviceId != null && (session == null || !session.isActive()) && !withMerge && internalConfig.sdk.hasConsentForFeature(CoreFeature.Sessions)) {
             session(internalConfig, null).beginAutomatically();
         }
     }

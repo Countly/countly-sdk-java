@@ -1,6 +1,7 @@
 ## XX.XX.XX
 * ! Minor breaking change ! Sessions of users without the location consent now begin with an empty location, so the server no longer finds their location by the IP address. The same applies while location tracking is turned off in SDK behavior settings.
 * ! Minor breaking change ! Timed events that run when the device ID changes without merge are now cleared. Before, they were ended and sent for the previous user.
+* ! Minor breaking change ! While consent is required, a device ID change without merge now removes all consents. Before, the next user kept the ones of the previous user. Give the consents of the next user after the change.
 
 * Added "enableTempConsentMode()" init config method to record in memory until the user gives or removes consent.
 * Added "giveAllConsents()" and "removeAllConsents()" to "Countly" to give or remove the consent for all features at once.
