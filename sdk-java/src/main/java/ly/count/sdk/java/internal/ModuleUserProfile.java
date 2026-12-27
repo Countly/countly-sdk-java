@@ -2,6 +2,7 @@ package ly.count.sdk.java.internal;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -315,6 +316,11 @@ public class ModuleUserProfile extends ModuleBase {
             return;
         }
 
+        if (Utils.isNotFinite(value)) {
+            L.w("[ModuleUserProfile] modifyCustomData, the value [" + value + "] of key [" + key + "] is not a finite number, ignoring the modification");
+            return;
+        }
+
         if (!UtilsListingFilters.applyUserPropertyFilter(key, internalConfig.getConfigurationProvider())) {
             L.w("[ModuleUserProfile] modifyCustomData, key [" + key + "] is filtered out by the user property filter of the SDK behavior settings, ignoring the modification");
             return;
@@ -345,7 +351,12 @@ public class ModuleUserProfile extends ModuleBase {
                 L.w("[ModuleUserProfile] setPropertiesInternal, key [" + key + "] is filtered out by the user property filter of the SDK behavior settings, it will not be set");
                 continue;
             }
-            accepted.put(key, entry.getValue());
+            Object value = entry.getValue();
+            if (Utils.isNotFinite(value)) {
+                L.w("[ModuleUserProfile] setPropertiesInternal, the value [" + value + "] of key [" + key + "] is not a finite number, it will not be set");
+                continue;
+            }
+            accepted.put(key, value instanceof Object[] ? Arrays.stream((Object[]) value).filter(item -> !Utils.isNotFinite(item)).toArray() : value);
         }
 
         if (accepted.isEmpty()) {

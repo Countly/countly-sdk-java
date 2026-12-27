@@ -205,6 +205,8 @@ public class ModuleEvents extends ModuleBase {
         L.d("[ModuleEvents] recordEventInternal, Recording event with key: [" + key + "] and provided event ID of:[" + eventIdOverride + "] and segmentation with:[" + (segmentation == null ? "null" : segmentation.size()) + "] keys");
 
         Utils.removeInvalidDataFromSegments(segmentation, L);
+        sum = finiteOrNull(sum, "sum");
+        dur = finiteOrNull(dur, "duration");
 
         if (isCustomEvent) {
             key = UtilsInternalLimits.truncateKey(key, configProvider.getMaxKeyLength(), L, "[ModuleEvents] recordEventInternal");
@@ -267,6 +269,22 @@ public class ModuleEvents extends ModuleBase {
         if (viewName != null) {
             content.onContentTrigger(ContentTriggers.Trigger.view(viewName, segmentation == null || !segmentation.containsKey(ModuleViews.KEY_VISIT)));
         }
+    }
+
+    /**
+     * Leaves out a number that JSON does not have.
+     *
+     * @param number the sum or the duration of an event, {@code null} for none
+     * @param name what the number is, for the log line
+     * @return the number, {@code null} when it is NaN or infinite
+     */
+    @Nullable
+    private Double finiteOrNull(@Nullable Double number, @Nonnull String name) {
+        if (!Utils.isNotFinite(number)) {
+            return number;
+        }
+        L.w("[ModuleEvents] recordEventInternal, the " + name + " [" + number + "] is not a finite number, it is left out");
+        return null;
     }
 
     /**

@@ -4,11 +4,13 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
 import ly.count.sdk.java.User;
+import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
@@ -76,6 +78,27 @@ public class ModuleUserProfileTests {
             }
         }
         Assert.assertEquals(Collections.singletonList("{\"custom\":{\"plan\":\"gold\"}}"), details);
+    }
+
+    /**
+     * JSON has no NaN and no infinity. A change with such a number is ignored, an earlier one of the same property stays, and
+     * the other changes are sent.
+     */
+    @Test
+    public void numbersThatAreNotFinite_areIgnored() {
+        Countly.instance().init(TestUtils.getBaseConfig());
+        Countly.instance().userProfile().setProperty("score", 5);
+        Countly.instance().userProfile().setProperty("score", Double.NaN);
+        Countly.instance().userProfile().setProperties(TestUtils.map("infinite", Float.POSITIVE_INFINITY, "plan", "gold"));
+        Countly.instance().userProfile().setProperty("values", new Object[] { 1, Double.NaN });
+        Countly.instance().userProfile().multiply("factor", Double.NaN);
+        Countly.instance().userProfile().saveMax("top", Double.POSITIVE_INFINITY);
+        Countly.instance().userProfile().saveMin("low", Double.NEGATIVE_INFINITY);
+        Countly.instance().userProfile().push("list", Double.NaN);
+        Countly.instance().userProfile().save();
+
+        JSONObject details = new JSONObject(TestUtils.getCurrentRQ()[0].get("user_details"));
+        Assert.assertEquals("{plan=gold, score=5, values=[1]}", new TreeMap<>(details.getJSONObject("custom").toMap()).toString());
     }
 
     /**

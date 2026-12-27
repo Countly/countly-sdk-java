@@ -644,6 +644,29 @@ public class ModuleEventsTests {
         Assert.assertEquals(0, RQ.length);
     }
 
+    /**
+     * JSON has no NaN and no infinity. Such a number is left out of an event, whose other values are sent, and the later
+     * events are sent too.
+     */
+    @Test
+    public void recordEvent_numbersThatAreNotFinite() {
+        init(TestUtils.getConfigEvents(4));
+        Map<String, Object> segmentation = TestUtils.map("nan", Double.NaN, "infinite", Float.NEGATIVE_INFINITY, "price", 1.5,
+            "huge", new BigDecimal("1e400"), "list", Arrays.asList(1, Double.POSITIVE_INFINITY));
+        Countly.instance().events().recordEvent("with_them", segmentation, 1, Double.NaN, Double.POSITIVE_INFINITY);
+        Countly.instance().events().recordEvent("later");
+        moduleEvents.addEventsToRequestQ(null);
+
+        JSONArray sent = new JSONArray(TestUtils.getCurrentRQ()[0].get("events"));
+        Assert.assertEquals(2, sent.length());
+        JSONObject withThem = sent.getJSONObject(0);
+        Assert.assertFalse(withThem.has("sum") || withThem.has("dur"));
+        JSONObject sentSegmentation = withThem.getJSONObject("segmentation");
+        Assert.assertEquals(TestUtils.map("price", 1.5, "huge", 1, "list", 1).keySet(), sentSegmentation.keySet());
+        Assert.assertEquals("[1]", sentSegmentation.getJSONArray("list").toString());
+        Assert.assertEquals("later", sent.getJSONObject(1).getString("key"));
+    }
+
     private void validateTimedEventSize(int expectedQueueSize, int expectedTimedEventSize) {
         TestUtils.validateEQSize(expectedQueueSize, TestUtils.getCurrentEQ(), moduleEvents.eventQueue);
         Assert.assertEquals(expectedTimedEventSize, moduleEvents.timedEvents.size());
