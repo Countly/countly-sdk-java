@@ -179,16 +179,16 @@ public class ModuleEvents extends ModuleBase {
             return;
         }
 
-        if (count < 1) {
+        boolean isCountInvalid = count < 1;
+        if (isCountInvalid) {
             L.w("[ModuleEvents] recordEventInternal, the count [" + count + "] of event [" + key + "] can't be less than 1, using 1");
             L.recordLogCode("w750", HealthCheckCounter.AREA_EVENTS);
-            count = 1;
         }
 
-        if (dur != null && dur < 0) {
+        boolean isDurationNegative = dur != null && dur < 0;
+        if (isDurationNegative) {
             L.w("[ModuleEvents] recordEventInternal, the duration [" + dur + "] of event [" + key + "] can't be negative, leaving it out");
             L.recordLogCode("w750", HealthCheckCounter.AREA_EVENTS);
-            dur = null;
         }
 
         boolean isCustomEvent = !INTERNAL_EVENT_KEYS.contains(key);
@@ -240,7 +240,7 @@ public class ModuleEvents extends ModuleBase {
             previousEventId = eventId;
         }
 
-        addEventToQueue(new EventImpl(key, count, sum, dur, segmentation, L, eventId, pvid, cvid, previousEventIdToSend));
+        addEventToQueue(new EventImpl(key, isCountInvalid ? 1 : count, sum, isDurationNegative ? null : dur, segmentation, L, eventId, pvid, cvid, previousEventIdToSend));
         notifyContentTrigger(keyAsGiven, eventId, segmentation);
     }
 
