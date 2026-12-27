@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
+import java.util.stream.Collectors;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
 import ly.count.sdk.java.User;
@@ -121,14 +122,11 @@ public class ModuleUserProfileTests {
      * @return the custom properties of every queued request with user details, each after its device ID
      */
     private static List<String> customPropertiesByUser() {
-        List<String> found = new ArrayList<>();
-        for (Map<String, String> request : TestUtils.getCurrentRQ()) {
-            if (request.containsKey("user_details")) {
-                Map<String, Object> custom = new JSONObject(request.get("user_details")).getJSONObject("custom").toMap();
-                found.add(request.get("device_id") + " " + new TreeMap<>(custom));
-            }
-        }
-        return found;
+        return Arrays.stream(TestUtils.getCurrentRQ())
+            .filter(request -> request.containsKey("user_details"))
+            .map(request -> request.get("device_id") + " "
+                + new TreeMap<>(new JSONObject(request.get("user_details")).getJSONObject("custom").toMap()))
+            .collect(Collectors.toList());
     }
 
     /**

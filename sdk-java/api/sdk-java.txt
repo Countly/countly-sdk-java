@@ -1048,7 +1048,6 @@ package ly.count.sdk.java.internal {
 
   public class ModuleUserProfile extends ly.count.sdk.java.internal.ModuleBase {
     method protected void clearInternal();
-    method public void deviceIdChanged(String!, boolean);
     method public void initFinished(ly.count.sdk.java.internal.InternalConfig!);
     method protected void saveInternal();
     method protected void setPropertiesInternal(Map<String!,Object!>);
