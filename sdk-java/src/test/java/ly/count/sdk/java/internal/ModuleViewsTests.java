@@ -7,10 +7,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
 import org.json.JSONArray;
-import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
@@ -630,15 +630,12 @@ public class ModuleViewsTests {
         Countly.instance().views().startView("first_of_the_new_user");
         Countly.session().end();
 
-        List<String> marked = new ArrayList<>();
-        for (Map<String, String> request : TestUtils.getCurrentRQ()) {
-            for (Object event : new JSONArray(request.getOrDefault("events", "[]"))) {
-                JSONObject segmentation = ((JSONObject) event).getJSONObject("segmentation");
-                if (segmentation.has("start")) {
-                    marked.add(segmentation.getString("name"));
-                }
-            }
-        }
+        List<Object> marked = Arrays.stream(TestUtils.getCurrentRQ())
+            .flatMap(request -> new JSONArray(request.getOrDefault("events", "[]")).toList().stream())
+            .map(event -> (Map<?, ?>) ((Map<?, ?>) event).get("segmentation"))
+            .filter(segmentation -> segmentation.containsKey("start"))
+            .map(segmentation -> segmentation.get("name"))
+            .collect(Collectors.toList());
         Assert.assertEquals(Arrays.asList("first", "first_again", "first_of_the_new_user"), marked);
     }
 

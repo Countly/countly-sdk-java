@@ -1075,7 +1075,6 @@ package ly.count.sdk.java.internal {
     method public void deviceIdChanged(String!, boolean);
     method public String getCurrentViewId();
     method public String getPreviousViewId();
-    method protected void setFirstViewInternal(boolean);
     method public void updateGlobalViewSegmentationInternal(Map<String!,Object!>);
   }
 
