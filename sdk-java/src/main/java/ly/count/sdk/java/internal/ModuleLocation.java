@@ -160,7 +160,7 @@ public class ModuleLocation extends ModuleBase {
         if (config.isLocationDisabled()) {
             if (turnedOffByServer) {
                 //a settings response during init has sent the erase request already
-                locationDisabled = true;
+                clearLocation();
             } else {
                 disableLocationInternal();
             }

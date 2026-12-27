@@ -151,12 +151,12 @@ public class ModuleLocationsTests {
     public void setLocation_ipAddressOnly() {
         Countly.instance().init(TestUtils.getBaseConfig().setFeatures(Config.Feature.Location, Config.Feature.Sessions));
         Countly.session().begin();
-        Countly.instance().location().setLocation(null, null, null, "1.1.1.1");
+        Countly.instance().location().setLocation(null, null, null, "ip");
         Assert.assertEquals(1, TestUtils.getCurrentRQ().length);
 
         Countly.session().end();
         Countly.session().begin();
-        validateLocationRequestInRQ(TestUtils.map("ip_address", "1.1.1.1", "begin_session", "1"), 2);
+        validateLocationRequestInRQ(TestUtils.map("ip_address", "ip", "begin_session", "1"), 2);
     }
 
     /**

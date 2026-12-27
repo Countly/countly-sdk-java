@@ -115,11 +115,11 @@ public class ScenarioLocationTests {
         endAndValidateEndSessionRequest(3);
         beginAndValidateSessionRequest(4, "begin_session", "1", "location", "1,2");
 
-        Countly.instance().location().setLocation(null, null, null, "1.1.1.1");
+        Countly.instance().location().setLocation(null, null, null, "ip");
         Thread.sleep(200); // wait for a location req that could be written
 
         endAndValidateEndSessionRequest(5);
-        beginAndValidateSessionRequest(6, "begin_session", "1", "ip_address", "1.1.1.1");
+        beginAndValidateSessionRequest(6, "begin_session", "1", "ip_address", "ip");
         endAndValidateEndSessionRequest(7);
     }
 
@@ -142,11 +142,11 @@ public class ScenarioLocationTests {
         Thread.sleep(200); // wait for first location req to be written
         validateLocationRequestInRQ(TestUtils.map("country_code", "TR", "city", "Izmir"), 0);
 
-        Countly.instance().location().setLocation(null, null, "1,2", "1.1.1.1");
+        Countly.instance().location().setLocation(null, null, "1,2", "ip");
         Thread.sleep(200); // wait for location req to be written
         validateLocationRequestInRQ(TestUtils.map("location", "1,2"), 1);
 
-        beginAndValidateSessionRequest(2, "begin_session", "1", "ip_address", "1.1.1.1", "location", "1,2");
+        beginAndValidateSessionRequest(2, "begin_session", "1", "ip_address", "ip", "location", "1,2");
 
         Countly.instance().location().setLocation("TR", "Izmir", "3,4", null);
         Thread.sleep(200); // wait for location req to be written
