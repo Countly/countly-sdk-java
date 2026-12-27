@@ -381,12 +381,10 @@ class JavaFxWidgetHost implements WidgetWebHost {
                 listener.onPageLoaded();
             }
             schedulePlacementFallback();
-        } else if (state == Worker.State.FAILED && !pageLoaded) {
+        } else if (state == Worker.State.FAILED && !pageLoaded && listener != null) {
             // Only the very first load matters here: later failures are the cancelled signalling
             // navigations, which are expected.
-            if (listener != null) {
-                listener.onLoadFailed();
-            }
+            listener.onLoadFailed();
         }
     }
 
@@ -456,10 +454,8 @@ class JavaFxWidgetHost implements WidgetWebHost {
                 return;
             }
 
-            int[] painted = FxSurfaces.measurePaintedContent(engine);
             int overflow = FxSurfaces.measureOverflow(engine);
             int cardHeight = (int) stage.getHeight();
-            int cardWidth = (int) stage.getWidth();
 
             if (overflow > FIT_TOLERANCE && cardHeight < surface.height) {
                 corrections++;
@@ -471,6 +467,8 @@ class JavaFxWidgetHost implements WidgetWebHost {
 
             // The other direction: a step shorter than the one before it leaves the card too tall,
             // and a card taller than what it draws floats above the edge it is anchored to.
+            int[] painted = FxSurfaces.measurePaintedContent(engine);
+            int cardWidth = (int) stage.getWidth();
             if (painted == null || painted[2] < MIN_CREDIBLE_CARD || painted[3] < MIN_CREDIBLE_CARD) {
                 return;
             }

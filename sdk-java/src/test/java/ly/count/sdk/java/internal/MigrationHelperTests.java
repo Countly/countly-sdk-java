@@ -17,11 +17,10 @@ import org.junit.runners.JUnit4;
 import org.mockito.Mockito;
 
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.spy;
 
 @RunWith(JUnit4.class)
 public class MigrationHelperTests {
-    final int expectedLatestSchemaVersion = 2;
+    static final int expectedLatestSchemaVersion = 2;
 
     //example config file contains old type of data
     //has 'SDK_GENERATED' device id type and id value of 'CLY_0c54e5e7-eb86-4c17-81f0-4d7910d8ab0es'

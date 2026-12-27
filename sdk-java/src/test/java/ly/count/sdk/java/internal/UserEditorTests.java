@@ -15,6 +15,7 @@ import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
+import org.junit.Ignore;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
@@ -106,7 +107,7 @@ public class UserEditorTests {
     @Test
     public void setPicture_binaryData() {
         Countly.instance().init(TestUtils.getBaseConfig());
-        byte[] imgData = new byte[] { 10, 13, 34, 12 };
+        byte[] imgData = { 10, 13, 34, 12 };
         //set profile picture url and commit it
         sessionHandler(() -> Countly.instance().user().edit().setPicture(imgData).commit());
         validatePictureAndPath(null, imgData);
@@ -173,7 +174,8 @@ public class UserEditorTests {
      * Validating that all the methods are working properly
      * Request should contain all the parameters directly also in "user_details" json and body
      */
-    // @Test //todo this test will be needed rework with location module
+    @Ignore("Needs a rework with the location module")
+    @Test
     public void setLocationBasics() {
         Countly.instance().init(TestUtils.getBaseConfig().setFeatures(Config.Feature.Location));
         sessionHandler(() -> Countly.instance().user().edit()
@@ -194,7 +196,8 @@ public class UserEditorTests {
      * Validating that all the methods are working properly
      * Request should contain all the parameters directly also in "user_details" json and body
      */
-    // @Test //todo this test will be needed rework with location module
+    @Ignore("Needs a rework with the location module")
+    @Test
     public void setLocationBasics_null() {
         Countly.instance().init(TestUtils.getBaseConfig().setFeatures(Config.Feature.Location));
         sessionHandler(() -> Countly.instance().user().edit()
@@ -215,7 +218,8 @@ public class UserEditorTests {
      * Validating that all the methods are working properly
      * Request should contain all the parameters directly also in "user_details" json and body
      */
-    // @Test //todo this test will be needed rework with location module
+    @Ignore("Needs a rework with the location module")
+    @Test
     public void setLocationBasics_noConsent() {
         Countly.instance().init(TestUtils.getBaseConfig());
         sessionHandler(() -> Countly.instance().user().edit()
@@ -544,7 +548,8 @@ public class UserEditorTests {
      * Validating that values is correctly parsed to the long and added to the request,
      * Request should contain "location" parameter in "user_details" json and "location" parameter in the request
      */
-    // @Test //todo this test will be needed rework with location module
+    @Ignore("Needs a rework with the location module")
+    @Test
     public void setLocation_fromString() {
         Countly.instance().init(TestUtils.getBaseConfig().setFeatures(Config.Feature.Location));
         sessionHandler(() -> Countly.instance().user().edit().setLocation("-40.7128, 74.0060").commit());
@@ -556,7 +561,8 @@ public class UserEditorTests {
      * Validating that values is correctly parsed to the long and added to the request,
      * Request should contain "location" parameter in "user_details" json and "location" parameter in the request
      */
-    // @Test //todo this test will be needed rework with location module
+    @Ignore("Needs a rework with the location module")
+    @Test
     public void setLocation_fromString_noConsent() {
         Countly.instance().init(TestUtils.getBaseConfig());
         sessionHandler(() -> Countly.instance().user().edit().setLocation("32.78, 28.01").commit());
@@ -645,7 +651,8 @@ public class UserEditorTests {
      * Set various kind of user properties and validate that they are added to the request
      * There should be 2 request, and it should be a session begin and end. End request should contain all the properties
      */
-    // @Test //todo this test will be needed rework with location module
+    @Ignore("Needs a rework with the location module")
+    @Test
     public void set_multipleCalls_sessionsEnabled() {
         Countly.instance().init(TestUtils.getBaseConfig().setFeatures(Config.Feature.Sessions, Config.Feature.Location).setUpdateSessionTimerDelay(1));
         sessionHandler(() -> Countly.instance().user().edit()

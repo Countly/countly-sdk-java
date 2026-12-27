@@ -21,17 +21,19 @@ import org.json.JSONObject;
  * WITHOUT the fix: NPE at networking.check(config) because networking is null
  * WITH the fix: SDK initializes normally, crash is queued as a request
  */
-public class ReproduceIssue263 {
+public final class ReproduceIssue263 {
+
+    private ReproduceIssue263() {
+        super();
+    }
 
     public static void main(String[] args) {
         String[] sdkStorageRootPath = { System.getProperty("user.home"), "__COUNTLY", "java_issue_263" };
         File sdkStorageRootDirectory = new File(String.join(File.separator, sdkStorageRootPath));
 
-        if (!(sdkStorageRootDirectory.exists() && sdkStorageRootDirectory.isDirectory())) {
-            if (!sdkStorageRootDirectory.mkdirs()) {
-                System.out.println("[FAIL] Directory creation failed");
-                return;
-            }
+        if (!(sdkStorageRootDirectory.exists() && sdkStorageRootDirectory.isDirectory()) && !sdkStorageRootDirectory.mkdirs()) {
+            System.out.println("[FAIL] Directory creation failed");
+            return;
         }
 
         // Step 1: Plant a fake crash file as if a previous run crashed

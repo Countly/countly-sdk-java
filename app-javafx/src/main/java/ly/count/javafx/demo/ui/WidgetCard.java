@@ -1,6 +1,7 @@
 package ly.count.javafx.demo.ui;
 
 import java.util.Arrays;
+import java.util.Locale;
 import java.util.function.Consumer;
 import javafx.geometry.Insets;
 import javafx.scene.Cursor;
@@ -18,12 +19,13 @@ public class WidgetCard extends VBox {
                       Consumer<CountlyFeedbackWidget> onInspect,
                       Consumer<CountlyFeedbackWidget> onManualReport,
                       Consumer<CountlyFeedbackWidget> onPresentWithSdkUi) {
+        super();
         getStyleClass().add("widget-card");
         setPadding(new Insets(10));
         setSpacing(4);
         setCursor(Cursor.HAND);
 
-        Label badge = new Label(widget.type.name().toUpperCase());
+        Label badge = new Label(widget.type.name().toUpperCase(Locale.ROOT));
         badge.getStyleClass().addAll("badge", typeClass(widget.type));
 
         Label versionBadge = new Label(

@@ -84,6 +84,7 @@ public class ModuleUserProfile extends ModuleBase {
     }
 
     ModuleUserProfile() {
+        super();
         sets = new LinkedHashMap<>();  // keys should be nullable, insertion order decides what the cache limit drops
         ops = new ArrayList<>();
     }

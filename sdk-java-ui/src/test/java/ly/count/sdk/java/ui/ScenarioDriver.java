@@ -119,9 +119,8 @@ final class ScenarioDriver {
      * artifact the Android harness's {@code summary.md} does.
      */
     static void writeReport(String name) {
-        StringBuilder out = new StringBuilder("# " + name + "\n\n");
-        out.append("Server `").append(SERVER).append("`, app key `").append(APP_KEY).append("`\n\n");
-        out.append("| Verdict | Scenario | Step | Detail |\n|---|---|---|---|\n");
+        StringBuilder out = new StringBuilder(1024);
+        out.append("# ").append(name).append("\n\nServer `").append(SERVER).append("`, app key `").append(APP_KEY).append("`\n\n| Verdict | Scenario | Step | Detail |\n|---|---|---|---|\n");
         for (String finding : new ArrayList<>(FINDINGS)) {
             String[] parts = finding.split("\t", 4);
             out.append("| ").append(parts[0]).append(" | ").append(parts[1]).append(" | ")

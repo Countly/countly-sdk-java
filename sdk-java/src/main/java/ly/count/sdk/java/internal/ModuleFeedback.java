@@ -16,6 +16,7 @@ public class ModuleFeedback extends ModuleBase {
     Feedback feedbackInterface = null;
 
     ModuleFeedback() {
+        super();
     }
 
     @Override
@@ -207,8 +208,6 @@ public class ModuleFeedback extends ModuleBase {
                 if (!widgetResult.containsKey("comment")) {
                     L.w("Provided NPS widget result does not have a 'comment' field");
                 }
-            } else if (widgetInfo.type == FeedbackWidgetType.survey) {
-                //in case a survey widget was completed
             } else if (widgetInfo.type == FeedbackWidgetType.rating) {
                 //in case a rating widget was completed
                 if (!widgetResult.containsKey("rating")) {

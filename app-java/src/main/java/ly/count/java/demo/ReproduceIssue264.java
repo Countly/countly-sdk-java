@@ -20,7 +20,11 @@ import ly.count.sdk.java.Countly;
  * Run with: ./gradlew app-java:run
  * (after setting mainClassName = 'ly.count.java.demo.ReproduceIssue264' in app-java/build.gradle)
  */
-public class ReproduceIssue264 {
+public final class ReproduceIssue264 {
+
+    private ReproduceIssue264() {
+        super();
+    }
 
     public static void main(String[] args) throws Exception {
         AtomicInteger requestCount = new AtomicInteger(0);

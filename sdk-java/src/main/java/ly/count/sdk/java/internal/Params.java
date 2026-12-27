@@ -80,7 +80,7 @@ public class Params {
         }
 
         public Params add() {
-            if (json.size() > 0) {
+            if (!json.isEmpty()) {
                 params.add(key, "[" + Utils.join(json, ",") + "]");
             } else {
                 params.add(key, "[]");

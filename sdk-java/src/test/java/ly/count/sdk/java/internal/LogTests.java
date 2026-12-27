@@ -23,16 +23,9 @@ import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
 import ly.count.sdk.java.Config;
 
-import static ly.count.sdk.java.Config.LoggingLevel.DEBUG;
 import static ly.count.sdk.java.Config.LoggingLevel.ERROR;
-import static ly.count.sdk.java.Config.LoggingLevel.INFO;
 import static ly.count.sdk.java.Config.LoggingLevel.OFF;
 import static ly.count.sdk.java.Config.LoggingLevel.VERBOSE;
-import static ly.count.sdk.java.Config.LoggingLevel.WARN;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
 
 @RunWith(JUnit4.class)
 public class LogTests {
@@ -94,7 +87,7 @@ public class LogTests {
 
     @Test(expected = NullPointerException.class)
     public void logInit_null() {
-        Log log = new Log(null, null);
+        new Log(null, null);
     }
 
     /**

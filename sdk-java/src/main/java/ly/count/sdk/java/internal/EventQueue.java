@@ -14,6 +14,7 @@ public class EventQueue {
     protected final Object lockEQ = new Object();
 
     protected EventQueue() {
+        super();
     }
 
     protected EventQueue(@Nonnull Log logger, int eventThreshold) {

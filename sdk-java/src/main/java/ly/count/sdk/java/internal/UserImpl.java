@@ -30,6 +30,7 @@ public class UserImpl extends User {
     Map<String, Object> custom;
 
     public UserImpl(InternalConfig config) {
+        super();
         this.L = config.getLogger();
         this.custom = new HashMap<>();
     }

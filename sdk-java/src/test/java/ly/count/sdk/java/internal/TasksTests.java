@@ -48,18 +48,15 @@ public class TasksTests {
                 return true;
             }
         });
-        long now = System.nanoTime();
         other.shutdown();
-        long timeToShutdown = TimeUtils.nsToMs(System.nanoTime() - now);
         Assert.assertTrue(((ExecutorService) getField(other, "executor")).isShutdown());
         Assert.assertTrue(((ExecutorService) getField(other, "executor")).isTerminated());
-        //Assert.assertTrue(timeToShutdown > 100);//todo, this line fails when trying to publish (AK, 12.12.18)
     }
 
     @Test
     public void testCallback() throws Exception {
         final int result = 123;
-        final Boolean[] called = new Boolean[] { false, false };
+        final Boolean[] called = { false, false };
 
         tasks.run(new Tasks.Task<Object>(0L) {
             @Override
@@ -122,7 +119,7 @@ public class TasksTests {
      */
     @Test
     public void testCallbackSeesIsRunningFalse() throws Exception {
-        final Boolean[] runningInsideCallback = new Boolean[] { null };
+        final Boolean[] runningInsideCallback = { null };
 
         tasks.run(new Tasks.Task<Integer>(0L) {
             @Override
@@ -140,7 +137,7 @@ public class TasksTests {
     @Test
     public void testTaskIdsWork() throws Exception {
         final int result = 123;
-        final int[] modification = new int[] { 0 };
+        final int[] modification = { 0 };
 
         Tasks.Task<Integer> task0 = new Tasks.Task<Integer>(0L) {
             @Override

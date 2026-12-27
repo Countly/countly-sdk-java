@@ -18,6 +18,7 @@ public class ModuleRemoteConfig extends ModuleBase {
     boolean remoteConfigValuesShouldBeCached = false;
 
     ModuleRemoteConfig() {
+        super();
     }
 
     @Override
@@ -562,10 +563,7 @@ public class ModuleRemoteConfig extends ModuleBase {
             }
             synchronized (Countly.instance()) {
                 L.i("[RemoteConfig] exitABTestsForKeys");
-                if (keys == null) {
-                    keys = new String[0];
-                }
-                exitABTestsForKeysInternal(keys);
+                exitABTestsForKeysInternal(keys == null ? new String[0] : keys);
             }
         }
 
