@@ -220,9 +220,14 @@ public class ModuleConfigurationFiltersTests {
         JSONObject custom = details.getJSONObject(ModuleUserProfile.CUSTOM_KEY);
         Assert.assertEquals(names("allowed_prop", "allowed_counter"), custom.keySet());
         Assert.assertEquals("value2", custom.getString("allowed_prop"));
-        JSONObject counter = custom.getJSONObject("allowed_counter");
-        Assert.assertEquals(names("$inc", "$mul", "$max", "$min", "$setOnce", "$push", "$addToSet", "$pull"), counter.keySet());
-        Assert.assertEquals(5, counter.getInt("$inc"));
+        Assert.assertEquals(5, custom.getJSONObject("allowed_counter").getInt("$inc"));
+        //each different modification of one property has a request of its own
+        int requests = TestUtils.getCurrentRQ().length;
+        List<String> modifications = new ArrayList<>();
+        for (int i = 0; i < requests; i++) {
+            modifications.addAll(userDetails(i).getJSONObject(ModuleUserProfile.CUSTOM_KEY).getJSONObject("allowed_counter").keySet());
+        }
+        Assert.assertEquals(Arrays.asList("$inc", "$mul", "$max", "$min", "$setOnce", "$push", "$addToSet", "$pull"), modifications);
         Assert.assertEquals(11, warningsContaining("is filtered out by the user property filter"));
 
         push(new ServerConfigBuilder().userPropertyFilterList(names("plan", "visits"), true));
@@ -234,7 +239,7 @@ public class ModuleConfigurationFiltersTests {
         Countly.instance().userProfile().save();
         TestUtils.letTheClockCatchUp();
 
-        details = userDetails(1);
+        details = userDetails(requests);
         Assert.assertEquals("jdoe", details.getString(PredefinedUserPropertyKeys.USERNAME));
         custom = details.getJSONObject(ModuleUserProfile.CUSTOM_KEY);
         Assert.assertEquals(names("plan", "visits"), custom.keySet());

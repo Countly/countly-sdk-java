@@ -132,7 +132,7 @@ public class UserEditorTests {
     /**
      * "setOnce" with multiple calls
      * Validating that multiple calls to setOnce with same key will result in only one key in the request
-     * Last calls' value should be the one in the request
+     * First calls' value should be the one in the request, as the server would keep it too
      */
     @Test
     public void setOnce() {
@@ -141,7 +141,7 @@ public class UserEditorTests {
             .setOnce(TestUtils.eKeys[0], 56)
             .setOnce(TestUtils.eKeys[0], TestUtils.eKeys[1])
             .commit());
-        validateUserDetailsRequestInRQ(TestUtils.map("user_details", c(opJson(TestUtils.eKeys[0], "$setOnce", TestUtils.eKeys[1]))));
+        validateUserDetailsRequestInRQ(TestUtils.map("user_details", c(opJson(TestUtils.eKeys[0], "$setOnce", 56))));
     }
 
     /**

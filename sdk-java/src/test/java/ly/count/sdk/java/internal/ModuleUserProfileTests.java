@@ -4,11 +4,13 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
 import ly.count.sdk.java.User;
+import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
@@ -278,7 +280,7 @@ public class ModuleUserProfileTests {
     /**
      * "setOnce" with multiple calls
      * Validating that multiple calls to setOnce with same key will result in only one key in the request
-     * Last calls' value should be the one in the request
+     * First calls' value should be the one in the request, as the server would keep it too
      */
     @Test
     public void setOnce() {
@@ -287,6 +289,29 @@ public class ModuleUserProfileTests {
         Countly.instance().userProfile().setOnce(TestUtils.eKeys[0], TestUtils.eKeys[1]);
         Countly.instance().userProfile().save();
         UserEditorTests.validateUserDetailsRequestInRQ(TestUtils.map("user_details", UserEditorTests.c(
-            UserEditorTests.opJson(TestUtils.eKeys[0], "$setOnce", TestUtils.eKeys[1]))));
+            UserEditorTests.opJson(TestUtils.eKeys[0], "$setOnce", 56))));
+    }
+
+    /**
+     * The server cannot apply two different changes to one property in one request. So a different change of a property that
+     * has one pending sends the pending ones first, and all changes arrive in the order of the calls.
+     */
+    @Test
+    public void differentChangesOfOneProperty_arriveInTheirOrder() {
+        Countly.instance().init(TestUtils.getBaseConfig().disableAutoSendUserProperties());
+        Countly.instance().userProfile().setProperty("score", 1);
+        Countly.instance().userProfile().increment("score");
+        Countly.instance().userProfile().incrementBy("score", 2);
+        Countly.instance().userProfile().setProperty("score", 5);
+        Countly.instance().userProfile().push("list", "x");
+        Countly.instance().userProfile().pull("list", "x");
+        Countly.instance().userProfile().setProperty("other", true);
+        Countly.instance().userProfile().save();
+
+        List<Map<String, Object>> sent = new ArrayList<>();
+        for (Map<String, String> request : TestUtils.getCurrentRQ()) {
+            sent.add(new TreeMap<>(new JSONObject(request.get("user_details")).getJSONObject("custom").toMap()));
+        }
+        Assert.assertEquals("[{score=1}, {score={$inc=3}}, {list={$push=x}, score=5}, {list={$pull=x}, other=true}]", sent.toString());
     }
 }
