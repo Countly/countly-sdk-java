@@ -55,10 +55,7 @@
 }
 .log-area .content { -fx-background-color: #0f1115; }
 .log-area .text    { -fx-fill: white; }
-.log-area:focused {
-    -fx-faint-focus-color: transparent;
-    -fx-focus-color: transparent;
-}
+.log-area:focused  { -fx-faint-focus-color: transparent; -fx-focus-color: transparent; }
 
 .widget-card {
     -fx-background-color: #fff;
