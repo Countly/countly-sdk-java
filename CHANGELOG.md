@@ -16,6 +16,7 @@
 * Mitigated an issue where a web address given as the user property "picture" was ignored.
 * Mitigated an issue where events recorded before the end of a session were sent after it.
 * Mitigated an issue where the server did not know the consents of a user. While consent is required, the SDK now sends them after initialization, after each change and for each new user.
+* Mitigated an issue where, while consent was required, user properties were sent without the "UserProfiles" consent.
 * Mitigated an issue where users whose device ID the app provides were not counted as identified on the dashboard.
 * Mitigated an issue where an empty key in the metrics given to "setMetricOverride" stopped the initialization with an exception.
 
