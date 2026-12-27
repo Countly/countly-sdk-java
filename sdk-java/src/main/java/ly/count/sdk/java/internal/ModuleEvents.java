@@ -173,16 +173,22 @@ public class ModuleEvents extends ModuleBase {
             return;
         }
 
-        if (count <= 0) {
-            L.w("[ModuleEvents] recordEventInternal, Count can't be less than 1, ignoring this event.");
-            L.recordLogCode("w750", HealthCheckCounter.AREA_EVENTS);
-            return;
-        }
-
         if (key == null || key.isEmpty()) {
             L.w("[ModuleEvents] recordEventInternal, Key can't be null or empty, ignoring this event.");
             L.recordLogCode("w701", HealthCheckCounter.AREA_EVENTS);
             return;
+        }
+
+        if (count < 1) {
+            L.w("[ModuleEvents] recordEventInternal, the count [" + count + "] of event [" + key + "] can't be less than 1, using 1");
+            L.recordLogCode("w750", HealthCheckCounter.AREA_EVENTS);
+            count = 1;
+        }
+
+        if (dur != null && dur < 0) {
+            L.w("[ModuleEvents] recordEventInternal, the duration [" + dur + "] of event [" + key + "] can't be negative, leaving it out");
+            L.recordLogCode("w750", HealthCheckCounter.AREA_EVENTS);
+            dur = null;
         }
 
         boolean isCustomEvent = !INTERNAL_EVENT_KEYS.contains(key);
@@ -415,7 +421,7 @@ public class ModuleEvents extends ModuleBase {
          * Record an event.
          *
          * @param key key for this event, cannot be null or empty
-         * @param count how many of these events have occurred, default value is "1", must be greater than 0
+         * @param count how many of these events have occurred, default value is "1", which is also used for a value below it
          * @param sum set sum parameter of the event, can be null
          * @param dur set duration of event, can be null
          * @param segmentation additional segmentation data that you want to set, leave null if you don't want to add anything
@@ -437,7 +443,7 @@ public class ModuleEvents extends ModuleBase {
          * Record an event with "duration" null by default
          *
          * @param key key for this event, cannot be null or empty
-         * @param count how many of these events have occurred, default value is "1", must be greater than 0
+         * @param count how many of these events have occurred, default value is "1", which is also used for a value below it
          * @param sum set sum parameter of the event, can be null
          * @param segmentation additional segmentation data that you want to set, leave null if you don't want to add anything
          */
@@ -450,7 +456,7 @@ public class ModuleEvents extends ModuleBase {
          * "duration" is null by default
          *
          * @param key key for this event, cannot be null or empty
-         * @param count how many of these events have occurred, default value is "1", must be greater than 0
+         * @param count how many of these events have occurred, default value is "1", which is also used for a value below it
          * @param segmentation additional segmentation data that you want to set, leave null if you don't want to add anything
          */
         public void recordEvent(String key, Map<String, Object> segmentation, int count) {
@@ -484,7 +490,7 @@ public class ModuleEvents extends ModuleBase {
          * "sum" and "duration" is null by default
          *
          * @param key key for this event, cannot be null or empty
-         * @param count how many of these events have occurred, default value is "1", must be greater than 0
+         * @param count how many of these events have occurred, default value is "1", which is also used for a value below it
          */
         public void recordEvent(String key, int count) {
             recordEvent(key, null, count, null);
@@ -495,7 +501,7 @@ public class ModuleEvents extends ModuleBase {
          * "duration" is null by default
          *
          * @param key key for this event, cannot be null or empty
-         * @param count how many of these events have occurred, default value is "1", must be greater than 0
+         * @param count how many of these events have occurred, default value is "1", which is also used for a value below it
          * @param sum set sum parameter of the event, can be null
          */
         public void recordEvent(String key, int count, Double sum) {
