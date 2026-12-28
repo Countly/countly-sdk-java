@@ -35,6 +35,21 @@ public final class AiAdapterCalls {
     }
 
     /**
+     * Runs a step that is one piece for the SDK, see {@link AiStartedCall#inOnePiece(Runnable)}, for an adapter that has to
+     * look what is open before it starts a call. While the SDK does not run, the step runs all the same.
+     *
+     * @param step the step, which must not run code of the app
+     */
+    public static void inOnePiece(@Nonnull Runnable step) {
+        ModuleAi module = runningModule();
+        if (module == null) {
+            step.run();
+        } else {
+            module.inOnePiece(step);
+        }
+    }
+
+    /**
      * The text of chat messages for a prompt preview: the text of the user and assistant messages, one per line.
      *
      * @param messages each message as its role ("user", "assistant", "system" or "tool") and its text

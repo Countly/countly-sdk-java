@@ -34,6 +34,7 @@ public class AiStartedCallTests {
 
     private static final String INTERACTION = "[CLY]_llm_interaction";
     private final AtomicInteger asked = new AtomicInteger();
+    private final List<Thread> others = new CopyOnWriteArrayList<>();
 
     /**
      * Starts each test without stored state.
@@ -180,6 +181,177 @@ public class AiStartedCallTests {
 
         Assert.assertEquals(Collections.singletonList("m1 success"), recorded());
         Assert.assertEquals(Collections.emptyList(), open.dropped);
+    }
+
+    /**
+     * Another thread can change the user at any moment of a record. The change comes before the record or after it, so the
+     * events of the call stay together, and with the user who made it.
+     */
+    @Test(timeout = 30_000)
+    public void aChangeOfTheUserWhileACallIsRecorded_waitsForAllOfItsEvents() throws InterruptedException {
+        for (String moment : new String[] { "[ModuleAi] openai, a value of [300]", "[ModuleEvents] recordAiEvents, Recording event", "[EventQueue] Adding event" }) {
+            AiTestAccess.cleanState();
+            Config config = config().setCustomDeviceId("user-1");
+            config.ai.setObservabilityLevel(1);
+            Countly.instance().init(atTheLine(config, moment, () -> Countly.instance().deviceId().changeWithoutMerge("user-2")));
+            AiStartedCall started = start();
+
+            started.recordInteraction(call("m1").setStatus(AiStatus.ERROR).setError(String.join("", Collections.nCopies(300, "x")))
+                .setTools(Arrays.asList(new AiToolCall("first"), new AiToolCall("second"))));
+            waitForTheOthers();
+
+            Assert.assertEquals(moment, Arrays.asList("user-1 m1 error", "user-1 null unknown", "user-1 null unknown"), sent());
+            Assert.assertEquals(moment, Collections.emptyList(), recorded());
+            Assert.assertEquals("user-2", Countly.instance().deviceId().getID());
+        }
+    }
+
+    /**
+     * An adapter notes that a call is over and records it in one step. A change of the user on another thread waits for the
+     * step, so the call is neither lost nor recorded a second time as incomplete.
+     */
+    @Test(timeout = 30_000)
+    public void aChangeOfTheUserWhileAnAdapterEndsACall_waitsForItsRecord() throws InterruptedException {
+        Countly.instance().init(config().setCustomDeviceId("user-1"));
+        OpenCall open = new OpenCall(start(), "m1");
+
+        open.start.inOnePiece(() -> {
+            onAnotherThread(() -> Countly.instance().deviceId().changeWithoutMerge("user-2"));
+            open.end();
+        });
+        waitForTheOthers();
+
+        Assert.assertEquals(Collections.singletonList("user-1 m1 success"), sent());
+        Assert.assertEquals(Collections.emptyList(), open.dropped);
+    }
+
+    /**
+     * The library sends the request after the adapter told the SDK about the call. A user change before that comes before the
+     * call, which belongs to the next user then.
+     */
+    @Test
+    public void aChangeOfTheUserBeforeTheRequest_comesBeforeTheCall() {
+        Countly.instance().init(config().setCustomDeviceId("user-1"));
+        AiStartedCall started = start();
+
+        Countly.instance().deviceId().changeWithoutMerge("user-2");
+        OpenCall open = new OpenCall(started, "m1");
+        started.keep(open, new Object());
+        Assert.assertNotNull(open.end());
+
+        Assert.assertEquals(Collections.singletonList("m1 success"), recorded());
+        Assert.assertEquals(Collections.emptyList(), sent());
+    }
+
+    /**
+     * An adapter tells the SDK about a call again once the app has the object it reads the answer from. That does not bring a
+     * call to the next user.
+     */
+    @Test
+    public void aCallThatIsKeptAgainAfterAChangeOfTheUser_staysWithTheUserWhoStartedIt() {
+        Countly.instance().init(config().setCustomDeviceId("user-1"));
+        OpenCall open = new OpenCall(start(), "m1");
+
+        Countly.instance().deviceId().changeWithoutMerge("user-2");
+        open.start.keep(open, new Object());
+        Assert.assertNull(open.start.recordInteraction(call("m2")));
+
+        Assert.assertEquals(Collections.singletonList("user-1 m1 incomplete"), sent());
+        Assert.assertEquals(Collections.emptyList(), recorded());
+    }
+
+    /**
+     * What the app records itself has no start, so it is recorded for the user of that moment and never lost.
+     */
+    @Test(timeout = 30_000)
+    public void aChangeOfTheUserWhileTheAppRecordsACall_doesNotLoseIt() throws InterruptedException {
+        Countly.instance().init(atTheLine(config().setCustomDeviceId("user-1"), "[ModuleAi] recordInteraction, a value of [300]",
+            () -> Countly.instance().deviceId().changeWithoutMerge("user-2")));
+
+        Assert.assertNotNull(Countly.instance().ai().recordInteraction(call("m1").setError(String.join("", Collections.nCopies(300, "x")))));
+        waitForTheOthers();
+
+        Assert.assertEquals(Collections.singletonList("m1 unknown"), recorded());
+        Assert.assertEquals("user-2", Countly.instance().deviceId().getID());
+    }
+
+    /**
+     * What the user allows begins with the yes, also for a call that the app records itself: one that it tells before that is
+     * not recorded, although the consent is there when its events are ready.
+     */
+    @Test(timeout = 30_000)
+    public void aConsentGivenWhileTheAppRecordsACall_comesTooLateForIt() throws InterruptedException {
+        Countly.instance().init(atTheLine(config().setRequiresConsent(true), "[ModuleAi] recordInteraction, a value of [300]", () -> Countly.onConsent(Config.Feature.Events)));
+
+        Assert.assertNull(Countly.instance().ai().recordInteraction(call("m1").setError(String.join("", Collections.nCopies(300, "x")))));
+        waitForTheOthers();
+        Assert.assertNotNull(Countly.instance().ai().recordInteraction(call("m2")));
+
+        Assert.assertEquals(Collections.singletonList("m2 unknown"), recorded());
+    }
+
+    /**
+     * The prompt callback of a call that a user change ends can wait for another thread that makes a call.
+     */
+    @Test(timeout = 30_000)
+    public void aCallOnAnotherThreadWhileThePromptCallbackRuns_doesNotHang() throws InterruptedException {
+        List<Boolean> recordedInTime = new CopyOnWriteArrayList<>();
+        Config config = config().setCustomDeviceId("user-1");
+        config.ai.setPromptCallback(info -> {
+            if (info.getModel().equals("m1")) {
+                Thread other = onAnotherThread(() -> new OpenCall(start(), "m2").end(), 5000);
+                recordedInTime.add(!other.isAlive());
+            }
+        });
+        Countly.instance().init(config);
+        new OpenCall(start(), "m1");
+
+        Countly.instance().deviceId().changeWithoutMerge("user-2");
+        waitForTheOthers();
+
+        Assert.assertEquals(Collections.singletonList(true), recordedInTime);
+        Assert.assertEquals(Arrays.asList("user-1 m1 incomplete", "user-1 m2 success"), sent());
+        Assert.assertEquals("user-2", Countly.instance().deviceId().getID());
+    }
+
+    /**
+     * An error in the prompt callback of the app stops neither the change of the user nor the record of the other calls.
+     */
+    @Test
+    public void anErrorInThePromptCallback_doesNotStopTheChangeOfTheUser() {
+        List<String> told = new ArrayList<>();
+        Config config = config().setCustomDeviceId("user-1");
+        config.ai.setPromptCallback(info -> {
+            told.add(info.getModel());
+            throw new StackOverflowError();
+        });
+        Countly.instance().init(config);
+        new OpenCall(start(), "m1");
+        new OpenCall(start(), "m2");
+
+        Countly.instance().deviceId().changeWithoutMerge("user-2");
+
+        Assert.assertEquals(Arrays.asList("m1", "m2"), told);
+        Assert.assertEquals(Arrays.asList("user-1 m1 incomplete", "user-1 m2 incomplete"), sent());
+        Assert.assertEquals("user-2", Countly.instance().deviceId().getID());
+    }
+
+    /**
+     * A consent that comes back on another thread while the open calls are dropped brings none of them back.
+     */
+    @Test(timeout = 30_000)
+    public void aConsentGivenWhileTheOpenCallsAreDropped_bringsNoneBack() throws InterruptedException {
+        Countly.instance().init(config().setRequiresConsent(true));
+        Countly.onConsent(Config.Feature.Events);
+        start().keep(dropped -> onAnotherThread(() -> Countly.onConsent(Config.Feature.Events)), null);
+        OpenCall open = new OpenCall(start(), "m1");
+
+        Countly.onConsentRemoval(Config.Feature.Events);
+        waitForTheOthers();
+
+        Assert.assertEquals(Collections.singletonList(false), open.dropped);
+        Assert.assertEquals(Collections.emptyList(), recorded());
+        Assert.assertEquals(Collections.emptyList(), sent());
     }
 
     /**
@@ -494,6 +666,64 @@ public class AiStartedCallTests {
     }
 
     /**
+     * Has another thread do something at the moment a line is logged, once.
+     *
+     * @param config the configuration of the SDK
+     * @param line the start of the line
+     * @param work what the other thread does
+     * @return the configuration
+     */
+    private Config atTheLine(Config config, String line, Runnable work) {
+        AtomicBoolean waits = new AtomicBoolean(true);
+        return config.setLogListener((message, level) -> {
+            if (message.startsWith(line) && waits.compareAndSet(true, false)) {
+                onAnotherThread(work);
+            }
+        });
+    }
+
+    /**
+     * Has another thread do something, and goes on when it is done or has to wait.
+     *
+     * @param work what the other thread does
+     */
+    private void onAnotherThread(Runnable work) {
+        onAnotherThread(work, 300);
+    }
+
+    /**
+     * Has another thread do something, and goes on when it is done or after some time.
+     *
+     * @param work what the other thread does
+     * @param millis the time
+     * @return the thread
+     */
+    private Thread onAnotherThread(Runnable work, long millis) {
+        Thread other = new Thread(work);
+        others.add(other);
+        other.start();
+        try {
+            other.join(millis);
+        } catch (InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
+        return other;
+    }
+
+    /**
+     * Waits until the other threads are done.
+     *
+     * @throws InterruptedException when the test is interrupted
+     */
+    private void waitForTheOthers() throws InterruptedException {
+        Assert.assertFalse(others.isEmpty());
+        for (Thread other : others) {
+            other.join();
+        }
+        others.clear();
+    }
+
+    /**
      * Starts a call of an adapter that gives no IDs.
      *
      * @return the started call, {@code null} while the SDK does not run
@@ -555,7 +785,7 @@ public class AiStartedCallTests {
             JSONArray events = new JSONArray(request.getOrDefault("events", "[]"));
             for (int i = 0; i < events.length(); i++) {
                 JSONObject segmentation = events.getJSONObject(i).getJSONObject("segmentation");
-                found.add(request.get("device_id") + " " + segmentation.get("model") + " " + segmentation.get("status"));
+                found.add(request.get("device_id") + " " + segmentation.optString("model", null) + " " + segmentation.get("status"));
             }
         }
         return found;

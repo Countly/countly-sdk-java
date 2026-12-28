@@ -16,7 +16,8 @@ public final class AiStartedCall {
     private final String adapterVersion;
     private final String deviceId;
     private final String runId;
-    private final int startedIn;
+    private int startedIn;
+    private boolean kept = false;
 
     /**
      * Keeps what was settled at the start.
@@ -61,12 +62,21 @@ public final class AiStartedCall {
      * Has the SDK finish calls that are not recorded yet: when it stops, before its user changes, when the consent for
      * events is removed, or when the app dropped the object that it reads the answer from. Calling this again replaces
      * that object.
+     * <p>
+     * A call starts with the first time: when the user or the consent changed since {@link AiAdapterCalls#start}, it belongs to
+     * the user of this moment. So call this before the library sends the request.
      *
      * @param calls the calls, which must not refer to that object themselves
      * @param readByApp the object the app reads the answer from, {@code null} while only the adapter waits for it
      */
     public void keep(@Nonnull AiOpenCalls calls, @Nullable Object readByApp) {
-        module.openCalls().keep(calls, readByApp);
+        inOnePiece(() -> {
+            if (!kept) {
+                kept = true;
+                startedIn = module.currentPeriod();
+            }
+            module.openCalls().keep(calls, readByApp);
+        });
     }
 
     /**
@@ -79,6 +89,17 @@ public final class AiStartedCall {
     }
 
     /**
+     * Runs a step as one piece: a stop, a change of the user or a removed consent on another thread comes before it or after
+     * it. An adapter notes that a call is over and records it in one step, because a user change in between would find neither
+     * an open call nor its record. The prompt callback of the app runs after the step.
+     *
+     * @param step the step, which must not run code of the app; no thread may hold a lock that a step takes when it calls this
+     */
+    public void inOnePiece(@Nonnull Runnable step) {
+        module.inOnePiece(step);
+    }
+
+    /**
      * Records a model call for the user and the run of its start, unless it names its own.
      *
      * @param interaction the model call
@@ -88,12 +109,13 @@ public final class AiStartedCall {
     public AiPromptInfo recordInteraction(@Nonnull AiInteraction interaction) {
         interaction.deviceId = interaction.deviceId != null ? interaction.deviceId : deviceId;
         interaction.runId = interaction.runId != null ? interaction.runId : runId;
+        AiPromptInfo[] info = new AiPromptInfo[1];
         try {
-            return module.recordInteraction(interaction, adapter, adapter, adapterVersion, startedIn);
+            inOnePiece(() -> info[0] = module.recordInteraction(interaction, adapter, adapter, adapterVersion, startedIn));
         } catch (RuntimeException e) {
             AiAdapterCalls.logError(adapter, e);
-            return null;
         }
+        return info[0];
     }
 
     /**
@@ -104,7 +126,7 @@ public final class AiStartedCall {
     public void recordToolCalls(@Nonnull AiToolRun run) {
         run.deviceId = run.deviceId != null ? run.deviceId : deviceId;
         try {
-            module.recordToolCalls(run, adapter, adapter, adapterVersion, startedIn);
+            inOnePiece(() -> module.recordToolCalls(run, adapter, adapter, adapterVersion, startedIn));
         } catch (RuntimeException e) {
             AiAdapterCalls.logError(adapter, e);
         }

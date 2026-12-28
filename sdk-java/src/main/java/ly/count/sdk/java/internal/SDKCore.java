@@ -226,8 +226,7 @@ public class SDKCore {
     }
 
     /**
-     * Has every module record what is still open, because nothing can be recorded for the current user later, or drop it
-     * when the consent for events was removed.
+     * Has every module record what is still open, because nothing can be recorded for the current user later.
      */
     void finishOpen() {
         modules.forEach((feature, module) -> module.finishOpen());
@@ -453,7 +452,7 @@ public class SDKCore {
             }
         }
         if ((noConsent & CoreFeature.Events.getIndex()) != 0 && !config.isBackendModeEnabled()) {
-            finishOpen();
+            modules.forEach((feature, module) -> module.dropOpen());
         }
     }
 

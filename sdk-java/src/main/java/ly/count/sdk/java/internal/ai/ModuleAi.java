@@ -62,6 +62,10 @@ public class ModuleAi extends ModuleBase {
     private final AiOpenCallList openCalls = new AiOpenCallList();
     // grows when a call that started before can't be recorded any more
     private final AtomicInteger period = new AtomicInteger();
+    // held while an adapter starts or records a call and while the open calls end, but not while a callback of the app runs
+    private final Object lock = new Object();
+    // the prompt callbacks that this thread calls once it left the lock, null outside of inOnePiece
+    private final ThreadLocal<List<Runnable>> owedCallbacks = new ThreadLocal<>();
     volatile Ai aiInterface = null;
     private volatile InternalConfig sdkConfig = null;
     // set once at init and read by whichever app thread records, so they are volatile for that thread to see them
@@ -136,7 +140,7 @@ public class ModuleAi extends ModuleBase {
      *
      * @return the period, or {@link #NO_CONSENT} while the consent for events is not given, which backend mode does not need
      */
-    private int currentPeriod() {
+    int currentPeriod() {
         // read before the consent, so that a removal on another thread is seen in one of the two
         int current = period.get();
         SDKCore core = sdkConfig.sdk;
@@ -165,6 +169,30 @@ public class ModuleAi extends ModuleBase {
     }
 
     /**
+     * Runs a step as one piece: a stop, a change of the user or a removed consent on another thread ends the open calls before
+     * the step or after it. The prompt callbacks of what the step records run after it, because they are code of the app and
+     * could wait for another thread that makes a call.
+     *
+     * @param step the step, which must not run code of the app
+     */
+    public void inOnePiece(@Nonnull Runnable step) {
+        if (owedCallbacks.get() != null) {
+            step.run();
+            return;
+        }
+        List<Runnable> callbacks = new ArrayList<>();
+        owedCallbacks.set(callbacks);
+        try {
+            synchronized (lock) {
+                step.run();
+            }
+        } finally {
+            owedCallbacks.remove();
+            callbacks.forEach(Runnable::run);
+        }
+    }
+
+    /**
      * Records the calls whose answer the app dropped. This is left to the timer, because the prompt callback of the app
      * must not run in the middle of another call.
      */
@@ -176,11 +204,33 @@ public class ModuleAi extends ModuleBase {
     }
 
     /**
-     * Records the calls that are still open, or drops them when the consent for events was removed. None of them is
-     * recorded after that, also not one that an adapter did not tell about yet.
+     * Records the calls that are still open. None of them is recorded after that. What another thread records before is in the
+     * queue of the current user, and what it starts after belongs to the next one.
      */
     @Override
     protected void finishOpen() {
+        inOnePiece(() -> {
+            finishCalls();
+            period.incrementAndGet();
+        });
+    }
+
+    /**
+     * Drops the calls that are still open. Their period is over before they end, so a consent that another thread gives at
+     * the same time brings none of them back.
+     */
+    @Override
+    protected void dropOpen() {
+        inOnePiece(() -> {
+            period.incrementAndGet();
+            finishCalls();
+        });
+    }
+
+    /**
+     * Ends the calls that are still open.
+     */
+    private void finishCalls() {
         onTimer();
         for (int left = openCalls.size(); left > 0; left--) {
             AiOpenCalls calls = openCalls.takeOldest();
@@ -188,7 +238,6 @@ public class ModuleAi extends ModuleBase {
                 finish(calls, false);
             }
         }
-        period.incrementAndGet();
     }
 
     /**
@@ -199,7 +248,7 @@ public class ModuleAi extends ModuleBase {
      */
     private void finish(@Nonnull AiOpenCalls calls, boolean dropped) {
         try {
-            calls.finishOpen(dropped);
+            inOnePiece(() -> calls.finishOpen(dropped));
         } catch (Throwable e) {
             L.e(TAG + "finish, an open call can't be recorded, [" + e + "]");
         }
@@ -568,11 +617,11 @@ public class ModuleAi extends ModuleBase {
     /**
      * Records the events of one call: through the event queue, stored with one write, or in backend mode through the
      * queue of the call's device ID. What the app passed was read before, so an object of the app that throws can't
-     * leave a call half recorded.
+     * leave a call half recorded. The call of an adapter is recorded in one piece, so its user can't change in between.
      *
      * @param aiEvents the events, in their order
      * @param call what every event of the call shares
-     * @return {@code true} when at least the first one was recorded
+     * @return {@code true} when they were recorded
      */
     private boolean record(@Nonnull List<AiEvent> aiEvents, @Nonnull Call call) {
         SDKCore core = sdkConfig.sdk;
@@ -590,7 +639,7 @@ public class ModuleAi extends ModuleBase {
                 return false;
             }
             for (AiEvent event : aiEvents) {
-                backendMode.recordAiEvent(call.deviceId, event.key, event.fields, call.timestamp);
+                backendMode.recordAiEvent(call.deviceId, event.key(), event.segmentation(), call.timestamp);
             }
             return true;
         }
@@ -599,25 +648,17 @@ public class ModuleAi extends ModuleBase {
             L.v(TAG + call.method + ", the consent for events is not given, the call is not recorded");
             return false;
         }
-        if (call.startedIn != currentPeriod()) {
+        if (!call.goesOn) {
             L.d(TAG + call.method + ", the consent for events was not given for the whole call or the user has changed, nothing is recorded");
             return false;
         }
-        boolean recorded = false;
-        for (AiEvent event : aiEvents) {
-            if (!events.recordAiEvent(event.key, event.fields, call.timestamp)) {
-                break;
-            }
-            recorded = true;
-        }
-        if (recorded) {
-            events.storeEvents();
-        }
-        return recorded;
+        return events.recordAiEvents(aiEvents, call.timestamp);
     }
 
     /**
-     * What every event of one record call shares.
+     * What every event of one record call shares. A call that the app records itself is over when the app tells it, so a user
+     * change on another thread does not end it: it goes to the user of the moment it is recorded in. Only a provider of the
+     * app, which runs inside the call, can still end it.
      *
      * @param method the public method or the adapter
      * @param adapter the name of the adapter
@@ -632,7 +673,9 @@ public class ModuleAi extends ModuleBase {
     @Nonnull
     private Call call(@Nonnull String method, @Nonnull String adapter, @Nullable String adapterVersion, int startedIn, @Nullable String deviceId, @Nullable Long endedAt,
         @Nonnull String runId, @Nullable String threadId) {
-        return new Call(method, adapter, adapterVersion, startedIn, device(deviceId, method), timestamp(endedAt, method), runId, text(threadId, method, true));
+        String device = device(deviceId, method);
+        boolean goesOn = startedIn != NO_CONSENT && startedIn == currentPeriod();
+        return new Call(method, adapter, adapterVersion, goesOn, device, timestamp(endedAt, method), runId, text(threadId, method, true));
     }
 
     /**
@@ -732,7 +775,7 @@ public class ModuleAi extends ModuleBase {
     }
 
     /**
-     * Hands the IDs of a recorded generation to the prompt callback.
+     * Hands the IDs of a recorded generation to the prompt callback, once this thread is out of the lock.
      *
      * @param info the IDs
      * @param method the public method or the adapter, for the log
@@ -741,9 +784,24 @@ public class ModuleAi extends ModuleBase {
         if (promptCallback == null) {
             return;
         }
+        List<Runnable> owed = owedCallbacks.get();
+        if (owed != null) {
+            owed.add(() -> callPromptCallback(info, method));
+        } else {
+            callPromptCallback(info, method);
+        }
+    }
+
+    /**
+     * Calls the prompt callback of the app. Whatever it throws ends here: a stop or a change of the user goes on after it.
+     *
+     * @param info the IDs of a recorded generation
+     * @param method the public method or the adapter, for the log
+     */
+    private void callPromptCallback(@Nonnull AiPromptInfo info, @Nonnull String method) {
         try {
             promptCallback.accept(info);
-        } catch (RuntimeException e) {
+        } catch (Throwable e) {
             L.w(TAG + method + ", the prompt callback threw " + e);
         }
     }
@@ -1099,32 +1157,13 @@ public class ModuleAi extends ModuleBase {
     }
 
     /**
-     * One AI event that is ready to be recorded.
-     */
-    private static final class AiEvent {
-        final String key;
-        final Map<String, Object> fields;
-
-        /**
-         * Keeps the event.
-         *
-         * @param key the event key
-         * @param fields the segmentation
-         */
-        AiEvent(@Nonnull String key, @Nonnull Map<String, Object> fields) {
-            this.key = key;
-            this.fields = fields;
-        }
-    }
-
-    /**
      * What every event of one record call shares.
      */
     private static final class Call {
         final String method;
         final String adapter;
         final String adapterVersion;
-        final int startedIn;
+        final boolean goesOn;
         final String deviceId;
         final long timestamp;
         final String runId;
@@ -1136,17 +1175,17 @@ public class ModuleAi extends ModuleBase {
          * @param method the public method or the adapter
          * @param adapter the name of the adapter
          * @param adapterVersion the version of the adapter artifact, {@code null} for the core's
-         * @param startedIn the period the call started in, from {@link #currentPeriod()}
+         * @param goesOn whether neither the user nor the consent for events changed since the call started
          * @param deviceId the device ID in backend mode, {@code null} otherwise
          * @param timestamp the time of the events
          * @param runId the run ID
          * @param threadId the conversation, {@code null} for none
          */
-        Call(String method, String adapter, String adapterVersion, int startedIn, String deviceId, long timestamp, String runId, String threadId) {
+        Call(String method, String adapter, String adapterVersion, boolean goesOn, String deviceId, long timestamp, String runId, String threadId) {
             this.method = method;
             this.adapter = adapter;
             this.adapterVersion = adapterVersion;
-            this.startedIn = startedIn;
+            this.goesOn = goesOn;
             this.deviceId = deviceId;
             this.timestamp = timestamp;
             this.runId = runId;

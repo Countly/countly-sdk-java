@@ -1,9 +1,11 @@
 package ly.count.sdk.java.internal;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -12,6 +14,7 @@ import javax.annotation.Nullable;
 import ly.count.sdk.java.Countly;
 import ly.count.sdk.java.Session;
 import ly.count.sdk.java.View;
+import ly.count.sdk.java.internal.ai.AiEvent;
 
 public class ModuleEvents extends ModuleBase {
     /**
@@ -252,45 +255,41 @@ public class ModuleEvents extends ModuleBase {
     }
 
     /**
-     * Records an event of the AI module with its own segmentation and time. The server's tracking switch applies; the
-     * custom event settings, the event filters and the segmentation limits do not, and the chain of previous custom
-     * event IDs is not moved. The event waits in memory until {@link #storeEvents()}, which the AI module calls once
-     * for all events of a call.
+     * Records the events of one call of the AI module, all or none of them, with their own segmentation and time. The
+     * server's tracking switch applies; the custom event settings, the event filters and the segmentation limits do not, and
+     * the chain of previous custom event IDs is not moved.
      *
-     * @param key the event key
-     * @param segmentation the segmentation, used as given
-     * @param timestamp the time of the event in milliseconds
-     * @return {@code true} when the event was queued
+     * @param aiEvents the events, in their order
+     * @param timestamp the time of the events in milliseconds
+     * @return {@code true} when the events were queued
      */
-    public boolean recordAiEvent(@Nonnull String key, @Nonnull Map<String, Object> segmentation, long timestamp) {
+    public boolean recordAiEvents(@Nonnull List<AiEvent> aiEvents, long timestamp) {
         if (!internalConfig.getConfigurationProvider().getTrackingEnabled()) {
-            L.w("[ModuleEvents] recordAiEvent, tracking is disabled by the SDK behavior settings, event [" + key + "] will not be recorded");
+            L.w("[ModuleEvents] recordAiEvents, tracking is disabled by the SDK behavior settings, [" + aiEvents.size() + "] events will not be recorded");
             L.recordLogCode("w505", HealthCheckCounter.AREA_EVENTS);
             return false;
         }
 
         ModuleUserProfile.saveIfSentAutomatically(internalConfig);
 
-        String eventId = idGenerator.generateId();
-        EventImpl event = new EventImpl(key, 1, null, null, segmentation, L, eventId, null, internalConfig.viewIdProvider.getCurrentViewId(), null);
         TimeUtils.Instant instant = TimeUtils.getCurrentInstant(timestamp);
-        event.timestamp = instant.timestamp;
-        event.hour = instant.hour;
-        event.dow = instant.dow;
-
-        L.d("[ModuleEvents] recordAiEvent, Recording event with key: [" + key + "] and segmentation with:[" + segmentation.size() + "] keys");
-        if (!addUnstoredEventToQueue(event)) {
+        String viewId = internalConfig.viewIdProvider.getCurrentViewId();
+        List<EventImpl> events = new ArrayList<>(aiEvents.size());
+        for (AiEvent aiEvent : aiEvents) {
+            L.d("[ModuleEvents] recordAiEvents, Recording event with key: [" + aiEvent.key() + "] and segmentation with:[" + aiEvent.segmentation().size() + "] keys");
+            EventImpl event = new EventImpl(aiEvent.key(), 1, null, null, aiEvent.segmentation(), L, idGenerator.generateId(), null, viewId, null);
+            event.timestamp = instant.timestamp;
+            event.hour = instant.hour;
+            event.dow = instant.dow;
+            events.add(event);
+        }
+        if (!addEventsToQueue(events)) {
             return false;
         }
-        notifyContentTrigger(key, eventId, segmentation);
+        for (EventImpl event : events) {
+            notifyContentTrigger(event.key, event.id, event.segmentation);
+        }
         return true;
-    }
-
-    /**
-     * Stores the queued events with one write.
-     */
-    public void storeEvents() {
-        eventQueue.store();
     }
 
     /**
@@ -377,17 +376,19 @@ public class ModuleEvents extends ModuleBase {
     }
 
     /**
-     * Adds an event to the event queue without storing it, see {@link #storeEvents()}, and sends the queue when it is full.
+     * Adds events to the event queue as one piece: they are stored with one write, and the queue is sent when it is full with
+     * all of them in it.
      *
-     * @param event the event
-     * @return {@code false} when the module stopped since the call began, and the event is ignored
+     * @param events the events
+     * @return {@code false} when the module stopped since the call began, and the events are ignored
      */
-    private synchronized boolean addUnstoredEventToQueue(@Nonnull EventImpl event) {
-        if (comesTooLate("[ModuleEvents] addUnstoredEventToQueue")) {
+    private synchronized boolean addEventsToQueue(@Nonnull List<EventImpl> events) {
+        if (comesTooLate("[ModuleEvents] addEventsToQueue")) {
             return false;
         }
-        eventQueue.addUnstored(event);
+        events.forEach(eventQueue::addUnstored);
         checkEventQueueToSend(false);
+        eventQueue.store();
         return true;
     }
 
