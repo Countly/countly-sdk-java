@@ -888,18 +888,21 @@ public class SdkLogGatheringTests {
 
     /**
      * Waits until every batch the logger queued was sent and no delivery is left to run, as each
-     * sent batch lets the next one go.
+     * sent batch lets the next one go. An empty queue alone does not end the wait: a batch can be
+     * queued and sent between two looks, so no line may have left the buffer meanwhile either.
      *
      * @throws Exception when the batches are not all sent in time
      */
     private static void awaitSentBatches() throws Exception {
         for (int round = 0; round < 200; round++) {
+            //read before the first wait: a batch on its way at this point makes the waits below end in a delivery that takes more lines
+            int heldBefore = logger().heldLogLineCount();
             awaitLogDelivery();
             Assert.assertTrue("a queued batch never reached the server", TestUtils.waitFor(30_000, () -> storedBatchCount() == 0));
             //the networking removes a sent batch before it lets the logger queue the next one
             awaitNetworking();
             awaitLogDelivery();
-            if (storedBatchCount() == 0) {
+            if (storedBatchCount() == 0 && logger().heldLogLineCount() == heldBefore) {
                 return;
             }
         }
