@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -19,6 +20,8 @@ import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import java.util.stream.Collectors;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
 import org.json.JSONObject;
@@ -712,6 +715,38 @@ public class ModuleConfigurationTests {
     }
 
     /**
+     * The settings of the next user.
+     * <p>
+     * Verifies that a device ID change without merge requests the settings once, under the new device ID, and uses the
+     * answer, that a change with merge and one to the same device ID request nothing, and that no request leaves when the
+     * settings requests are disabled or in backend mode.
+     */
+    @Test
+    public void settings_areRequestedAgainForTheNextUser() {
+        server.respondWith(new ServerConfigBuilder().eventQueueSize(10));
+        init(TestUtils.getConfigSdkBehaviorSettings().enableFeatures(Config.Feature.Events));
+        server.respondWith(new ServerConfigBuilder().eventQueueSize(20));
+
+        Countly.instance().deviceId().changeWithoutMerge("next_user");
+        Countly.instance().deviceId().changeWithoutMerge("next_user");
+        Countly.instance().deviceId().changeWithMerge("same_user");
+        Assert.assertEquals(Arrays.asList(TestUtils.DEVICE_ID, "next_user"), settingsRequestedFor());
+        Assert.assertEquals(20, provider().getEventQueueSizeThreshold());
+
+        Consumer<Config> disabled = Config::disableSdkBehaviorSettingsUpdates;
+        Consumer<Config> backendMode = Config::enableBackendMode;
+        for (Consumer<Config> option : Arrays.asList(disabled, backendMode)) {
+            Countly.instance().halt();
+            server.requests.clear();
+            Config config = TestUtils.getConfigSdkBehaviorSettings();
+            option.accept(config);
+            init(config);
+            Countly.instance().deviceId().changeWithoutMerge("next_user");
+            Assert.assertEquals(Collections.emptyList(), settingsRequestedFor());
+        }
+    }
+
+    /**
      * The {@code ct} connection test flag of a live response.
      * <p>
      * Verifies the truthiness table of the flag and that it is removed from the response, then through
@@ -1061,6 +1096,15 @@ public class ModuleConfigurationTests {
             }
             return params;
         }
+    }
+
+    /**
+     * The device ID of each settings request that {@link #server} got.
+     *
+     * @return the device IDs in the order of the requests
+     */
+    private List<String> settingsRequestedFor() {
+        return server.requests.stream().filter(request -> "sc".equals(request.get("method"))).map(request -> request.get("device_id")).collect(Collectors.toList());
     }
 
     /**
