@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import javafx.animation.PauseTransition;
 import javafx.scene.web.WebEngine;
@@ -152,7 +153,7 @@ final class WebFontPrefetch {
             return null;
         }
 
-        StringBuilder faces = new StringBuilder();
+        StringBuilder faces = new StringBuilder(1024);
         StringBuilder families = new StringBuilder();
         for (int i = 0; i < urls.size(); i++) {
             String family = "cly-prefetch-" + i;
@@ -242,7 +243,7 @@ final class WebFontPrefetch {
         if (cut >= 0) {
             path = path.substring(0, cut);
         }
-        String lower = path.toLowerCase();
+        String lower = path.toLowerCase(Locale.ROOT);
         for (String extension : USABLE_EXTENSIONS) {
             if (lower.endsWith(extension)) {
                 return extension;

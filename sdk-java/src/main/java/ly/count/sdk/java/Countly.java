@@ -68,6 +68,7 @@ public class Countly implements Usage {
     }
 
     public Countly() {
+        super();
     }
 
     /**
@@ -117,6 +118,11 @@ public class Countly implements Usage {
         }
         internalConfig.setLogger(L);
 
+        for (String ignoredValue : config.ignoredValues) {
+            L.w(ignoredValue);
+            L.recordLogCode("w121");
+        }
+
         if (internalConfig.enableBackendMode) {
             internalConfig.sdkName = "java-native-backend";
         }
@@ -127,6 +133,7 @@ public class Countly implements Usage {
             internalConfig.requestQueueMaxSize = 1;
         }
 
+        device.setLog(L);
         device.setMetricOverride(internalConfig.getMetricOverride());
         if (internalConfig.getApplicationVersion() != null) {
             device.setAppVersion(internalConfig.getApplicationVersion());
@@ -177,12 +184,11 @@ public class Countly implements Usage {
             } finally {
                 SingletonHolder.empty(running);
             }
-        } else {
-            //todo fix in the future
-            //if(cly.L != null) {
-            //    cly.L.e("[Countly] Countly isn't initialized to stop it");
-            //}
         }
+        //todo fix in the future
+        //if(cly.L != null) {
+        //    cly.L.e("[Countly] Countly isn't initialized to stop it");
+        //}
     }
 
     /**
@@ -429,6 +435,26 @@ public class Countly implements Usage {
     }
 
     /**
+     * Consent function which enables every feature of the SDK that the configuration enabled, as
+     * {@link #onConsent(Config.Feature...)} with all of them does. With
+     * {@link Config#enableTempConsentMode()} it stores and sends what was recorded until now.
+     * Works only when {@link Config#setRequiresConsent(boolean)} is {@code true}.
+     */
+    public static void giveAllConsents() {
+        callIfInitialized("giveAllConsents", sdk -> sdk.onConsent(sdk.config().getFeatures1()));
+    }
+
+    /**
+     * Consent function which disables every feature of the SDK, as
+     * {@link #onConsentRemoval(Config.Feature...)} with all of them does. With
+     * {@link Config#enableTempConsentMode()} it deletes what was recorded before the user decided.
+     * Works only when {@link Config#setRequiresConsent(boolean)} is {@code true}.
+     */
+    public static void removeAllConsents() {
+        callIfInitialized("removeAllConsents", sdk -> sdk.onConsentRemoval(sdk.config(), consentFeatureIndexes("removeAllConsents", Config.Feature.values())));
+    }
+
+    /**
      * Changes the server URL while the SDK runs. Every later request goes to the new URL, queued
      * ones included; a request being sent finishes at the old one. The app key, salt and custom
      * request headers stay. Then the SDK requests its behavior settings from the new server, and
@@ -491,6 +517,26 @@ public class Countly implements Usage {
      */
     public void attemptToSendStoredRequests() {
         callIfInitialized("attemptToSendStoredRequests", SDKCore::attemptToSendStoredRequests);
+    }
+
+    /**
+     * Sends the device metrics without a session, see {@link #recordMetrics(Map)}.
+     */
+    public void recordMetrics() {
+        recordMetrics(null);
+    }
+
+    /**
+     * Sends the device metrics without a session, for example after an update of the application, so
+     * the user profile and the metric reports get the new values. While consent is required, it needs
+     * the consent of the {@link Config.Feature#Sessions} feature. Ignored in backend mode.
+     *
+     * @param metricOverride metrics that win over the ones of the device and of
+     *     {@link Config#setMetricOverride(Map)} in this call only, {@code null} for none; an entry with
+     *     an empty key or value is ignored
+     */
+    public void recordMetrics(Map<String, String> metricOverride) {
+        callIfInitialized("recordMetrics, overridden metrics:" + (metricOverride == null ? "[]" : metricOverride.keySet()), sdk -> sdk.recordMetrics(metricOverride));
     }
 
     /**

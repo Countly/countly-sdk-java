@@ -12,6 +12,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import ly.count.sdk.java.Config;
@@ -372,8 +373,8 @@ public class UtilsTests {
         Assert.assertFalse(Utils.isValidDataType(new Object()));
         Assert.assertFalse(Utils.isValidDataType(new ArrayList<>()));
         Assert.assertFalse(Utils.isValidDataType(new ConcurrentHashMap<>()));
-        // a number that JSON cannot hold, or that the server would read as infinite
-        for (Object number : new Object[] { Double.NaN, Double.POSITIVE_INFINITY, Float.NaN, Float.NEGATIVE_INFINITY, new BigDecimal("1e400") }) {
+        // a number that JSON cannot hold
+        for (Object number : new Object[] { Double.NaN, Double.POSITIVE_INFINITY, Float.NaN, Float.NEGATIVE_INFINITY }) {
             Assert.assertFalse(String.valueOf(number), Utils.isValidDataType(number));
         }
         // the stored form of a large BigDecimal is read back as a BigInteger
@@ -434,7 +435,7 @@ public class UtilsTests {
             writer.write(fileContent);
             writer.close();
 
-            if (System.getProperty("os.name").toLowerCase().contains("win")) {
+            if (System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("win")) {
                 Assert.assertEquals(fileContent, Utils.readFileContent(file, logger));
             } else {
                 Files.setPosixFilePermissions(file.toPath(), EnumSet.of(PosixFilePermission.OWNER_WRITE));

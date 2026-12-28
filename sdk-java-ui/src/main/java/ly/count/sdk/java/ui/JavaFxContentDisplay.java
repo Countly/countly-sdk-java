@@ -195,7 +195,6 @@ public class JavaFxContentDisplay implements ContentDisplay {
             return;
         }
         appliedSurface = current;
-        boolean resized = !current.sameSizeAs(applied);
 
         ContentPlacement fromPage = pageRequested;
         // The page's own rectangle when it has asked for one, the server's otherwise, either way in
@@ -207,6 +206,7 @@ public class JavaFxContentDisplay implements ContentDisplay {
             return;
         }
 
+        boolean resized = !current.sameSizeAs(applied);
         UiLog.d("[JavaFxContentDisplay] repositionActiveContent, following the window to " + placement
             + " (" + (fromPage != null ? "page" : "server") + " asked for it, "
             + (resized ? "the area changed size" : "the area only moved") + ")");
@@ -320,7 +320,7 @@ public class JavaFxContentDisplay implements ContentDisplay {
                 });
 
             engine.locationProperty().addListener((observable, oldUrl, newUrl) ->
-                onContentUrl(newUrl, engine, stage, currentSurface, contentInterface, closed, onClosed, pageLoad));
+                onContentUrl(newUrl, engine, stage, contentInterface, closed, onClosed, pageLoad));
             engine.setCreatePopupHandler(features -> FxSurfaces.newExternalLinkEngine());
 
             activeStage = stage;
@@ -451,7 +451,7 @@ public class JavaFxContentDisplay implements ContentDisplay {
         }
     }
 
-    private void onContentUrl(String url, WebEngine engine, Stage stage, WidgetSurface currentSurface,
+    private void onContentUrl(String url, WebEngine engine, Stage stage,
         ModuleContent.Content contentInterface, AtomicBoolean closed, ContentCloseCallback onClosed,
         ContentPageLoad pageLoad) {
 

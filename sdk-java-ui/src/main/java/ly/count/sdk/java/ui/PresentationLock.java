@@ -50,7 +50,7 @@ final class PresentationLock {
             try {
                 Platform.runLater(() -> release(what));
                 return;
-            } catch (IllegalStateException toolkitNotRunning) {
+            } catch (IllegalStateException ignored) {
                 // No application thread to hop to, and nothing else can be touching the field
                 // either: clear it here rather than let a close go unreported.
             }

@@ -7,6 +7,8 @@ import org.json.JSONObject;
 
 public class ModuleLocation extends ModuleBase {
     boolean locationDisabled = false;
+    //whether the SDK behavior settings turned the location off, apart from the choice of the app
+    private boolean turnedOffByServer = false;
     Location locationInterface;
     String country;
     String city;
@@ -18,6 +20,7 @@ public class ModuleLocation extends ModuleBase {
     String locationLegacy;
 
     ModuleLocation() {
+        super();
         locationInterface = new Location();
     }
 
@@ -37,18 +40,37 @@ public class ModuleLocation extends ModuleBase {
      * Forgets the location and marks it disabled, so the next location request erases it.
      */
     private void clearLocation() {
+        forgetLocation();
+        locationDisabled = true;
+    }
+
+    private void forgetLocation() {
         country = null;
         city = null;
         location = null;
         ip = null;
-        locationDisabled = true;
     }
 
     /**
-     * Queues a request carrying the location as it is now.
+     * Whether the location is off, by the app or by the SDK behavior settings.
+     *
+     * @return {@code true} when only the empty location can be sent
+     */
+    private boolean isLocationOff() {
+        return locationDisabled || !internalConfig.getConfigurationProvider().getLocationTrackingEnabled();
+    }
+
+    /**
+     * Queues a request carrying the location as it is now. One that erases it needs no consent. The
+     * server uses the IP address only when a session begins, so it waits for the next one.
      */
     private void pushLocation() {
-        ModuleRequests.pushAsync(internalConfig, new Request(prepareLocationParams()), true, null);
+        Params params = prepareLocationParams();
+        params.remove("ip_address");
+        if (params.length() > 0 && !comesTooLate("[ModuleLocation] pushLocation")) {
+            Request request = new Request(params);
+            ModuleRequests.pushAsync(internalConfig, isLocationOff() ? request.withoutConsent() : request, true, null);
+        }
     }
 
     /**
@@ -105,7 +127,7 @@ public class ModuleLocation extends ModuleBase {
     Params prepareLocationParams() {
         Params params = new Params();
 
-        if (locationDisabled) {
+        if (isLocationOff()) {
             //if location is disabled or consent not given, send empty location info
             //this way it is cleared server side and geoip is not used
             //do this only if allowed
@@ -123,7 +145,7 @@ public class ModuleLocation extends ModuleBase {
                 params.add("country_code", country);
             }
             if (!Utils.isEmptyOrNull(ip)) {
-                params.add("ip", ip);
+                params.add("ip_address", ip);
             }
         }
         return params;
@@ -137,8 +159,10 @@ public class ModuleLocation extends ModuleBase {
     @Override
     public void initFinished(@Nonnull InternalConfig config) {
         if (config.isLocationDisabled()) {
-            //disable location if needed, unless a settings response during init already did and sent the erase request
-            if (!locationDisabled) {
+            if (turnedOffByServer) {
+                //a settings response during init has sent the erase request already
+                clearLocation();
+            } else {
                 disableLocationInternal();
             }
         } else {
@@ -151,9 +175,10 @@ public class ModuleLocation extends ModuleBase {
     }
 
     /**
-     * Disables location when a server response turned location tracking off, which erases the
+     * Turns location off when a server response turned location tracking off, which erases the
      * location stored on the server as {@link Location#disableLocation()} does, and drops the
-     * location values held for the next user details request.
+     * location values held for the next user details request. A response that turns it on again
+     * leaves the choice to the app.
      *
      * @param config configuration of the running SDK
      */
@@ -161,12 +186,15 @@ public class ModuleLocation extends ModuleBase {
     protected void onSdkConfigurationChanged(InternalConfig config) {
         synchronized (Countly.instance()) {
             if (config.getConfigurationProvider().getLocationTrackingEnabled()) {
+                turnedOffByServer = false;
                 return;
             }
             dropDisallowedLegacyValues();
-            if (!locationDisabled) {
-                L.d("[ModuleLocation] onSdkConfigurationChanged, location tracking was disabled by the SDK behavior settings, disabling location");
-                disableLocationInternal();
+            if (!locationDisabled && !turnedOffByServer) {
+                L.d("[ModuleLocation] onSdkConfigurationChanged, location tracking was disabled by the SDK behavior settings, erasing the location");
+                turnedOffByServer = true;
+                forgetLocation();
+                sendLocation();
             }
         }
     }

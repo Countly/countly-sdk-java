@@ -49,13 +49,19 @@ final class FeedbackHttp {
         String body = httpGet(url);
         JSONObject j = new JSONObject(body);
         JSONArray arr = j.optJSONArray("result");
-        if (arr == null) return out;
+        if (arr == null) {
+            return out;
+        }
         for (int i = 0; i < arr.length(); i++) {
             JSONObject w = arr.optJSONObject(i);
-            if (w == null) continue;
+            if (w == null) {
+                continue;
+            }
             String id = w.optString("_id", "");
             String wv = w.optString("wv", "");
-            if (!id.isEmpty()) out.put(id, wv);
+            if (!id.isEmpty()) {
+                out.put(id, wv);
+            }
         }
         return out;
     }
@@ -102,8 +108,7 @@ final class FeedbackHttp {
         StringBuilder sb = new StringBuilder();
         try (BufferedReader br = new BufferedReader(
                 new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
-            String line;
-            while ((line = br.readLine()) != null) sb.append(line);
+            br.lines().forEach(sb::append);
         }
         return sb.toString();
     }
@@ -117,7 +122,9 @@ final class FeedbackHttp {
     }
 
     private static String stripTrailingSlash(String s) {
-        if (s == null || s.isEmpty()) return s;
+        if (s == null || s.isEmpty()) {
+            return s;
+        }
         return s.endsWith("/") ? s.substring(0, s.length() - 1) : s;
     }
 

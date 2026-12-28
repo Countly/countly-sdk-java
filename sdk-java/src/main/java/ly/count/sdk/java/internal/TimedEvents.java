@@ -35,13 +35,14 @@ class TimedEvents implements Storable, EventImpl.EventRecorder {
      */
     EventImpl event(InternalConfig config, String key) {
         EventImpl event = null;
-        if (Countly.instance().events().startEvent(key)) {
-            event = config.sdk.module(ModuleEvents.class).timedEvents.get(key);
-        } else {
-            if (events.containsKey(key)) {
-                event = events.remove(key);
-                SDKCore.instance.module(ModuleEvents.class).timedEvents.put(key, event);
-            }
+        boolean started = Countly.instance().events().startEvent(key);
+        //null when the feature stopped during the call
+        ModuleEvents eventsModule = config.sdk.module(ModuleEvents.class);
+        if (started && eventsModule != null) {
+            event = eventsModule.timedEvents.get(key);
+        } else if (eventsModule != null && events.containsKey(key)) {
+            event = events.remove(key);
+            eventsModule.timedEvents.put(key, event);
         }
 
         return event;
@@ -73,40 +74,18 @@ class TimedEvents implements Storable, EventImpl.EventRecorder {
 
     @Override
     public byte[] store(Log L) {
-        ByteArrayOutputStream bytes = null;
-        ObjectOutputStream stream = null;
-        try {
-            bytes = new ByteArrayOutputStream();
-            stream = new ObjectOutputStream(bytes);
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ObjectOutputStream stream = new ObjectOutputStream(bytes)) {
             stream.writeInt(events.size());
             for (String key : events.keySet()) {
                 stream.writeUTF(key);
                 stream.writeUTF(events.get(key).toJSON(L));
             }
-            stream.close();
+            stream.flush();
             return bytes.toByteArray();
         } catch (IOException e) {
             if (L != null) {
                 L.e("[TimedEvents] Cannot serialize timed events" + e);
-            }
-        } finally {
-            if (stream != null) {
-                try {
-                    stream.close();
-                } catch (IOException e) {
-                    if (L != null) {
-                        L.e("[TimedEvents] Cannot happen" + e);
-                    }
-                }
-            }
-            if (bytes != null) {
-                try {
-                    bytes.close();
-                } catch (IOException e) {
-                    if (L != null) {
-                        L.e("[TimedEvents] Cannot happen" + e);
-                    }
-                }
             }
         }
         return null;
@@ -114,13 +93,7 @@ class TimedEvents implements Storable, EventImpl.EventRecorder {
 
     @Override
     public boolean restore(byte[] data, Log L) {
-        ByteArrayInputStream bytes = null;
-        ObjectInputStream stream = null;
-
-        try {
-            bytes = new ByteArrayInputStream(data);
-            stream = new ObjectInputStream(bytes);
-
+        try (ObjectInputStream stream = new ObjectInputStream(new ByteArrayInputStream(data))) {
             int l = stream.readInt();
             while (l-- > 0) {
                 String key = stream.readUTF();
@@ -137,25 +110,6 @@ class TimedEvents implements Storable, EventImpl.EventRecorder {
         } catch (IOException e) {
             if (L != null) {
                 L.e("[TimedEvents] Cannot deserialize config" + e);
-            }
-        } finally {
-            if (stream != null) {
-                try {
-                    stream.close();
-                } catch (IOException e) {
-                    if (L != null) {
-                        L.e("[TimedEvents] Cannot happen" + e);
-                    }
-                }
-            }
-            if (bytes != null) {
-                try {
-                    bytes.close();
-                } catch (IOException e) {
-                    if (L != null) {
-                        L.e("[TimedEvents] Cannot happen" + e);
-                    }
-                }
             }
         }
 

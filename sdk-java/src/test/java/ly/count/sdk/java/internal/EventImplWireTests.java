@@ -61,7 +61,7 @@ public class EventImplWireTests {
         expected.put("colour", "amber");
         expected.put("shape", "round");
         expected.put("size", "large");
-        TestUtils.validateEvent(queued.get(0), "fluentKey", expected, 3, 9.5, 4.25, "_CLY_", null, "", null);
+        TestUtils.validateEvent(queued.get(0), "fluentKey", expected, 3, 9.5, 4.25, "_CLY_", null, "", "");
 
         // The JSON form is what gets url-encoded into the "events" parameter.
         String json = queued.get(0).toJSON(mock(Log.class));
@@ -219,7 +219,7 @@ public class EventImplWireTests {
     public void jsonRoundTrip_survivesAndRejectsCorruptEntries() {
         Log logger = mock(Log.class);
 
-        EventImpl original = event(logger, "roundTrip", 1234567890L, 7, 1.5, 2.5, "seg", "val");
+        EventImpl original = event(logger, "roundTrip", 1_234_567_890L, 7, 1.5, 2.5, "seg", "val");
         original.id = "eid";
         original.pvid = "pvid";
         original.cvid = "cvid";

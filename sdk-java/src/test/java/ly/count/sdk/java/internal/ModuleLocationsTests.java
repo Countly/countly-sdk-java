@@ -1,5 +1,8 @@
 package ly.count.sdk.java.internal;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
@@ -37,7 +40,7 @@ public class ModuleLocationsTests {
 
     /**
      * Removing the location consent erases the location on the server right away
-     * Request queue should hold the location request and then one with an empty location
+     * Request queue should hold a location request and then one with an empty location
      */
     @Test
     public void locationConsentRemoval_erasesTheLocation() {
@@ -47,7 +50,13 @@ public class ModuleLocationsTests {
 
         Countly.onConsentRemoval(Config.Feature.Location);
 
-        validateLocationRequestInRQ(TestUtils.map("location", ""), 1);
+        List<String> locations = new ArrayList<>();
+        for (Map<String, String> request : TestUtils.getCurrentRQ()) {
+            if (request.containsKey("location")) {
+                locations.add(request.get("location"));
+            }
+        }
+        Assert.assertEquals(Arrays.asList("38.4,27.1", ""), locations);
     }
 
     /**
@@ -73,7 +82,7 @@ public class ModuleLocationsTests {
         Countly.instance().init(TestUtils.getBaseConfig().setFeatures(Config.Feature.Location));
         Countly.session().begin();
         Countly.instance().location().setLocation("US", "New York", "1,2", "1.1.1.1");
-        validateLocationRequestInRQ(TestUtils.map("country_code", "US", "city", "New York", "location", "1,2", "ip", "1.1.1.1"), 0);
+        validateLocationRequestInRQ(TestUtils.map("country_code", "US", "city", "New York", "location", "1,2"), 0);
     }
 
     /**
@@ -86,7 +95,7 @@ public class ModuleLocationsTests {
         Countly.instance().init(TestUtils.getBaseConfig().setFeatures(Config.Feature.Location));
         Countly.session().begin();
         Countly.instance().location().setLocation(null, "New York", "1,2", "1.1.1.1");
-        validateLocationRequestInRQ(TestUtils.map("city", "New York", "location", "1,2", "ip", "1.1.1.1"), 0);
+        validateLocationRequestInRQ(TestUtils.map("city", "New York", "location", "1,2"), 0);
     }
 
     /**
@@ -98,9 +107,9 @@ public class ModuleLocationsTests {
     public void setLocation_notBeganSession() {
         Countly.instance().init(TestUtils.getBaseConfig().setFeatures(Config.Feature.Location, Config.Feature.Sessions));
         Countly.instance().location().setLocation("US", "New York", "1,2", "1.1.1.1");
-        validateLocationRequestInRQ(TestUtils.map("country_code", "US", "city", "New York", "location", "1,2", "ip", "1.1.1.1"), 0);
+        validateLocationRequestInRQ(TestUtils.map("country_code", "US", "city", "New York", "location", "1,2"), 0);
         Countly.session().begin();
-        validateLocationRequestInRQ(TestUtils.map("country_code", "US", "city", "New York", "location", "1,2", "ip", "1.1.1.1", "begin_session", "1"), 1);
+        validateLocationRequestInRQ(TestUtils.map("country_code", "US", "city", "New York", "location", "1,2", "ip_address", "1.1.1.1", "begin_session", "1"), 1);
     }
 
     /**
@@ -113,10 +122,10 @@ public class ModuleLocationsTests {
         Countly.instance().init(TestUtils.getBaseConfig().setFeatures(Config.Feature.Location, Config.Feature.Sessions)
             .setLocation("US", "New York", "1,2", "1.1.1.1"));
         Thread.sleep(100);
-        validateLocationRequestInRQ(TestUtils.map("country_code", "US", "city", "New York", "location", "1,2", "ip", "1.1.1.1"), 0);
+        validateLocationRequestInRQ(TestUtils.map("country_code", "US", "city", "New York", "location", "1,2"), 0);
         Countly.session().begin();
         Thread.sleep(100);
-        validateLocationRequestInRQ(TestUtils.map("country_code", "US", "city", "New York", "location", "1,2", "ip", "1.1.1.1", "begin_session", "1"), 1);
+        validateLocationRequestInRQ(TestUtils.map("country_code", "US", "city", "New York", "location", "1,2", "ip_address", "1.1.1.1", "begin_session", "1"), 1);
     }
 
     /**
@@ -135,6 +144,56 @@ public class ModuleLocationsTests {
     }
 
     /**
+     * "setLocation" with nothing but an IP address, during a session
+     * The server uses it only when a session begins, so no request should be sent now, and the next session should carry it
+     */
+    @Test
+    public void setLocation_ipAddressOnly() {
+        Countly.instance().init(TestUtils.getBaseConfig().setFeatures(Config.Feature.Location, Config.Feature.Sessions));
+        Countly.session().begin();
+        Countly.instance().location().setLocation(null, null, null, "ip");
+        Assert.assertEquals(1, TestUtils.getCurrentRQ().length);
+
+        Countly.session().end();
+        Countly.session().begin();
+        validateLocationRequestInRQ(TestUtils.map("ip_address", "ip", "begin_session", "1"), 2);
+    }
+
+    /**
+     * A session that begins while consent is required and the one for the location is not given
+     * The session request should carry an empty location, so that the server does not look one up by the IP address,
+     * also when the app never enabled the location feature
+     */
+    @Test
+    public void sessionBegin_withoutLocationConsent() {
+        for (Config.Feature feature : new Config.Feature[] { Config.Feature.Location, Config.Feature.Events }) {
+            TestUtils.createCleanTestState();
+            Countly.instance().init(TestUtils.getBaseConfig().enableFeatures(Config.Feature.Sessions, feature).setRequiresConsent(true)
+                .setLocation("US", "New York", "1,2", null));
+
+            //the SDK begins a session itself when it gets the consent
+            Countly.onConsent(Config.Feature.Sessions);
+
+            validateLocationRequestInRQ(TestUtils.map("location", "", "begin_session", "1"), TestUtils.getCurrentRQ().length - 1);
+        }
+    }
+
+    /**
+     * A session that begins while the SDK behavior settings turn the location off
+     * The session request should carry an empty location instead of the set one
+     */
+    @Test
+    public void sessionBegin_locationTurnedOffByTheServer() {
+        Countly.instance().init(TestUtils.getBaseConfig().enableFeatures(Config.Feature.Sessions, Config.Feature.Location)
+            .setSdkBehaviorSettings("{\"v\":1,\"t\":1,\"c\":{\"lt\":false}}"));
+        int requestsOfInit = TestUtils.getCurrentRQ().length;
+
+        Countly.session().begin();
+
+        validateLocationRequestInRQ(TestUtils.map("location", "", "begin_session", "1"), requestsOfInit);
+    }
+
+    /**
      * Validates the location request in the request queue
      * Also validates that request queue size is requestIndex + 1
      *
@@ -148,13 +207,13 @@ public class ModuleLocationsTests {
         Map<String, String>[] requestsInQ = TestUtils.getCurrentRQ();
         Assert.assertEquals(rqIdx + 1, requestsInQ.length);
 
-        TestUtils.validateRequiredParams(requestsInQ[rqIdx]); // this validates 9 params
+        TestUtils.validateRequiredParams(requestsInQ[rqIdx]); // this validates 10 params
         int expectedSessionParams = 0;
         if (expectedParams.containsKey("begin_session")) {
             TestUtils.validateMetrics(requestsInQ[rqIdx].get("metrics"));
             expectedSessionParams += 2; // we need to add 2 more params for metrics and session_id
         }
-        Assert.assertEquals(9 + expectedParams.size() + expectedSessionParams, requestsInQ[rqIdx].size()); // so we need to add expect 9 + params size
+        Assert.assertEquals(10 + expectedParams.size() + expectedSessionParams, requestsInQ[rqIdx].size()); // so we need to add expect 9 + params size
         expectedParams.forEach((key, value) -> Assert.assertEquals(value.toString(), requestsInQ[rqIdx].get(key)));
     }
 }

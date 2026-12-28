@@ -92,7 +92,7 @@ public class ScenarioLocationTests {
      * setLocation(gps) (location request with gps)
      * end_session
      * begin_session (with location - gps)
-     * setLocation(ipAddress) (location request with ipAddress)
+     * setLocation(ipAddress) (no request, as the server uses it only when a session begins)
      * end_session
      * begin_session (with location - ipAddress)
      * end_session
@@ -115,19 +115,18 @@ public class ScenarioLocationTests {
         endAndValidateEndSessionRequest(3);
         beginAndValidateSessionRequest(4, "begin_session", "1", "location", "1,2");
 
-        Countly.instance().location().setLocation(null, null, null, "1.1.1.1");
-        Thread.sleep(200); // wait for location req to be written
-        validateLocationRequestInRQ(TestUtils.map("ip", "1.1.1.1"), 5);
+        Countly.instance().location().setLocation(null, null, null, "ip");
+        Thread.sleep(200); // wait for a location req that could be written
 
-        endAndValidateEndSessionRequest(6);
-        beginAndValidateSessionRequest(7, "begin_session", "1", "ip", "1.1.1.1");
-        endAndValidateEndSessionRequest(8);
+        endAndValidateEndSessionRequest(5);
+        beginAndValidateSessionRequest(6, "begin_session", "1", "ip_address", "ip");
+        endAndValidateEndSessionRequest(7);
     }
 
     /**
      * 4) dev sets location before first begin_session
      * init with location (city, country)
-     * setLocation(gps, ipAddress) (location request with gps, ipAddress)
+     * setLocation(gps, ipAddress) (location request with gps)
      * begin_session (with location - gps, ipAddress)
      * setLocation(city, country, gps2) (location request with city, country, gps2)
      * end_session
@@ -143,11 +142,11 @@ public class ScenarioLocationTests {
         Thread.sleep(200); // wait for first location req to be written
         validateLocationRequestInRQ(TestUtils.map("country_code", "TR", "city", "Izmir"), 0);
 
-        Countly.instance().location().setLocation(null, null, "1,2", "1.1.1.1");
+        Countly.instance().location().setLocation(null, null, "1,2", "ip");
         Thread.sleep(200); // wait for location req to be written
-        validateLocationRequestInRQ(TestUtils.map("ip", "1.1.1.1", "location", "1,2"), 1);
+        validateLocationRequestInRQ(TestUtils.map("location", "1,2"), 1);
 
-        beginAndValidateSessionRequest(2, "begin_session", "1", "ip", "1.1.1.1", "location", "1,2");
+        beginAndValidateSessionRequest(2, "begin_session", "1", "ip_address", "ip", "location", "1,2");
 
         Countly.instance().location().setLocation("TR", "Izmir", "3,4", null);
         Thread.sleep(200); // wait for location req to be written
@@ -184,7 +183,7 @@ public class ScenarioLocationTests {
         Map<String, String>[] requestsInQ = TestUtils.getCurrentRQ();
         Assert.assertEquals(rqIdx + 1, requestsInQ.length);
 
-        TestUtils.validateRequiredParams(requestsInQ[rqIdx]); // this validates 9 params
+        TestUtils.validateRequiredParams(requestsInQ[rqIdx]); // this validates 10 params
         int expectedSessionParams = 0;
         if (expectedParams.containsKey("begin_session")) {
             TestUtils.validateMetrics(requestsInQ[rqIdx].get("metrics"));
@@ -198,7 +197,7 @@ public class ScenarioLocationTests {
             }
         }
         Assert.assertEquals("params were " + new java.util.TreeMap<>(requestsInQ[rqIdx]).keySet(),
-            9 + expectedParams.size() + expectedSessionParams, requestsInQ[rqIdx].size()); // so we need to add expect 9 + params size
+            10 + expectedParams.size() + expectedSessionParams, requestsInQ[rqIdx].size()); // so we need to add expect 9 + params size
         expectedParams.forEach((key, value) -> Assert.assertEquals(value.toString(), requestsInQ[rqIdx].get(key)));
     }
 }

@@ -157,8 +157,9 @@ public class TimeUtils {
                 return 5;
             case Calendar.SATURDAY:
                 return 6;
+            default:
+                return 0;
         }
-        return 0;
     }
 
     /**

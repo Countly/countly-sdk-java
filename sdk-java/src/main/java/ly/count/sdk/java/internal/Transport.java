@@ -78,6 +78,7 @@ public class Transport implements X509TrustManager {
     volatile boolean closing = false;
 
     public Transport() {
+        super();
     }
 
     /**
@@ -616,24 +617,24 @@ public class Transport implements X509TrustManager {
     }
 
     private static String trimPem(String pem) {
-        pem = pem.trim();
+        String body = pem.trim();
 
         final String beginPK = "-----BEGIN PUBLIC KEY-----";
-        if (pem.startsWith(beginPK)) {
-            pem = pem.substring(pem.indexOf(beginPK) + beginPK.length());
+        if (body.startsWith(beginPK)) {
+            body = body.substring(body.indexOf(beginPK) + beginPK.length());
         }
 
         final String beginCert = "-----BEGIN CERTIFICATE-----";
-        if (pem.startsWith(beginCert)) {
-            pem = pem.substring(pem.indexOf(beginCert) + beginCert.length());
+        if (body.startsWith(beginCert)) {
+            body = body.substring(body.indexOf(beginCert) + beginCert.length());
         }
 
-        if (pem.contains("-----END ")) {
-            pem = pem.substring(0, pem.indexOf("-----END"));
+        if (body.contains("-----END ")) {
+            body = body.substring(0, body.indexOf("-----END"));
         }
         // All whitespace, not only "\n": keytool and Windows tools write the base64 body with
         // "\r\n" line ends, and a stray "\r" makes the decoder reject the whole pin.
-        return pem.replaceAll("\\s", "");
+        return body.replaceAll("\\s", "");
     }
 
     private void setPins(Set<String> keys, Set<String> certs) throws CertificateException {
@@ -755,7 +756,6 @@ public class Transport implements X509TrustManager {
         }
 
         byte[] serverPublicKey = chain[0].getPublicKey().getEncoded();
-        byte[] serverCertificate = chain[0].getEncoded();
 
         for (byte[] key : keyPins) {
             if (Arrays.equals(key, serverPublicKey)) {
@@ -763,6 +763,7 @@ public class Transport implements X509TrustManager {
             }
         }
 
+        byte[] serverCertificate = chain[0].getEncoded();
         for (byte[] key : certPins) {
             if (Arrays.equals(key, serverCertificate)) {
                 return;

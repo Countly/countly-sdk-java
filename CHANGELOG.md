@@ -1,4 +1,14 @@
 ## XX.XX.XX
+* ! Minor breaking change ! Sessions of users without the location consent now begin with an empty location, so the server no longer finds their location by the IP address. The same applies while location tracking is turned off in SDK behavior settings.
+* ! Minor breaking change ! Timed events that run when the device ID changes without merge are now cleared. Before, they were ended and sent for the previous user.
+* ! Minor breaking change ! While consent is required, a device ID change without merge now removes all consents. Before, the next user kept the ones of the previous user. Give the consents of the next user after the change.
+
+* Added "enableTempConsentMode()" init config method to record in memory until the user gives or removes consent.
+* Added "giveAllConsents()" and "removeAllConsents()" to "Countly" to give or remove the consent for all features at once.
+* Added "setMaxValueSize", "setMaxValueSizePicture", "setMaxSegmentationValues", "setMaxStackTraceLinesPerThread" and "setMaxStackTraceLineLength" init config methods to limit what the SDK records. There is no limit by default.
+* Added "setRequestDropAgeHours" init config method to drop queued requests that are older than the given time.
+* Added "setUserProperties" init config method to send user properties at the end of initialization.
+* Added "recordMetrics" to "Countly" to send the device metrics without a session.
 * Added the artifacts "ly.count.sdk:java-ai-openai", "ly.count.sdk:java-ai-anthropic" and "ly.count.sdk:java-ai-langchain4j", which record the model calls of those libraries through "Countly.instance().ai()"
 * Added AI observability for AI Analytics through "Countly.instance().ai()". It needs the events consent and works in backend mode too, where each call can name its device ID:
   * "recordInteraction(AiInteraction)" records a model call, its usage, cost and tool calls, and returns its IDs as "AiPromptInfo"
@@ -10,17 +20,34 @@
   * the text preview and tool argument lengths, and the environment, source and tags of every AI event
   * model prices, a run ID provider, a prompt callback and, for backend mode, a device ID provider
 
+* Mitigated an issue where the end of a view that was open during a device ID change without merge was sent for the new user.
+* Mitigated an issue where user properties that were not saved before a device ID change without merge were sent for the new user.
 * Mitigated an issue where events sent by content were recorded without their duration, which left the average visible time of in-app messages and the average completion time of surveys empty.
+* Mitigated an issue where events recorded on several threads at the same time could be lost.
+* Mitigated an issue where an event with a count below 1 was not recorded, and one with a negative duration kept it.
+* Mitigated an issue where the previous event of a custom event could be an internal one, and the first custom event had no previous event ID.
+* Mitigated an issue where lists in the segmentation of events and views were removed. Their strings, numbers and booleans are now sent.
+* Mitigated an issue where a "NaN" or an infinite number in an event stopped the sending of all later events, and one in a user property or a crash threw an exception or lost the data.
+* Mitigated an issue where a web address given as the user property "picture" was ignored.
+* Mitigated an issue where different changes of one user property before a save, such as "setProperty" and "increment", lost some of them, and "setOnce" kept its last value.
+* Mitigated an issue where events recorded before the end of a session were sent after it.
+* Mitigated an issue where only the first view after the initialization was marked as the first view of a session, also when no session was running.
+* Mitigated an issue where the server did not know the consents of a user. While consent is required, the SDK now sends them after initialization, after each change and for each new user.
+* Mitigated an issue where, while consent was required, user properties were sent without the "UserProfiles" consent.
+* Mitigated an issue where users whose device ID the app provides were not counted as identified on the dashboard.
+* Mitigated an issue where an empty key in the metrics given to "setMetricOverride" stopped the initialization with an exception.
+* Mitigated an issue where the IP address given with the location had no effect.
+* Mitigated an issue where the location stayed off after SDK behavior settings turned location tracking on again.
+* Mitigated an issue where running views recorded no end, and so no duration, when the "Views" consent was removed.
+* Mitigated an issue where events that were not sent yet were lost when the "Events" consent was removed.
+* Mitigated an issue where a crash report could carry the breadcrumbs of the previous user after a device ID change without merge.
 * Mitigated an issue where, when the default charset of the JVM was not UTF-8 (as on Windows before Java 18), text outside that charset in events that were waiting to be sent was stored as question marks.
 * Mitigated an issue where a text that ended in half of an emoji, for example after the app cut it, kept the event queue from being stored, so queued events were lost when the app stopped.
 * Mitigated an issue where a time in backend mode that names no date, for example one in nanoseconds, was sent as it was. The current time is used instead.
-* Mitigated an issue where a number that is not finite, such as "NaN", in an event, a crash or a user property threw an exception into the app and kept the queued events from being sent.
-* Mitigated an issue where an event that was recorded on one thread while another thread moved the queued events into a request could be lost.
 * Mitigated an issue where an event with ":::" in one of its texts was lost when the app restarted before the event was sent.
 * Mitigated an issue where stored events that were more than 24 days apart were restored in the wrong order, or kept the SDK from recording events after a restart.
 * Mitigated an issue where a user property that was changed while the SDK sent the pending ones could be lost or sent twice.
 * Mitigated an issue where an event that was recorded in backend mode while another thread moved the queued events into a request could be lost.
-* Mitigated an issue where the end of a session did not send the queued events, which waited for the next timer tick or a full queue.
 * Mitigated an issue where a failure while the SDK was stopping reached the application, left SDK threads running and kept the SDK from being initialized again.
 * Mitigated an issue where the events and requests that backend mode still held when the SDK stopped were lost. "stop" now sends them first, for at most one request timeout.
 * Mitigated an issue where a view in backend mode added its name to the segmentation map of the app, which threw an exception into the app when that map could not be changed.
@@ -38,13 +65,16 @@
 ## 26.12.0
 * !! Major breaking change !! New versions of `ly.count.sdk:java` and `ly.count.sdk:java-ui` are published at `https://maven.countly.com` instead of Maven Central. Add the repository once.
   Gradle, next to `mavenCentral()` in `dependencyResolutionManagement` of `settings.gradle` (or in `allprojects` of the root `build.gradle` in older projects):
+
   ```groovy
   maven {
     url = 'https://maven.countly.com'
     content { includeGroupByRegex 'ly\\.count\\..*' }
   }
   ```
+
   Maven, in `pom.xml`:
+
   ```xml
   <repositories>
     <repository>
@@ -55,6 +85,7 @@
     </repository>
   </repositories>
   ```
+
   Versions released before this one stay available on Maven Central. The files are signed with the same key as before (`FC8DB0DE234A273BA45E562FB8C83A079A5BBD0C`).
 * ! Minor breaking change ! `ly.count.sdk:java-ui` now has its own version numbers and is released only when it changes; see its own [CHANGELOG](sdk-java-ui/CHANGELOG.md). Use the latest version of each package instead of one shared number.
 * ! Minor breaking change ! SDK behavior settings are now enabled by default. The SDK fetches them from the server at initialization and every few hours, so changes made in SDK Manager > SDK Configuration on your server affect SDK behavior directly. They are not used in backend mode.
@@ -358,4 +389,3 @@
 
 * initial SDK release
 * MavenCentral rerelease 
-

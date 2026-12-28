@@ -70,17 +70,18 @@ public class Params {
         }
 
         public Arr put(Collection collection) {
-            for (Object value : collection)
+            for (Object value : collection) {
                 if (value instanceof JSONable) {
                     json.add(((JSONable) value).toJSON(L));
                 } else if (value instanceof String) {
                     json.add((String) value);
                 }
+            }
             return this;
         }
 
         public Params add() {
-            if (json.size() > 0) {
+            if (!json.isEmpty()) {
                 params.add(key, "[" + Utils.join(json, ",") + "]");
             } else {
                 params.add(key, "[]");

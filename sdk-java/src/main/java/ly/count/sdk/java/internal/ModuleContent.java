@@ -95,6 +95,7 @@ public class ModuleContent extends ModuleBase {
     private ContentCallback globalContentCallback = null;
 
     ModuleContent() {
+        super();
     }
 
     @Override
@@ -704,7 +705,7 @@ public class ModuleContent extends ModuleBase {
 
         SDKCore core = SDKCore.instance;
         ModuleEvents eventsModule = core == null ? null : core.runningModule(CoreFeature.Events, ModuleEvents.class);
-        if (eventsModule == null) {
+        if (eventsModule == null || comesTooLate("[ModuleContent] recordContentEventsInternal")) {
             L.w("[ModuleContent] recordContentEventsInternal, events are not available, content events are dropped");
             return;
         }
@@ -857,7 +858,7 @@ public class ModuleContent extends ModuleBase {
                 .toString();
 
             Transport transport = SDKCore.instance.networking.getTransport();
-            final boolean networkingIsEnabled = internalConfig.getNetworkingEnabled();
+            final boolean networkingIsEnabled = internalConfig.getNetworkingEnabled() && !comesTooLate("[ModuleContent] fetchContents");
 
             L.d("[ModuleContent] fetchContents, requesting content with:[" + requestData + "]");
 

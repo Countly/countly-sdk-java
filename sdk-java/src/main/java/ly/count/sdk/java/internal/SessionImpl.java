@@ -144,7 +144,10 @@ public class SessionImpl implements Session, Storable, EventImpl.EventRecorder {
             Storage.pushAsync(config, this);
         }
         ModuleLocation locationModule = config.sdk.module(ModuleLocation.class);
-        if (hasConsent(CoreFeature.Location) && locationModule != null && config.getConfigurationProvider().getLocationTrackingEnabled()) {
+        if (!config.getConfigurationProvider().getLocationTrackingEnabled() || config.requiresConsent() && !hasConsent(CoreFeature.Location)) {
+            //without an empty location the server looks one up by the IP address
+            params.add("location", "");
+        } else if (hasConsent(CoreFeature.Location) && locationModule != null) {
             params.add(locationModule.prepareLocationParams());
         }
         Future<Boolean> ret = ModuleRequests.sessionBegin(config, this);
@@ -268,9 +271,10 @@ public class SessionImpl implements Session, Storable, EventImpl.EventRecorder {
             Storage.pushAsync(config, this);
         }
 
-        ModuleEvents events = config.sdk.runningModule(CoreFeature.Events, ModuleEvents.class);
-        if (events != null) {
-            events.addEventsToRequestQ(did);
+        //the server has to get the recorded events while the session still runs
+        ModuleEvents eventsModule = config.sdk.module(ModuleEvents.class);
+        if (eventsModule != null) {
+            eventsModule.addEventsToRequestQ(did);
         }
 
         Long duration = updateDuration(now);
@@ -360,15 +364,15 @@ public class SessionImpl implements Session, Storable, EventImpl.EventRecorder {
      * @return calculated session duration to send in seconds
      */
     private Long updateDuration(Long now) {
-        now = now == null ? System.nanoTime() : now;
+        final long calledAt = now == null ? System.nanoTime() : now;
         long duration;
 
         if (updated == null) {
-            duration = now - began;
+            duration = calledAt - began;
         } else {
-            duration = now - updated;
+            duration = calledAt - updated;
         }
-        updated = now;
+        updated = calledAt;
         return TimeUtils.nsToSec(duration);
     }
 
@@ -404,7 +408,8 @@ public class SessionImpl implements Session, Storable, EventImpl.EventRecorder {
      */
     @Override
     public void recordEvent(Event event) {
-        if (!SDKCore.enabled(CoreFeature.Events)) {
+        ModuleEvents eventsModule = SDKCore.instance.runningModule(CoreFeature.Events, ModuleEvents.class);
+        if (eventsModule == null) {
             L.i("[SessionImpl] recordEvent: Skipping event - feature is not enabled");
             return;
         }
@@ -414,7 +419,6 @@ public class SessionImpl implements Session, Storable, EventImpl.EventRecorder {
             beginAutomatically();
         }
 
-        ModuleEvents eventsModule = (ModuleEvents) SDKCore.instance.module(CoreFeature.Events);
         EventImpl eventImpl = (EventImpl) event;
         eventsModule.recordEventInternal(eventImpl.key, eventImpl.count, eventImpl.sum, eventImpl.duration, eventImpl.segmentation, eventImpl.id);
     }
@@ -436,7 +440,8 @@ public class SessionImpl implements Session, Storable, EventImpl.EventRecorder {
 
     @Override
     public Session addCrashReport(Throwable t, boolean fatal, String name, Map<String, String> segments, String... logs) {
-        if (!SDKCore.enabled(CoreFeature.CrashReporting)) {
+        ModuleCrashes crashesModule = SDKCore.instance.runningModule(CoreFeature.CrashReporting, ModuleCrashes.class);
+        if (crashesModule == null) {
             L.i("[SessionImpl] addCrashReport: Skipping event - feature is not enabled");
             return this;
         }
@@ -444,8 +449,6 @@ public class SessionImpl implements Session, Storable, EventImpl.EventRecorder {
         L.w("[SessionImpl] addCrashReport, this function is deprecated, use 'crashes().recordHandledException' or 'crashes().recordUnhandledException' instead");
         L.recordLogCode("w120");
         L.recordUsage(HealthCheckCounter.AREA_CRASHES, "addCrashReport:d");
-
-        ModuleCrashes crashesModule = config.sdk.module(ModuleCrashes.class);
 
         Map<String, Object> crashSegments = null;
         if (segments != null && !segments.isEmpty()) {
@@ -609,11 +612,8 @@ public class SessionImpl implements Session, Storable, EventImpl.EventRecorder {
     }
 
     public byte[] store(Log L) {
-        ByteArrayOutputStream bytes = null;
-        ObjectOutputStream stream = null;
-        try {
-            bytes = new ByteArrayOutputStream();
-            stream = new ObjectOutputStream(bytes);
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ObjectOutputStream stream = new ObjectOutputStream(bytes)) {
             stream.writeLong(id);
             stream.writeLong(began == null ? 0 : began);
             stream.writeLong(updated == null ? 0 : updated);
@@ -624,46 +624,20 @@ public class SessionImpl implements Session, Storable, EventImpl.EventRecorder {
             }
             stream.writeUTF(params.toString());
             stream.writeInt(consents);
-            stream.close();
+            stream.flush();
             return bytes.toByteArray();
         } catch (IOException e) {
             if (L != null) {
                 L.e("[SessionImpl] Cannot serialize session" + e);
-            }
-        } finally {
-            if (stream != null) {
-                try {
-                    stream.close();
-                } catch (IOException e) {
-                    if (L != null) {
-                        L.e("[SessionImpl] Cannot happen" + e);
-                    }
-                }
-            }
-            if (bytes != null) {
-                try {
-                    bytes.close();
-                } catch (IOException e) {
-                    if (L != null) {
-                        L.e("[SessionImpl] Cannot happen" + e);
-                    }
-                }
             }
         }
         return null;
     }
 
     public boolean restore(byte[] data, Log L) {
-        ByteArrayInputStream bytes = null;
-        ObjectInputStream stream = null;
-
-        try {
-            bytes = new ByteArrayInputStream(data);
-            stream = new ObjectInputStream(bytes);
-            if (id != stream.readLong()) {
-                if (L != null) {
-                    L.e("[SessionImpl] Wrong file for session deserialization");
-                }
+        try (ObjectInputStream stream = new ObjectInputStream(new ByteArrayInputStream(data))) {
+            if (id != stream.readLong() && L != null) {
+                L.e("[SessionImpl] Wrong file for session deserialization");
             }
 
             began = stream.readLong();
@@ -688,25 +662,6 @@ public class SessionImpl implements Session, Storable, EventImpl.EventRecorder {
         } catch (IOException e) {
             if (L != null) {
                 L.e("[SessionImpl] Cannot deserialize session" + e);
-            }
-        } finally {
-            if (stream != null) {
-                try {
-                    stream.close();
-                } catch (IOException e) {
-                    if (L != null) {
-                        L.e("[SessionImpl] Cannot happen" + e);
-                    }
-                }
-            }
-            if (bytes != null) {
-                try {
-                    bytes.close();
-                } catch (IOException e) {
-                    if (L != null) {
-                        L.e("[SessionImpl] Cannot happen" + e);
-                    }
-                }
             }
         }
 

@@ -137,11 +137,18 @@ public class CrashImpl implements Crash, Storable {
 
     protected CrashImpl addSegments(Map<String, Object> segments) {
         if (segments != null && !segments.isEmpty()) {
-            if (!Utils.fitsJson(segments)) {
-                L.w("[CrashImpl] addSegments, an entry of the segments without a key or a number that is not finite is left out");
-                L.recordLogCode("w206");
-            }
-            return add("_custom", new JSONObject((Map<?, ?>) Utils.fitForJson(segments)));
+            JSONObject custom = new JSONObject();
+            segments.forEach((key, value) -> {
+                if (key == null || !Utils.fitsJson(value)) {
+                    L.w("[CrashImpl] addSegments, the value of [" + key + "] has no key, or it is or holds a number that is not finite, which is left out");
+                    L.recordLogCode("w206");
+                }
+                Object sendable = key == null ? null : Utils.fitForJson(value);
+                if (sendable != null) {
+                    custom.put(key, JSONObject.wrap(sendable));
+                }
+            });
+            return add("_custom", custom);
         }
         return this;
     }

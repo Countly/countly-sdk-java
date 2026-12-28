@@ -3,6 +3,7 @@ package ly.count.sdk.java.internal;
 import java.io.BufferedWriter;
 import java.io.File;
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -43,9 +44,9 @@ public class TestUtils {
     static String SDK_VERSION = "26.12.0";
     static String APPLICATION_VERSION = "1.0";
 
-    public static final String[] eKeys = new String[] { "eventKey1", "eventKey2", "eventKey3", "eventKey4", "eventKey5", "eventKey6", "eventKey7" };
+    public static final String[] eKeys = { "eventKey1", "eventKey2", "eventKey3", "eventKey4", "eventKey5", "eventKey6", "eventKey7" };
 
-    public static final String[] keysValues = new String[] { "key", "value", "key1", "value1", "key2", "value2" };
+    public static final String[] keysValues = { "key", "value", "key1", "value1", "key2", "value2" };
 
     static String feedbackWidgetData =
         "[{\"_id\":\"5b2158ea790ce051e713db07\",\"email\":\"user@mailprovider.com\",\"comment\":\"Notbad,thismightbebetter.\",\"ts\":1528912105570,\"device_id\":\"fb@count.ly\",\"cd\":\"2018-06-13T17:48:26.071Z\",\"uid\":\"1\",\"contact_me\":false,\"rating\":3,\"widget_id\":\"5b21581b967c4850a7818617\"},{\"_id\":\"5b2b80823a69147963e5b826\",\"email\":\"5score@rating.com\",\"comment\":\"5comment.\",\"ts\":1529577665765,\"device_id\":\"fb@count.ly\",\"cd\":\"2018-06-21T10:40:02.746Z\",\"uid\":\"1\",\"contact_me\":true,\"rating\":5,\"widget_id\":\"5b21581b967c4850a7818617\"}]";
@@ -169,10 +170,8 @@ public class TestUtils {
     }
 
     static void checkSdkStorageRootDirectoryExist(File directory) {
-        if (!(directory.exists() && directory.isDirectory())) {
-            if (!directory.mkdirs()) {
-                Assert.fail("Failed to create directory: " + directory.getAbsolutePath());
-            }
+        if (!(directory.exists() && directory.isDirectory()) && !directory.mkdirs()) {
+            Assert.fail("Failed to create directory: " + directory.getAbsolutePath());
         }
     }
 
@@ -335,10 +334,7 @@ public class TestUtils {
      * @return map of query params
      */
     public static Map<String, String> parseQueryParams(String data) {
-        if (data.contains("?")) {
-            data = data.replace("?", "");
-        }
-        String[] params = data.split("&");
+        String[] params = data.replace("?", "").split("&");
         Map<String, String> paramMap = new ConcurrentHashMap<>();
         for (String param : params) {
             String[] pair = param.split("=");
@@ -495,7 +491,7 @@ public class TestUtils {
         File file = new File(getTestSDirectory(), FILE_NAME_PREFIX + FILE_NAME_SEPARATOR + fileName);
         try (BufferedWriter writer = Files.newBufferedWriter(file.toPath())) {
             writer.write(data);
-        } catch (IOException e) {
+        } catch (IOException ignored) {
             //do nothing
         }
     }
@@ -513,6 +509,7 @@ public class TestUtils {
         Assert.assertEquals(deviceId, params.get("device_id"));
         Assert.assertEquals(SERVER_APP_KEY, params.get("app_key"));
         Assert.assertEquals(APPLICATION_VERSION, params.get("av"));
+        Assert.assertTrue("0".equals(params.get("t")) || "1".equals(params.get("t")));
         Assert.assertTrue(Long.parseLong(params.get("timestamp")) > 0);
         Assert.assertTrue(hour >= 0 && hour < 24);
         Assert.assertTrue(dow >= 0 && dow < 7);
@@ -530,10 +527,25 @@ public class TestUtils {
     }
 
     /**
+     * Removes the metric overrides an earlier test left. Every test shares the device, and its API can only add them.
+     */
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
+    static void clearMetricOverride() {
+        try {
+            Field metricOverride = Device.class.getDeclaredField("metricOverride");
+            metricOverride.setAccessible(true);
+            ((Map<?, ?>) metricOverride.get(Device.dev)).clear();
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /**
      * Create a clean test state by deleting all files from test directory
      */
     public static void createCleanTestState() {
         Countly.instance().halt();
+        clearMetricOverride();
 
         try (Stream<Path> files = Files.list(getTestSDirectory().toPath())) {
             files.forEach(path -> {

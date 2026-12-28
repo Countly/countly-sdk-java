@@ -6,7 +6,7 @@ import java.net.URL;
  * Builds the URL that renders a feedback widget in a web view. Kept free of any UI toolkit so it
  * can be unit tested and reused by every display implementation.
  */
-class WidgetUrlBuilder {
+final class WidgetUrlBuilder {
 
     /**
      * Desktop follows the web SDK model: the widget draws itself as a positioned card with its own

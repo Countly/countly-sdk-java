@@ -8,15 +8,14 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.Executors;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
-import ly.count.sdk.java.PredefinedUserPropertyKeys;
 import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
@@ -85,7 +84,7 @@ public class TransportNetworkTests {
             r.body = readAll(exchange.getRequestBody());
             exchange.getRequestHeaders().forEach((key, values) -> {
                 if (!values.isEmpty()) {
-                    r.headers.put(key.toLowerCase(), values.get(0));
+                    r.headers.put(key.toLowerCase(Locale.ROOT), values.get(0));
                 }
             });
 
@@ -275,18 +274,6 @@ public class TransportNetworkTests {
         return null;
     }
 
-    private Received awaitRequestAfter(int alreadySeen) throws InterruptedException {
-        long deadline = System.currentTimeMillis() + 15_000;
-        synchronized (received) {
-            while (received.size() <= alreadySeen && System.currentTimeMillis() < deadline) {
-                received.wait(50);
-                pump();
-            }
-            Assert.assertTrue("no further request arrived", received.size() > alreadySeen);
-            return received.get(alreadySeen);
-        }
-    }
-
     /**
      * Counts queue files without reading them. {@link TestUtils#getCurrentRQ()} fails the test if a
      * file disappears between listing and reading, which is exactly what the network loop does while
@@ -308,22 +295,6 @@ public class TransportNetworkTests {
             Thread.sleep(50);
         }
         Assert.assertEquals("an accepted request must be removed from the queue", 0, queuedRequestCount());
-    }
-
-    /**
-     * @return the index of {@code needle} inside {@code haystack}, or -1
-     */
-    private static int indexOf(byte[] haystack, byte[] needle) {
-        outer:
-        for (int i = 0; i <= haystack.length - needle.length; i++) {
-            for (int j = 0; j < needle.length; j++) {
-                if (haystack[i + j] != needle[j]) {
-                    continue outer;
-                }
-            }
-            return i;
-        }
-        return -1;
     }
 
     // endregion

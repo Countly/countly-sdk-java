@@ -229,6 +229,11 @@ class ModuleConnectionTest extends ModuleBase implements ModuleConfiguration.Con
             return;
         }
 
+        if (internalConfig.sdk != null && internalConfig.sdk.isConsentUndecided()) {
+            L.d("[ModuleConnectionTest] startBattery, the user has not decided about the consent yet, ignoring the request");
+            return;
+        }
+
         if (!batteryRunning.compareAndSet(false, true)) {
             L.d("[ModuleConnectionTest] startBattery, a battery is already running, ignoring the request");
             return;
@@ -272,7 +277,7 @@ class ModuleConnectionTest extends ModuleBase implements ModuleConfiguration.Con
             }
 
             L.d("[ModuleConnectionTest] runBatteryAndReport, queueing the report [" + report + "]");
-            Request request = ModuleRequests.nonSessionRequest(internalConfig);
+            Request request = ModuleRequests.nonSessionRequest(internalConfig).withoutConsent();
             request.params.add(keyResults, report);
             ModuleRequests.pushAsync(internalConfig, request);
         }

@@ -74,7 +74,7 @@ public class FeedbackWidgetPresenter implements WidgetWebHost.Listener {
         WidgetSurface surface = host.getSurface();
         String url = feedback.constructFeedbackWidgetUrl(widgetToShow,
             surface == null ? 0 : surface.width, surface == null ? 0 : surface.height);
-        if (url == null || url.trim().isEmpty()) {
+        if (url == null || url.isBlank()) {
             UiLog.w("[FeedbackWidgetPresenter] start, could not build a URL for widget [" + widgetToShow.widgetId + "]");
             finish();
             return;

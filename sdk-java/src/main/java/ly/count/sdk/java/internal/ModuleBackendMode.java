@@ -65,11 +65,9 @@ public class ModuleBackendMode extends ModuleBase {
     private void recordEventInternal(String deviceID, String key, int count, Double sum, Double dur, Map<String, Object> segmentation, Long timestamp) {
         L.d(String.format("recordEventInternal: deviceID = %s, key = %s,, count = %d, sum = %f, dur = %f, segmentation = %s, timestamp = %d", deviceID, key, count, sum, dur, segmentation, timestamp));
 
-        timestamp = validTimestamp(timestamp);
+        final long recordedAt = validTimestamp(timestamp);
 
-        segmentation = removeInvalidDataFromSegments(segmentation);
-
-        queueEvent(deviceID, buildEventJSONObject(key, count, sum, dur, segmentation, timestamp));
+        queueEvent(deviceID, buildEventJSONObject(key, count, sum, dur, removeInvalidDataFromSegments(segmentation), recordedAt));
     }
 
     /**
@@ -104,7 +102,7 @@ public class ModuleBackendMode extends ModuleBase {
     private void sessionBeginInternal(String deviceID, Map<String, String> metrics, Map<String, String> location, Long timestamp) {
         L.d(String.format("sessionBeginInternal: deviceID = %s, timestamp = %d", deviceID, timestamp));
 
-        timestamp = validTimestamp(timestamp);
+        final long recordedAt = validTimestamp(timestamp);
 
         Request request = new Request();
         request.params.add("device_id", deviceID);
@@ -120,7 +118,7 @@ public class ModuleBackendMode extends ModuleBase {
             }
         }
 
-        addTimeInfoIntoRequest(request, timestamp);
+        addTimeInfoIntoRequest(request, recordedAt);
 
         addRequestToRequestQ(request);
     }
@@ -128,21 +126,21 @@ public class ModuleBackendMode extends ModuleBase {
     private void sessionUpdateInternal(String deviceID, Double duration, Long timestamp) {
         L.d(String.format("sessionUpdateInternal: deviceID = %s, duration = %f, timestamp = %d", deviceID, duration, timestamp));
 
-        timestamp = validTimestamp(timestamp);
+        final long recordedAt = validTimestamp(timestamp);
 
         Request request = new Request();
         request.params.add("device_id", deviceID);
         request.params.add("session_duration", duration);
         addRequiredParameters(request);
 
-        addTimeInfoIntoRequest(request, timestamp);
+        addTimeInfoIntoRequest(request, recordedAt);
         addRequestToRequestQ(request);
     }
 
     private void sessionEndInternal(String deviceID, double duration, Long timestamp) {
         L.d(String.format("sessionEndInternal: deviceID = %s, duration = %f, timestamp = %d", deviceID, duration, timestamp));
 
-        timestamp = validTimestamp(timestamp);
+        final long recordedAt = validTimestamp(timestamp);
 
         //Add events against device ID to request Q
         addEventsAgainstDeviceIdToRequestQ(deviceID);
@@ -153,20 +151,18 @@ public class ModuleBackendMode extends ModuleBase {
         request.params.add("session_duration", duration);
         addRequiredParameters(request);
 
-        addTimeInfoIntoRequest(request, timestamp);
+        addTimeInfoIntoRequest(request, recordedAt);
         addRequestToRequestQ(request);
     }
 
     public void recordExceptionInternal(String deviceID, String message, String stacktrace, Map<String, Object> segmentation, Map<String, String> crashDetails, Long timestamp) {
         L.d(String.format("recordExceptionInternal: deviceID = %s, message = %s, stacktrace = %s, segmentation = %s, timestamp = %d", deviceID, message, stacktrace, segmentation, timestamp));
 
-        timestamp = validTimestamp(timestamp);
-
-        segmentation = removeInvalidDataFromSegments(segmentation);
+        final long recordedAt = validTimestamp(timestamp);
 
         JSONObject crash = new JSONObject();
         crash.put("_error", stacktrace);
-        crash.put("_custom", segmentation);
+        crash.put("_custom", removeInvalidDataFromSegments(segmentation));
         crash.put("_name", message);
 
         if (crashDetails != null && !crashDetails.isEmpty()) {
@@ -182,7 +178,7 @@ public class ModuleBackendMode extends ModuleBase {
         request.params.add("crash", crash);
         addRequiredParameters(request);
 
-        addTimeInfoIntoRequest(request, timestamp);
+        addTimeInfoIntoRequest(request, recordedAt);
 
         addRequestToRequestQ(request);
     }
@@ -190,13 +186,11 @@ public class ModuleBackendMode extends ModuleBase {
     private void recordUserPropertiesInternal(String deviceID, Map<String, Object> userProperties, Long timestamp) {
         L.d(String.format("recordUserPropertiesInternal: deviceID = %s, userProperties = %s, timestamp = %d", deviceID, userProperties, timestamp));
 
-        timestamp = validTimestamp(timestamp);
-
-        userProperties = removeInvalidDataFromSegments(userProperties);
+        final long recordedAt = validTimestamp(timestamp);
 
         Map<String, Object> userDetail = new ConcurrentHashMap<>();
         Map<String, Object> customDetail = new ConcurrentHashMap<>();
-        for (Map.Entry<String, Object> item : userProperties.entrySet()) {
+        for (Map.Entry<String, Object> item : removeInvalidDataFromSegments(userProperties).entrySet()) {
             if (Arrays.stream(userPredefinedKeys).anyMatch(item.getKey()::equalsIgnoreCase)) {
                 userDetail.put(item.getKey(), item.getValue());
             } else {
@@ -223,19 +217,19 @@ public class ModuleBackendMode extends ModuleBase {
         request.params.add("user_details", properties);
         addRequiredParameters(request);
 
-        addTimeInfoIntoRequest(request, timestamp);
+        addTimeInfoIntoRequest(request, recordedAt);
         addRequestToRequestQ(request);
     }
 
     void recordDirectRequestInternal(String deviceID, Map<String, String> requestData, Long timestamp) {
         L.d(String.format("recordDirectRequestInternal: deviceID = %s, requestJson = %s, timestamp = %d", deviceID, requestData, timestamp));
 
-        timestamp = validTimestamp(timestamp);
+        final long recordedAt = validTimestamp(timestamp);
 
         Request request = new Request();
         request.params.add("device_id", deviceID);
         request.params.add("dr", "1");
-        addTimeInfoIntoRequest(request, timestamp);
+        addTimeInfoIntoRequest(request, recordedAt);
         addRequiredParameters(request);
 
         for (Map.Entry<String, String> item : requestData.entrySet()) {
@@ -443,7 +437,7 @@ public class ModuleBackendMode extends ModuleBase {
                 return;
             }
 
-            Map<String, Object> viewSegmentation = segmentation == null ? new HashMap<>() : new HashMap<>(segmentation);
+            final Map<String, Object> viewSegmentation = segmentation == null ? new HashMap<>() : new HashMap<>(segmentation);
             viewSegmentation.put("name", name);
 
             recordEventInternal(deviceID, "[CLY]_view", 1, null, null, viewSegmentation, timestamp);
@@ -477,11 +471,7 @@ public class ModuleBackendMode extends ModuleBase {
                 return;
             }
 
-            if (count < 1) {
-                count = 1;
-            }
-
-            recordEventInternal(deviceID, key, count, sum, dur, segmentation, timestamp);
+            recordEventInternal(deviceID, key, Math.max(count, 1), sum, dur, segmentation, timestamp);
         }
 
         /**
@@ -525,11 +515,7 @@ public class ModuleBackendMode extends ModuleBase {
                 return;
             }
 
-            if (duration < 0 || !Utils.fitsJson(duration)) {
-                duration = 0;
-            }
-
-            sessionUpdateInternal(deviceID, duration, timestamp);
+            sessionUpdateInternal(deviceID, duration < 0 || Utils.isNotFinite(duration) ? 0 : duration, timestamp);
         }
 
         /**
@@ -551,11 +537,7 @@ public class ModuleBackendMode extends ModuleBase {
                 return;
             }
 
-            if (duration < 0 || !Utils.fitsJson(duration)) {
-                duration = 0;
-            }
-
-            sessionEndInternal(deviceID, duration, timestamp);
+            sessionEndInternal(deviceID, duration < 0 || Utils.isNotFinite(duration) ? 0 : duration, timestamp);
         }
 
         /**

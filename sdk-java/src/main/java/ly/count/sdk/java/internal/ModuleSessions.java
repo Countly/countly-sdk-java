@@ -20,7 +20,7 @@ public class ModuleSessions extends ModuleBase {
         return session;
     }
 
-    public void forgetSession() {
+    public synchronized void forgetSession() {
         session = null;
     }
 
@@ -64,7 +64,8 @@ public class ModuleSessions extends ModuleBase {
     }
 
     /**
-     * Handles one single case of device id change with auto sessions handling, see first {@code if} here:
+     * Handles one single case of device id change with auto sessions handling, see first {@code if} here. The session of the next
+     * user begins when the consent allows it:
      *
      * @see ModuleDeviceIdCore#deviceIdChanged(String, boolean)
      */
@@ -72,12 +73,13 @@ public class ModuleSessions extends ModuleBase {
     public void deviceIdChanged(String oldDeviceId, boolean withMerge) {
         Config.DID deviceId = internalConfig.getDeviceId();
         L.d("[ModuleSessions] deviceIdChanged, " + deviceId + ", old " + oldDeviceId);
-        if (!withMerge && session != null && session.isActive()) {
+        //the session of an undecided user began for the new device ID, the one before was forgotten with its user
+        if (!withMerge && session != null && session.isActive() && !internalConfig.sdk.isConsentUndecided()) {
             L.d("[ModuleSessions] deviceIdChanged, Ending session because device id was unset from [" + oldDeviceId + "]");
             session.endAutomatically(null, null, oldDeviceId);
         }
         
-        if (deviceId != null && oldDeviceId != null && (session == null || !session.isActive()) && !withMerge) {
+        if (deviceId != null && oldDeviceId != null && (session == null || !session.isActive()) && !withMerge && internalConfig.sdk.hasConsentForFeature(CoreFeature.Sessions)) {
             session(internalConfig, null).beginAutomatically();
         }
     }

@@ -2,9 +2,12 @@ package ly.count.sdk.java.internal;
 
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 import ly.count.sdk.java.Event;
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -273,9 +276,10 @@ class EventImpl implements Event, JSONable {
     /**
      * Serialize to JSON format according to Countly server requirements
      *
+     * @param log the logger to use, {@code null} for the one of the event
      * @return JSON string
      */
-    public String toJSON(@Nonnull Log log) {
+    public String toJSON(@Nullable Log log) {
         final JSONObject json = new JSONObject();
 
         try {
@@ -314,7 +318,7 @@ class EventImpl implements Event, JSONable {
                 json.put(PE_ID_KEY, peid);
             }
         } catch (JSONException e) {
-            log.e("[EventImpl] Cannot serialize event to JSON " + e);
+            (log == null ? L : log).e("[EventImpl] Cannot serialize event to JSON " + e);
         }
 
         return json.toString();
@@ -373,7 +377,10 @@ class EventImpl implements Event, JSONable {
                     final String key = nameItr.next();
                     if (!segm.isNull(key)) {
                         Object segmKeyValue = segm.get(key);
-                        if (Utils.isValidDataType(segmKeyValue) || segmKeyValue instanceof JSONObject && event.key.startsWith(AI_EVENT_KEY_PREFIX)) {
+                        if (segmKeyValue instanceof JSONArray) {
+                            segmKeyValue = ((JSONArray) segmKeyValue).toList();
+                        }
+                        if (Utils.isValidDataType(segmKeyValue) || segmKeyValue instanceof List || segmKeyValue instanceof JSONObject && event.key.startsWith(AI_EVENT_KEY_PREFIX)) {
                             segmentation.put(key, segmKeyValue);
                         } else {
                             L.w("[EventImpl] fromJSON: Invalid data type for segmentation key: " + key + " value: " + segmKeyValue);

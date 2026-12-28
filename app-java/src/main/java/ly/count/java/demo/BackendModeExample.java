@@ -8,10 +8,14 @@ import java.util.concurrent.CountDownLatch;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
 
-public class BackendModeExample {
+public final class BackendModeExample {
     final static String DEVICE_ID = "device-id";
     final static String COUNTLY_SERVER_URL = "https://your.server.ly";
     final static String COUNTLY_APP_KEY = "YOUR_APP_KEY";
+
+    private BackendModeExample() {
+        super();
+    }
 
     private static void recordUserDetailAndProperties() {
         Map<String, Object> userDetail = new ConcurrentHashMap<>();
@@ -56,7 +60,7 @@ public class BackendModeExample {
         crashDetails.put("_os_version", "10.202");
         crashDetails.put("_logs", "logout page");
         try {
-            int a = 10 / 0;
+            throw new ArithmeticException("/ by zero");
         } catch (Exception e) {
             Countly.instance().backendM().recordException(DEVICE_ID, e, segmentation, crashDetails, null);
         }
@@ -71,7 +75,7 @@ public class BackendModeExample {
         crashDetails.put("_os_version", "11.202");
         crashDetails.put("_logs", "main page");
         try {
-            int a = 10 / 0;
+            throw new ArithmeticException("/ by zero");
         } catch (Exception e) {
             Countly.instance().backendM().recordException(DEVICE_ID, "Divided By Zero", "stack traces", segmentation, crashDetails, null);
         }
@@ -115,7 +119,7 @@ public class BackendModeExample {
                 recordEvent();
                 DemoUtils.println("Thread[00] finished at: " + System.currentTimeMillis());
             } catch (InterruptedException e) {
-                e.printStackTrace();
+                DemoUtils.println("The thread was interrupted: " + e);
             }
         });
 
@@ -126,7 +130,7 @@ public class BackendModeExample {
                 recordView();
                 DemoUtils.println("Thread[01] finished at: " + System.currentTimeMillis());
             } catch (InterruptedException e) {
-                e.printStackTrace();
+                DemoUtils.println("The thread was interrupted: " + e);
             }
         });
 
@@ -137,7 +141,7 @@ public class BackendModeExample {
                 recordUserDetailAndProperties();
                 DemoUtils.println("Thread[02] finished at: " + System.currentTimeMillis());
             } catch (InterruptedException e) {
-                e.printStackTrace();
+                DemoUtils.println("The thread was interrupted: " + e);
             }
         });
 
@@ -148,7 +152,7 @@ public class BackendModeExample {
                 recordExceptionWithThrowableAndSegmentation();
                 DemoUtils.println("Thread[03] finished at: " + System.currentTimeMillis());
             } catch (InterruptedException e) {
-                e.printStackTrace();
+                DemoUtils.println("The thread was interrupted: " + e);
             }
         });
 
@@ -159,7 +163,7 @@ public class BackendModeExample {
                 recordDirectRequest();
                 DemoUtils.println("Thread[04] finished at: " + System.currentTimeMillis());
             } catch (InterruptedException e) {
-                e.printStackTrace();
+                DemoUtils.println("The thread was interrupted: " + e);
             }
         });
         threads[5] = new Thread(() -> {
@@ -169,7 +173,7 @@ public class BackendModeExample {
                 recordExceptionWithMessageAndSegmentation();
                 DemoUtils.println("Thread[05] finished at: " + System.currentTimeMillis());
             } catch (InterruptedException e) {
-                e.printStackTrace();
+                DemoUtils.println("The thread was interrupted: " + e);
             }
         });
 
@@ -180,7 +184,7 @@ public class BackendModeExample {
                 recordDirectRequest();
                 DemoUtils.println("Thread[06] finished at: " + System.currentTimeMillis());
             } catch (InterruptedException e) {
-                e.printStackTrace();
+                DemoUtils.println("The thread was interrupted: " + e);
             }
         });
 
@@ -191,7 +195,7 @@ public class BackendModeExample {
                 recordView();
                 DemoUtils.println("Thread[07] finished at: " + System.currentTimeMillis());
             } catch (InterruptedException e) {
-                e.printStackTrace();
+                DemoUtils.println("The thread was interrupted: " + e);
             }
         });
 
@@ -202,7 +206,7 @@ public class BackendModeExample {
                 recordUserDetailAndProperties();
                 DemoUtils.println("Thread[08] finished at: " + System.currentTimeMillis());
             } catch (InterruptedException e) {
-                e.printStackTrace();
+                DemoUtils.println("The thread was interrupted: " + e);
             }
         });
 
@@ -213,7 +217,7 @@ public class BackendModeExample {
                 recordUserDetailAndProperties();
                 DemoUtils.println("Thread[09] finished at: " + System.currentTimeMillis());
             } catch (InterruptedException e) {
-                e.printStackTrace();
+                DemoUtils.println("The thread was interrupted: " + e);
             }
         });
 
@@ -224,7 +228,7 @@ public class BackendModeExample {
                 startSession();
                 DemoUtils.println("Thread[10] finished at: " + System.currentTimeMillis());
             } catch (InterruptedException e) {
-                e.printStackTrace();
+                DemoUtils.println("The thread was interrupted: " + e);
             }
         });
         threads[11] = new Thread(() -> {
@@ -234,7 +238,7 @@ public class BackendModeExample {
                 recordView();
                 DemoUtils.println("Thread[11] finished at: " + System.currentTimeMillis());
             } catch (InterruptedException e) {
-                e.printStackTrace();
+                DemoUtils.println("The thread was interrupted: " + e);
             }
         });
         threads[12] = new Thread(() -> {
@@ -244,7 +248,7 @@ public class BackendModeExample {
                 recordUserDetailAndProperties();
                 DemoUtils.println("Thread[12] finished at: " + System.currentTimeMillis());
             } catch (InterruptedException e) {
-                e.printStackTrace();
+                DemoUtils.println("The thread was interrupted: " + e);
             }
         });
 
@@ -280,7 +284,7 @@ public class BackendModeExample {
 
         // Record crash
         try {
-            int a = 10 / 0;
+            throw new ArithmeticException("/ by zero");
         } catch (Exception e) {
             Countly.api().addCrashReport(e, false, "Divided by zero", null, "sample app");
         }

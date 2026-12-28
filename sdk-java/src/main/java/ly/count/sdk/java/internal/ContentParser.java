@@ -12,7 +12,7 @@ import org.json.JSONObject;
  *
  * @apiNote This is an EXPERIMENTAL feature, and it can have breaking changes
  */
-class ContentParser {
+final class ContentParser {
 
     private ContentParser() {
     }

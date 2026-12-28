@@ -7,7 +7,6 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
 
-import ly.count.sdk.java.internal.Params;
 
 @RunWith(JUnit4.class)
 public class ParamsTests {
@@ -43,12 +42,12 @@ public class ParamsTests {
     @Test(expected = NullPointerException.class)
     public void setup_null() {
         String value = null;
-        Params params = new Params(value);
+        new Params(value);
     }
 
     @Test
     public void setup_objects() {
-        String[] vals = new String[] { "232", "fds", "tyty", "844" };
+        String[] vals = { "232", "fds", "tyty", "844" };
         Params params = new Params(vals[0], vals[1], vals[2], vals[3]);
 
         Assert.assertEquals(vals[0].length() + vals[1].length() + vals[2].length() + vals[3].length() + 3, params.length());
@@ -94,9 +93,9 @@ public class ParamsTests {
 
     @Test
     public void add_objects() {
-        String[] keys = new String[] { "key", "other_key" };
-        String[] values = new String[] { "value", "other_value" };
-        String[] combined = new String[] { keys[0] + "=" + values[0], keys[1] + "=" + values[1] };
+        String[] keys = { "key", "other_key" };
+        String[] values = { "value", "other_value" };
+        String[] combined = { keys[0] + "=" + values[0], keys[1] + "=" + values[1] };
 
         Params params = new Params();
         params.add(keys[0], values[0], keys[1], values[1]);
@@ -109,7 +108,7 @@ public class ParamsTests {
 
     @Test
     public void add_params() {
-        String[] vals = new String[] { "abc", "123" };
+        String[] vals = { "abc", "123" };
         String combined = vals[0] + "&" + vals[1];
         Params params1 = new Params(vals[0]);
         Params params2 = new Params(vals[1]);
