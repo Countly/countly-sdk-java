@@ -12,6 +12,7 @@
 
 * Mitigated an issue where the end of a view that was open during a device ID change without merge was sent for the new user.
 * Mitigated an issue where user properties that were not saved before a device ID change without merge were sent for the new user.
+* Mitigated an issue where SDK behavior settings were not requested for the new user after a device ID change without merge.
 * Mitigated an issue where events sent by content were recorded without their duration, which left the average visible time of in-app messages and the average completion time of surveys empty.
 * Mitigated an issue where events recorded on several threads at the same time could be lost.
 * Mitigated an issue where an event with a count below 1 was not recorded, and one with a negative duration kept it.

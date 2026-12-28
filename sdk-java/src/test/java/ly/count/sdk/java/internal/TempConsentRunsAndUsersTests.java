@@ -665,7 +665,7 @@ public class TempConsentRunsAndUsersTests extends TempConsentTestBase {
     /**
      * After a yes, everything of the user is sent when the next one comes, the end of the running view included, and under the
      * old device ID. A running timed event is cleared. The server is not told that the user removed the consent. The next user is undecided: nothing about them leaves
-     * until their own yes, and the settings request and the health check are not repeated.
+     * until their own yes. The settings are requested for them then, and the health check is not repeated.
      */
     @Test
     public void deviceIdWithoutMergeAfterAYes_sendsTheOldUserAndHoldsTheNext() throws InterruptedException {
@@ -697,7 +697,7 @@ public class TempConsentRunsAndUsersTests extends TempConsentTestBase {
         giveAll();
         sendRecorded();
         checkSent("begin", "events[of_the_next_user]", "consent of all");
-        checkAsked();
+        checkAsked("settings");
         check("device IDs", Collections.singletonList("bob"), server.valuesOf("device_id"));
     }
 
@@ -756,7 +756,7 @@ public class TempConsentRunsAndUsersTests extends TempConsentTestBase {
         giveAll();
         sendRecorded();
         checkSent("begin", "consent of all");
-        checkAsked();
+        checkAsked("settings");
     }
 
     /** Calls that wait while the consent is removed bring nothing either, also not with a later yes. Without the option it is the same. */
@@ -815,7 +815,7 @@ public class TempConsentRunsAndUsersTests extends TempConsentTestBase {
         giveAll();
         sendRecorded();
         checkSent("begin", "consent of all", "events[of_the_next_user]");
-        checkAsked();
+        checkAsked("settings");
         check("device IDs", Collections.singletonList("bob"), server.valuesOf("device_id"));
     }
 
@@ -905,7 +905,8 @@ public class TempConsentRunsAndUsersTests extends TempConsentTestBase {
 
     /**
      * A settings answer that was on its way when the next user came is applied and stored as usual: its queue size limits what
-     * waits in memory from then on. The connection test it asks for opens no connection while the user is undecided.
+     * waits in memory from then on. The connection test it asks for opens no connection while the user is undecided. The settings of
+     * the next user are requested with their decision.
      */
     @Test
     public void settingsAnswer_onItsWayIsAppliedWhileUndecided() throws InterruptedException {
@@ -924,9 +925,10 @@ public class TempConsentRunsAndUsersTests extends TempConsentTestBase {
         recordEvents("event_", 1, 5);
         settle();
         checkNothingLeft();
+        server.settings.set(new ServerConfigBuilder().requestQueueSize(4).build());
         giveAll();
         checkSent("events[event_3]", "events[event_4]", "events[event_5]", "consent of all");
-        checkAsked();
+        checkAsked("settings");
     }
 
     /** A settings request that another thread prepares while the next user comes does not tell the server their device ID. */

@@ -696,6 +696,7 @@ public class SdkLogGatheringTests {
         init(TestUtils.getConfigSdkBehaviorSettings());
         awaitLogDelivery();
         logger().e("[Test] line of user A");
+        server.respondWith(new ServerConfigBuilder().networking(false));
         Countly.instance().deviceId().changeWithoutMerge("user_B");
 
         Map<String, String> userA = null;
@@ -715,9 +716,10 @@ public class SdkLogGatheringTests {
         InternalConfig config = SDKCore.instance.config;
         config.immediateRequestGenerator = () -> (requestData, customEndpoint, transport, requestShouldBeDelayed, networkingIsEnabled, callback, log) -> heldAnswer.set(callback);
         module().fetchConfigFromServer(config);
-        Assert.assertNotNull(heldAnswer.get());
+        ImmediateRequestMaker.InternalImmediateRequestCallback answerOfUserB = heldAnswer.get();
+        Assert.assertNotNull(answerOfUserB);
         Countly.instance().deviceId().changeWithoutMerge("user_C");
-        heldAnswer.get().callback(new JSONObject(new ServerConfigBuilder().networking(false).sessionUpdateInterval(45).logGatheringOn("gather_stale", "e", 100).build()));
+        answerOfUserB.callback(new JSONObject(new ServerConfigBuilder().networking(false).sessionUpdateInterval(45).logGatheringOn("gather_stale", "e", 100).build()));
         assertNotGathering();
         Assert.assertEquals(45, module().getSessionUpdateInterval());
 

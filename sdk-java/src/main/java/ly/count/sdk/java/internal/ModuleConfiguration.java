@@ -287,6 +287,21 @@ public class ModuleConfiguration extends ModuleBase implements ConfigurationProv
     }
 
     /**
+     * Requests the settings of the next user after a device ID change without merge, as the server can have others for them.
+     *
+     * @param oldDeviceId the device ID before the change
+     * @param withMerge whether the server merges the two users
+     */
+    @Override
+    protected void deviceIdChanged(String oldDeviceId, boolean withMerge) {
+        super.deviceIdChanged(oldDeviceId, withMerge);
+        if (!withMerge) {
+            L.d("[ModuleConfiguration] deviceIdChanged, the device ID changed without merge, requesting the settings of the next user");
+            fetchConfigFromServer(internalConfig);
+        }
+    }
+
+    /**
      * Stops the refresh timer; a response that arrives afterwards is ignored.
      *
      * @param config configuration of the SDK being stopped
