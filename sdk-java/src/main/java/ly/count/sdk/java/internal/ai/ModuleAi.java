@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -23,6 +24,7 @@ import ly.count.sdk.java.internal.ModuleBase;
 import ly.count.sdk.java.internal.ModuleEvents;
 import ly.count.sdk.java.internal.SDKCore;
 import ly.count.sdk.java.internal.TimeUtils;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
@@ -45,8 +47,10 @@ public class ModuleAi extends ModuleBase {
     private static final String TAG = "[ModuleAi] ";
     private static final String AREA_EVENTS = "events";
     private static final int MAX_ARGUMENTS = 100;
-    // the text limit while the SDK behavior settings name none: an error of a provider can hold a whole page
+    // the limits while none is set: an error of a provider can hold a whole page, and its metadata thousands of numbers
+    private static final int DEFAULT_KEY_LENGTH = 128;
     private static final int DEFAULT_VALUE_SIZE = 256;
+    private static final int DEFAULT_SEGMENTATION_VALUES = 100;
     // the last millisecond of the year 9999, a later time names no date
     private static final long LAST_DATE_MS = 253_402_300_799_999L;
     private static final Set<String> HOST_TYPES = new HashSet<>(Arrays.asList("vendor_direct", "azure_openai", "gateway", "local_infra", AiValues.UNKNOWN));
@@ -866,7 +870,7 @@ public class ModuleAi extends ModuleBase {
     }
 
     /**
-     * A copy of the provider metadata that JSON can hold, as one JSON object.
+     * A copy of the provider metadata that JSON can hold, as one JSON object within the limits of a segmentation.
      *
      * @param metadata the values given
      * @param method the public method or the adapter, for the log
@@ -874,9 +878,9 @@ public class ModuleAi extends ModuleBase {
      */
     @Nonnull
     private JSONObject metadata(@Nullable Map<String, ?> metadata, @Nonnull String method) {
-        JSONObject kept = new JSONObject();
+        JSONObject copy = new JSONObject();
         if (metadata == null) {
-            return kept;
+            return copy;
         }
         try {
             for (Map.Entry<String, ?> entry : metadata.entrySet()) {
@@ -885,13 +889,75 @@ public class ModuleAi extends ModuleBase {
                     warn(method, "a provider_metadata value can't be written as JSON and is left out", "w206");
                     continue;
                 }
-                kept.put(String.valueOf(entry.getKey()), value);
+                copy.put(String.valueOf(entry.getKey()), value);
             }
-            return kept;
         } catch (RuntimeException e) {
             warn(method, "provider_metadata can't be read and is left out, [" + e + "]", "w206");
             return new JSONObject();
         }
+        int most = limit(sdkConfig.getConfigurationProvider().getMaxSegmentationValues(), DEFAULT_SEGMENTATION_VALUES);
+        // the count holds the object itself
+        int given = AiJson.countOfValues(copy) - 1;
+        if (given > most) {
+            warn(method, "provider_metadata has [" + given + "] values, more than the limit of [" + most + "], the rest is left out", "w203");
+        }
+        return entriesThatFit(copy, new AtomicInteger(most), method);
+    }
+
+    /**
+     * Copies the entries of a JSON object that fit into the places left, with names and texts cut to the limits of a
+     * segmentation. The entries are read in the order of their names. Every value takes one place, nested ones included.
+     * A nested object keeps the entries that fit, any other value fits as a whole or is left out, because a part of a list
+     * can say something else.
+     *
+     * @param entries values from {@link AiJson#copy(Object)}
+     * @param places how many values fit, lowered by the ones that are kept
+     * @param method the public method or the adapter, for the log
+     * @return the entries that fit
+     */
+    @Nonnull
+    private JSONObject entriesThatFit(@Nonnull JSONObject entries, @Nonnull AtomicInteger places, @Nonnull String method) {
+        JSONObject kept = new JSONObject();
+        for (String name : new TreeSet<>(entries.keySet())) {
+            Object value = entries.get(name);
+            boolean isObject = value instanceof JSONObject;
+            int needed = isObject ? 1 : AiJson.countOfValues(value);
+            if (needed > places.get()) {
+                continue;
+            }
+            places.addAndGet(-needed);
+            kept.put(cutName(name, method), isObject ? entriesThatFit((JSONObject) value, places, method) : cutTexts(value, method));
+        }
+        return kept;
+    }
+
+    /**
+     * Cuts the names and texts of a value, nested ones included, to the limits of a segmentation.
+     *
+     * @param value a value from {@link AiJson#copy(Object)}
+     * @param method the public method or the adapter, for the log
+     * @return the value, a copy when it holds others
+     */
+    @Nonnull
+    private Object cutTexts(@Nonnull Object value, @Nonnull String method) {
+        if (value instanceof String) {
+            return cut((String) value, method);
+        }
+        if (value instanceof JSONArray) {
+            JSONArray items = new JSONArray();
+            for (Object item : (JSONArray) value) {
+                items.put(cutTexts(item, method));
+            }
+            return items;
+        }
+        if (value instanceof JSONObject) {
+            JSONObject object = new JSONObject();
+            for (String name : new TreeSet<>(((JSONObject) value).keySet())) {
+                object.put(cutName(name, method), cutTexts(((JSONObject) value).get(name), method));
+            }
+            return object;
+        }
+        return value;
     }
 
     /**
@@ -949,7 +1015,36 @@ public class ModuleAi extends ModuleBase {
     }
 
     /**
-     * Cuts a text to the value size limit of the SDK behavior settings, or to 256 characters when they name none.
+     * A limit of a segmentation, which AI events have also while the SDK has none for other events.
+     *
+     * @param given the limit in effect, {@link Integer#MAX_VALUE} while none is set
+     * @param standard the limit while none is set
+     * @return the limit
+     */
+    private static int limit(int given, int standard) {
+        return given != Integer.MAX_VALUE ? given : standard;
+    }
+
+    /**
+     * Cuts the name of a value to the key length limit, or to 128 characters while none is set.
+     *
+     * @param name the name
+     * @param method the public method or the adapter, for the log
+     * @return the name, cut when it is longer than the limit
+     */
+    @Nonnull
+    private String cutName(@Nonnull String name, @Nonnull String method) {
+        int limit = limit(sdkConfig.getConfigurationProvider().getMaxKeyLength(), DEFAULT_KEY_LENGTH);
+        String cut = AiValues.truncate(name, limit);
+        if (cut.length() < name.length()) {
+            L.w(TAG + method + ", the key [" + name + "] is longer than the key length limit of [" + limit + "], it is truncated to [" + cut + "]");
+            L.recordLogCode("w201");
+        }
+        return cut;
+    }
+
+    /**
+     * Cuts a text to the value size limit, or to 256 characters while none is set.
      *
      * @param value the text
      * @param method the public method or the adapter, for the log
@@ -957,8 +1052,7 @@ public class ModuleAi extends ModuleBase {
      */
     @Nonnull
     private String cut(@Nonnull String value, @Nonnull String method) {
-        int given = sdkConfig.getConfigurationProvider().getMaxValueSize();
-        int limit = given != Integer.MAX_VALUE ? given : DEFAULT_VALUE_SIZE;
+        int limit = limit(sdkConfig.getConfigurationProvider().getMaxValueSize(), DEFAULT_VALUE_SIZE);
         String cut = AiValues.truncate(value, limit);
         if (cut.length() < value.length()) {
             L.w(TAG + method + ", a value of [" + value.length() + "] characters is longer than the value size limit of [" + limit + "], it is truncated to [" + cut + "]");

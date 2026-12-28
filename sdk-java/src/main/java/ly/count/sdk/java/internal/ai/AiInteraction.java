@@ -376,6 +376,10 @@ public class AiInteraction {
 
     /**
      * Sets other values the provider returned, sent as one JSON object. A value that JSON cannot hold is left out.
+     * <p>
+     * They are sent at every observability level, so leave out what your users write. They have the limits of a segmentation,
+     * nested values included. While neither the configuration nor the server sets others, names are cut to 128 characters and
+     * texts to 256, and 100 values fit. A list with more values than fit is left out.
      *
      * @param providerMetadata the values, {@code null} for none
      * @return this object, for chaining

@@ -85,6 +85,26 @@ final class AiJson {
     }
 
     /**
+     * Counts what a value is made of.
+     *
+     * @param value a value from {@link #copy(Object)}
+     * @return how many values that is, itself and nested ones included, so 1 for a value that holds no others
+     */
+    static int countOfValues(@Nullable Object value) {
+        int count = 1;
+        if (value instanceof JSONArray) {
+            for (Object item : (JSONArray) value) {
+                count += countOfValues(item);
+            }
+        } else if (value instanceof JSONObject) {
+            for (String name : ((JSONObject) value).keySet()) {
+                count += countOfValues(((JSONObject) value).get(name));
+            }
+        }
+        return count;
+    }
+
+    /**
      * Writes one value into the text.
      *
      * @param value the value
