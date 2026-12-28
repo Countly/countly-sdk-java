@@ -31,6 +31,7 @@
 * Mitigated an issue where running views recorded no end, and so no duration, when the "Views" consent was removed.
 * Mitigated an issue where events that were not sent yet were lost when the "Events" consent was removed.
 * Mitigated an issue where a crash report could carry the breadcrumbs of the previous user after a device ID change without merge.
+* Mitigated an issue where SDK log gathering could send the remaining log lines late, or lose the oldest ones, when a batch was sent at the moment the next one was prepared.
 
 ## 26.12.0
 * !! Major breaking change !! New versions of `ly.count.sdk:java` and `ly.count.sdk:java-ui` are published at `https://maven.countly.com` instead of Maven Central. Add the repository once.

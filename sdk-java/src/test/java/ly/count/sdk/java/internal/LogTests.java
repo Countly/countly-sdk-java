@@ -40,6 +40,8 @@ public class LogTests {
     private final AtomicLong nextRequestId = new AtomicLong(1);
     private final AtomicInteger queueAttempts = new AtomicInteger();
     private volatile boolean queueAccepts = true;
+    //runs once, right after the played request queue answered that it still holds a batch
+    private volatile Runnable afterStillQueued = null;
 
     /**
      * Plays the request queue: records each batch, or refuses it while {@link #queueAccepts} is off,
@@ -66,7 +68,13 @@ public class LogTests {
          */
         @Override
         public boolean isQueued(@Nonnull Long requestId) {
-            return waitingBatchIds.contains(requestId);
+            boolean queued = waitingBatchIds.contains(requestId);
+            Runnable then = afterStillQueued;
+            if (queued && then != null) {
+                afterStillQueued = null;
+                then.run();
+            }
+            return queued;
         }
     };
 
@@ -352,6 +360,41 @@ public class LogTests {
         }
         Assert.assertEquals(ModuleConfiguration.logGatheringMaxBufferedLines, log.awaitingConsentLineCount());
         Assert.assertEquals(0, log.droppedLogLineCount);
+    }
+
+    /**
+     * A batch that is sent just after the logger read that it still waits does not leave the rest of
+     * the lines behind.
+     * <p>
+     * Verifies, with a queue that sends the batch right after that answer, that the next batch
+     * follows without another line or a flush, and that the delivery then goes on batch by batch.
+     */
+    @Test
+    public void batchSentRightAfterItWasReadAsWaiting_theNextBatchStillFollows() throws Exception {
+        Log log = new Log(OFF, null);
+        handOver(log, settings(LogGatheringState.GATHERING, "gather_race", "e", 10));
+        for (int i = 0; i < 30; i++) {
+            log.e("line " + i);
+        }
+        afterStillQueued = () -> sendOldestBatch(log);
+        log.onSdkInitFinished();
+        awaitDelivery(log);
+        Assert.assertNull(afterStillQueued);
+        Assert.assertEquals(2, queuedBatches.size());
+        Assert.assertEquals(1, waitingBatchIds.size());
+        Assert.assertEquals(10, log.heldLogLineCount());
+
+        sendQueuedBatches(log);
+        List<String> messages = new ArrayList<>();
+        for (JSONObject batch : queuedBatches) {
+            messages.addAll(messagesOf(batch));
+        }
+        List<String> expected = new ArrayList<>();
+        for (int i = 0; i < 30; i++) {
+            expected.add("line " + i);
+        }
+        Assert.assertEquals(expected, messages);
+        Assert.assertEquals(0, log.heldLogLineCount());
     }
 
     /**
