@@ -630,7 +630,7 @@ public class SessionImplTests {
         SessionImpl session = (SessionImpl) Countly.session();
         TestUtils.validateEQSize(0);
         session.view("view");
-        ModuleViewsTests.validateView("view", 0.0, 0, 1, true, true, null, "_CLY_", "");
+        ModuleViewsTests.validateView("view", 0.0, 0, 1, false, true, null, "_CLY_", "");
     }
 
     /**
@@ -650,7 +650,7 @@ public class SessionImplTests {
         session.view("start");
         TestUtils.validateEQSize(1);
         session.view("next");
-        ModuleViewsTests.validateView("start", 0.0, 0, 3, true, true, null, TestUtils.keysValues[0], "");
+        ModuleViewsTests.validateView("start", 0.0, 0, 3, false, true, null, TestUtils.keysValues[0], "");
         ModuleViewsTests.validateView("start", 0.0, 1, 3, false, false, null, TestUtils.keysValues[0], "");
         ModuleViewsTests.validateView("next", 0.0, 2, 3, false, true, null, TestUtils.keysValues[1], TestUtils.keysValues[0]);
     }

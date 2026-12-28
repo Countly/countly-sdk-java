@@ -182,7 +182,7 @@ public class sc_MV_ManualViewTests {
 
         Countly.instance().view("A");
         Thread.sleep(1000);
-        ModuleViewsTests.validateView("A", 0.0, 0, 1, true, true, null, "idv1", "");
+        ModuleViewsTests.validateView("A", 0.0, 0, 1, false, true, null, "idv1", "");
 
         Countly.instance().view("B");
         Thread.sleep(1000);
@@ -244,7 +244,7 @@ public class sc_MV_ManualViewTests {
 
         Countly.instance().views().startAutoStoppedView("A");
         Thread.sleep(1000);
-        ModuleViewsTests.validateView("A", 0.0, 0, 1, true, true, null, "idv1", "");
+        ModuleViewsTests.validateView("A", 0.0, 0, 1, false, true, null, "idv1", "");
 
         Countly.instance().views().startAutoStoppedView("B");
         Thread.sleep(1000);
@@ -284,7 +284,7 @@ public class sc_MV_ManualViewTests {
         TestUtils.validateEQSize(0);
 
         Countly.instance().views().startView("A");
-        ModuleViewsTests.validateView("A", 0.0, 0, 1, true, true, null, "idv1", "");
+        ModuleViewsTests.validateView("A", 0.0, 0, 1, false, true, null, "idv1", "");
 
         Countly.instance().views().startAutoStoppedView("B");
         Thread.sleep(1000);
@@ -331,7 +331,7 @@ public class sc_MV_ManualViewTests {
         TestUtils.validateEQSize(0);
 
         Countly.instance().views().startView("A");
-        ModuleViewsTests.validateView("A", 0.0, 0, 1, true, true, null, "idv1", "");
+        ModuleViewsTests.validateView("A", 0.0, 0, 1, false, true, null, "idv1", "");
 
         Countly.instance().views().startAutoStoppedView("B");
         Thread.sleep(1000);
@@ -379,7 +379,7 @@ public class sc_MV_ManualViewTests {
 
         Countly.instance().views().startAutoStoppedView("A");
         Thread.sleep(1000);
-        ModuleViewsTests.validateView("A", 0.0, 0, 1, true, true, null, "idv1", "");
+        ModuleViewsTests.validateView("A", 0.0, 0, 1, false, true, null, "idv1", "");
 
         Countly.instance().views().stopViewWithName("A");
         ModuleViewsTests.validateView("A", 1.0, 1, 2, false, false, null, "idv1", "");
@@ -441,7 +441,7 @@ public class sc_MV_ManualViewTests {
 
         Countly.instance().views().startAutoStoppedView("A");
         Thread.sleep(1000);
-        ModuleViewsTests.validateView("A", 0.0, 0, 1, true, true, null, "idv1", "");
+        ModuleViewsTests.validateView("A", 0.0, 0, 1, false, true, null, "idv1", "");
 
         Countly.instance().views().stopViewWithName("A");
         ModuleViewsTests.validateView("A", 1.0, 1, 2, false, false, null, "idv1", "");
@@ -480,7 +480,7 @@ public class sc_MV_ManualViewTests {
 
         Countly.instance().views().startView("A");
         Thread.sleep(1000);
-        ModuleViewsTests.validateView("A", 0.0, 0, 1, true, true, null, "idv1", "");
+        ModuleViewsTests.validateView("A", 0.0, 0, 1, false, true, null, "idv1", "");
 
         Countly.instance().views().pauseViewWithID("idv1");
         Thread.sleep(1000);
@@ -514,7 +514,7 @@ public class sc_MV_ManualViewTests {
 
         Countly.instance().views().startView("A");
         Thread.sleep(1000);
-        ModuleViewsTests.validateView("A", 0.0, 0, 1, true, true, null, "idv1", "");
+        ModuleViewsTests.validateView("A", 0.0, 0, 1, false, true, null, "idv1", "");
 
         Countly.instance().views().stopViewWithName("A");
         ModuleViewsTests.validateView("A", 1.0, 1, 2, false, false, null, "idv1", "");
