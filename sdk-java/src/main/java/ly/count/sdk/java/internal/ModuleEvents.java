@@ -90,6 +90,8 @@ public class ModuleEvents extends ModuleBase {
     @Override
     public void stop(InternalConfig config, final boolean clear) {
         super.stop(config, clear);
+        //first, as the storage belongs to the next start then: an event that comes later must not write this queue again
+        setStopped();
         if (clear) {
             eventQueue.clear();
             timedEvents.clear();

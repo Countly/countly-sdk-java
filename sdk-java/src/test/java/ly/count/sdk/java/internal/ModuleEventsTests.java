@@ -82,6 +82,24 @@ public class ModuleEventsTests {
     }
 
     /**
+     * What another thread records at the moment the SDK stops can reach the module after that. It is ignored, and the queue that
+     * the next start stored stays as it is.
+     */
+    @Test
+    public void anEventThatComesAfterAStop_leavesTheStoredQueueAlone() {
+        init(TestUtils.getConfigEvents(1000));
+        ModuleEvents stopped = moduleEvents;
+        Countly.instance().events().recordEvent("before");
+        Countly.instance().stop();
+        init(TestUtils.getConfigEvents(1000));
+        Countly.instance().events().recordEvent("after");
+
+        stopped.recordEventInternal("late", 1, null, null, null, null);
+
+        Assert.assertEquals(Arrays.asList("before", "after"), TestUtils.keysInEQ());
+    }
+
+    /**
      * An event recorded on another thread while the queued events are moved into a request is not lost: it is in that
      * request or stays queued. The two ways the queue is moved are the size and timer check and a content trigger.
      */
