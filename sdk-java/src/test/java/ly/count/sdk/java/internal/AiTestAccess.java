@@ -84,12 +84,14 @@ public final class AiTestAccess {
     }
 
     /**
-     * The storage folder of the tests.
+     * The storage folder of the tests, created when no test made it before.
      *
      * @return the folder
      */
     public static File storage() {
-        return TestUtils.getTestSDirectory();
+        File folder = TestUtils.getTestSDirectory();
+        TestUtils.checkSdkStorageRootDirectoryExist(folder);
+        return folder;
     }
 
     /**
