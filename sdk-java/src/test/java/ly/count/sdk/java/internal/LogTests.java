@@ -630,6 +630,16 @@ public class LogTests {
     }
 
     /**
+     * The lines of the AI classes say what a model call is about, so they need the consent for events, as its events do.
+     */
+    @Test
+    public void linesOfTheAiClasses_needTheEventsConsent() {
+        for (String line : new String[] { "[Ai] recordInteraction, interaction:[null]", "[ModuleAi] init, observabilityLevel:[0]", "[ConfigAi] setTags, a tag is ignored" }) {
+            Assert.assertEquals(line, CoreFeature.Events.getIndex(), Log.logLineConsentFeatures(line));
+        }
+    }
+
+    /**
      * A batch is valid JSON with its keys always in the same order, every message escaped.
      */
     @Test
