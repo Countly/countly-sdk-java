@@ -1,6 +1,8 @@
 ## XX.XX.XX
 * Mitigated an issue where an error page (for example a 404 or a gateway error) was shown as content, and no further content was fetched until it was closed.
 * Mitigated an issue where content that asked for its size while it was still loading stayed invisible and was closed after 20 seconds.
+* Mitigated an issue where a feedback widget that was already on screen was closed after 20 seconds when an image on its page was still loading.
+* Mitigated an issue where the rating, survey or NPS widget of a running campaign was closed before it was shown.
 
 ## 26.12.0
 * !! Major breaking change !! New versions of `ly.count.sdk:java-ui` are published at `https://maven.countly.com` instead of Maven Central.
