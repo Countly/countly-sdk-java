@@ -50,7 +50,6 @@
 * Mitigated an issue where a failure while the SDK was stopping reached the application, left SDK threads running and kept the SDK from being initialized again.
 * Mitigated an issue where the events and requests that backend mode still held when the SDK stopped were lost. "stop" now sends them first, for at most one request timeout.
 * Mitigated an issue where a view in backend mode added its name to the segmentation map of the app, which threw an exception into the app when that map could not be changed.
-* Mitigated an issue where log lines that the server had asked for could wait for the next timer tick, although the ones before them were already sent.
 * Mitigated an issue where a null callback given to "remoteConfigRegisterGlobalCallback" threw an exception at the end of each remote config download.
 * Mitigated an issue where a null value in the segmentation of a view, or a segmentation map that can not be changed, threw an exception into the app.
 * Mitigated an issue where an entry without a key in the segmentation of an event threw an exception into the app, then and for every later event, and kept the queued events from being sent.
@@ -60,6 +59,7 @@
 * Mitigated an issue where a null value given to "Config.setMetricOverride" threw an exception into the app, and a null platform given to "Config.setSdkPlatform" threw one when a view was recorded.
 * Mitigated an issue where the deprecated "addCrashReport" swapped its fatal flag, so a crash given as fatal was sent as nonfatal and the other way round.
 * Mitigated an issue where "getQueueSize" of backend mode threw an exception into the app after the SDK had stopped.
+* Mitigated an issue where SDK log gathering could send the remaining log lines late, or lose the oldest ones, when a batch was sent at the moment the next one was prepared.
 
 ## 26.12.0
 * !! Major breaking change !! New versions of `ly.count.sdk:java` and `ly.count.sdk:java-ui` are published at `https://maven.countly.com` instead of Maven Central. Add the repository once.
