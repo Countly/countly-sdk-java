@@ -825,6 +825,7 @@ package ly.count.sdk.java.internal {
   public abstract class ModuleBase {
     ctor public ModuleBase();
     method protected void deviceIdChanged(String!, boolean);
+    method protected void dropOpen();
     method protected void finishOpen();
     method public void init(ly.count.sdk.java.internal.InternalConfig!);
     method protected void initFinished(ly.count.sdk.java.internal.InternalConfig!);
@@ -954,9 +955,8 @@ package ly.count.sdk.java.internal {
   public class ModuleEvents extends ly.count.sdk.java.internal.ModuleBase {
     ctor public ModuleEvents();
     method public void deviceIdChanged(String!, boolean);
-    method public boolean recordAiEvent(String, Map<String!,Object!>, long);
+    method public boolean recordAiEvents(List<ly.count.sdk.java.internal.ai.AiEvent!>, long);
     method protected void recordEventInternal(String!, int, Double!, Double!, Map<String!,Object!>!, String!);
-    method public void storeEvents();
     field protected ly.count.sdk.java.internal.EventQueue! eventQueue;
     field protected ly.count.sdk.java.internal.ModuleEvents.Events! eventsInterface;
   }
@@ -1599,6 +1599,7 @@ package ly.count.sdk.java.internal {
 package ly.count.sdk.java.internal.ai {
 
   public final class AiAdapterCalls {
+    method public static void inOnePiece(Runnable);
     method public static Object? jsonArguments(String?);
     method public static String? messagesText(List<String![]!>);
     method public static String? providerFromModel(String?);
@@ -1606,7 +1607,13 @@ package ly.count.sdk.java.internal.ai {
     method public static void warn(String, String);
   }
 
-  public class AiFeedback {
+  public final class AiEvent {
+    ctor public AiEvent(String, Map<String!,Object!>);
+    method public String key();
+    method public Map<String!,Object!> segmentation();
+  }
+
+  public final class AiFeedback {
     ctor public AiFeedback(String!, ly.count.sdk.java.internal.ai.AiRating!);
     ctor public AiFeedback(String!, String!);
     method public ly.count.sdk.java.internal.ai.AiFeedback! setAgentName(String!);
@@ -1623,7 +1630,7 @@ package ly.count.sdk.java.internal.ai {
     method public String toString();
   }
 
-  public class AiInteraction {
+  public final class AiInteraction {
     ctor public AiInteraction();
     method public ly.count.sdk.java.internal.ai.AiInteraction! setAgentName(String!);
     method public ly.count.sdk.java.internal.ai.AiInteraction! setApiBaseUrl(String!);
@@ -1704,6 +1711,7 @@ package ly.count.sdk.java.internal.ai {
   public final class AiStartedCall {
     method public String? deviceId();
     method public void forget(ly.count.sdk.java.internal.ai.AiOpenCalls);
+    method public void inOnePiece(Runnable);
     method public void keep(ly.count.sdk.java.internal.ai.AiOpenCalls, Object?);
     method public ly.count.sdk.java.internal.ai.AiPromptInfo? recordInteraction(ly.count.sdk.java.internal.ai.AiInteraction);
     method public void recordToolCalls(ly.count.sdk.java.internal.ai.AiToolRun);
@@ -1726,7 +1734,7 @@ package ly.count.sdk.java.internal.ai {
     method public ly.count.sdk.java.internal.ai.AiToolCall! setType(ly.count.sdk.java.internal.ai.AiToolType!);
   }
 
-  public class AiToolRun {
+  public final class AiToolRun {
     ctor public AiToolRun(String!, List<ly.count.sdk.java.internal.ai.AiToolCall!>!);
     method public ly.count.sdk.java.internal.ai.AiToolRun! setAgentName(String!);
     method public ly.count.sdk.java.internal.ai.AiToolRun! setDeviceId(String!);
@@ -1788,6 +1796,7 @@ package ly.count.sdk.java.internal.ai {
 
   public class ModuleAi extends ly.count.sdk.java.internal.ModuleBase {
     ctor public ModuleAi();
+    method public void inOnePiece(Runnable);
   }
 
   public class ModuleAi.Ai {
