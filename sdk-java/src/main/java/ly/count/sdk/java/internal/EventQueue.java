@@ -80,7 +80,7 @@ public class EventQueue {
 
         final String eventQueue = joinEvents(eventQueueMemoryCache);
 
-        L.d("[EventQueue] Setting event data: " + eventQueue);
+        L.d("[EventQueue] Storing [" + eventQueueMemoryCache.size() + "] events");
         SDKCore.instance.sdkStorage.storeEventQueue(eventQueue);
     }
 

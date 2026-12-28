@@ -61,6 +61,7 @@
 * Mitigated an issue where "getQueueSize" of backend mode threw an exception into the app after the SDK had stopped.
 * Mitigated an issue where SDK log gathering could send the remaining log lines late, or lose the oldest ones, when a batch was sent at the moment the next one was prepared.
 * Mitigated an issue where an event that another thread recorded while the SDK was stopping could replace the events that were stored after the next initialization.
+* Mitigated an issue where debug logs showed the content of every stored event. Only the number of events is logged now.
 
 ## 26.12.0
 * !! Major breaking change !! New versions of `ly.count.sdk:java` and `ly.count.sdk:java-ui` are published at `https://maven.countly.com` instead of Maven Central. Add the repository once.

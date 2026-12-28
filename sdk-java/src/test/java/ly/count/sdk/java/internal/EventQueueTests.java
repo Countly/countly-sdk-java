@@ -21,6 +21,7 @@ import static ly.count.sdk.java.internal.SDKStorage.FILE_NAME_PREFIX;
 import static ly.count.sdk.java.internal.SDKStorage.FILE_NAME_SEPARATOR;
 import static ly.count.sdk.java.internal.TestUtils.validateEvent;
 import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -57,6 +58,19 @@ public class EventQueueTests {
         EventImpl event = createEvent("test-addEvent", null, 1, null, null);
         eventQueue.addEvent(event);
         validateEventInQueue(event.key, null, 1, null, null, 1, 0, eventQueue, L);
+    }
+
+    /**
+     * The debug line about the stored queue says how many events it holds, not what is in them: they can hold what users wrote.
+     */
+    @Test
+    public void addEvent_logsNoContent() {
+        init(TestUtils.getConfigEvents(2));
+
+        eventQueue.addEvent(createEvent("test-addEvent", TestUtils.map("note", "private text"), 1, null, null));
+
+        verify(L).d("[EventQueue] Storing [1] events");
+        verify(L, never()).d(contains("private text"));
     }
 
     /**
