@@ -1620,6 +1620,7 @@ package ly.count.sdk.java.internal.ai {
     method public ly.count.sdk.java.internal.ai.AiFeedback! setThreadId(String!);
     method public ly.count.sdk.java.internal.ai.AiFeedback! setTraceId(String!);
     method public ly.count.sdk.java.internal.ai.AiFeedback! setWorkflowName(String!);
+    method public String toString();
   }
 
   public class AiInteraction {
@@ -1656,6 +1657,7 @@ package ly.count.sdk.java.internal.ai {
     method public ly.count.sdk.java.internal.ai.AiInteraction! setTraceId(String!);
     method public ly.count.sdk.java.internal.ai.AiInteraction! setUsage(ly.count.sdk.java.internal.ai.AiUsage!);
     method public ly.count.sdk.java.internal.ai.AiInteraction! setWorkflowName(String!);
+    method public String toString();
   }
 
   public class AiModelPrice {
@@ -1732,6 +1734,7 @@ package ly.count.sdk.java.internal.ai {
     method public ly.count.sdk.java.internal.ai.AiToolRun! setThreadId(String!);
     method public ly.count.sdk.java.internal.ai.AiToolRun! setTraceId(String!);
     method public ly.count.sdk.java.internal.ai.AiToolRun! setWorkflowName(String!);
+    method public String toString();
   }
 
   public enum AiToolStatus {

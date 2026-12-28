@@ -162,4 +162,15 @@ public class AiFeedback {
         this.deviceId = deviceId;
         return this;
     }
+
+    /**
+     * Names what the rating is, for the log, without the comment, which a user wrote.
+     *
+     * @return the text
+     */
+    @Override
+    public String toString() {
+        return "AiFeedback{promptId=" + promptId + ", runId=" + runId + ", rating=" + rating + ", score=" + score + ", category=" + category
+            + ", threadId=" + threadId + ", deviceId=" + deviceId + ", commentProvided=" + (comment != null) + "}";
+    }
 }

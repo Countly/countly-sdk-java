@@ -399,4 +399,15 @@ public class AiInteraction {
         this.deviceId = deviceId;
         return this;
     }
+
+    /**
+     * Names what the call is, for the log, without its texts, which can quote a user, and without the arguments of its tools.
+     *
+     * @return the text
+     */
+    @Override
+    public String toString() {
+        return "AiInteraction{model=" + model + ", provider=" + provider + ", status=" + status + ", runId=" + runId + ", threadId=" + threadId
+            + ", deviceId=" + deviceId + ", latencyMs=" + latencyMs + ", usageProvided=" + (usage != null) + ", toolCount=" + AiToolCall.countOf(tools) + "}";
+    }
 }

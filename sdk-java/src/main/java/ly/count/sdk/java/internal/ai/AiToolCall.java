@@ -1,5 +1,7 @@
 package ly.count.sdk.java.internal.ai;
 
+import java.util.List;
+
 /**
  * One tool call: one the model asked for, or one a run made.
  */
@@ -86,5 +88,19 @@ public class AiToolCall {
     public AiToolCall setCallId(String callId) {
         this.callId = callId;
         return this;
+    }
+
+    /**
+     * Counts tool calls for a log line.
+     *
+     * @param tools the tool calls of the app, {@code null} for none
+     * @return how many there are, 0 also when the app's list throws while it is read
+     */
+    static int countOf(List<AiToolCall> tools) {
+        try {
+            return tools == null ? 0 : tools.size();
+        } catch (RuntimeException e) {
+            return 0;
+        }
     }
 }

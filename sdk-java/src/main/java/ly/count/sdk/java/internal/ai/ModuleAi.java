@@ -78,7 +78,7 @@ public class ModuleAi extends ModuleBase {
 
     /**
      * Reads the AI options of the configuration once, so a later change of the configuration object does not reach
-     * the running SDK, and logs the options that were ignored.
+     * the running SDK, and logs them with the ones that were ignored.
      *
      * @param config configuration of the running SDK
      */
@@ -103,7 +103,9 @@ public class ModuleAi extends ModuleBase {
             }
         }
         aiInterface = new Ai();
-        L.d(TAG + "init, observability level [" + level + "]");
+        L.i(TAG + "init, observabilityLevel:[" + level + "], textPreviewLength:[" + previewLength + "], paramValueLength:[" + paramLength + "], environment:[" + environment
+            + "], source:[" + source + "], tagCount:[" + tags.size() + "], modelPriceCount:[" + prices.size() + "], runIdProviderProvided:[" + (runIdProvider != null)
+            + "], promptCallbackProvided:[" + (promptCallback != null) + "], deviceIdProviderProvided:[" + (deviceIdProvider != null) + "]");
     }
 
     /**
@@ -1192,8 +1194,8 @@ public class ModuleAi extends ModuleBase {
             if (target != this) {
                 return target == null ? null : target.recordInteraction(interaction);
             }
-            L.i("[Ai] recordInteraction");
             try {
+                L.i("[Ai] recordInteraction, interaction:[" + interaction + "]");
                 return ModuleAi.this.recordInteraction(interaction, "recordInteraction", MANUAL, null, currentPeriod());
             } catch (RuntimeException e) {
                 L.e("[Ai] recordInteraction, an unexpected error was caught: " + e);
@@ -1215,8 +1217,8 @@ public class ModuleAi extends ModuleBase {
                 }
                 return;
             }
-            L.i("[Ai] recordToolCalls");
             try {
+                L.i("[Ai] recordToolCalls, run:[" + run + "]");
                 ModuleAi.this.recordToolCalls(run, "recordToolCalls", MANUAL, null, currentPeriod());
             } catch (RuntimeException e) {
                 L.e("[Ai] recordToolCalls, an unexpected error was caught: " + e);
@@ -1236,8 +1238,8 @@ public class ModuleAi extends ModuleBase {
                 }
                 return;
             }
-            L.i("[Ai] recordFeedback");
             try {
+                L.i("[Ai] recordFeedback, feedback:[" + feedback + "]");
                 ModuleAi.this.recordFeedback(feedback, "recordFeedback", MANUAL, null);
             } catch (RuntimeException e) {
                 L.e("[Ai] recordFeedback, an unexpected error was caught: " + e);

@@ -91,4 +91,14 @@ public class AiToolRun {
         this.deviceId = deviceId;
         return this;
     }
+
+    /**
+     * Names what the run is, for the log, without the arguments of its tools.
+     *
+     * @return the text
+     */
+    @Override
+    public String toString() {
+        return "AiToolRun{runId=" + runId + ", threadId=" + threadId + ", deviceId=" + deviceId + ", toolCount=" + AiToolCall.countOf(tools) + "}";
+    }
 }
