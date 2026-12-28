@@ -11,6 +11,16 @@ java {
   }
 }
 
+// CI passes -PtestJavaVersion to run the tests on other Java versions. The ones before 17 can't load LangChain4j.
+def testJavaVersion = (findProperty('testJavaVersion') ?: '17').toString().toInteger()
+if (testJavaVersion > 17) {
+  tasks.named('test') {
+    javaLauncher = javaToolchains.launcherFor {
+      languageVersion = JavaLanguageVersion.of(testJavaVersion)
+    }
+  }
+}
+
 def langchain4jVersion = '1.25.0'
 
 dependencies {

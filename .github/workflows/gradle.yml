@@ -45,6 +45,7 @@ jobs:
           comment_title: "Unit Test Results :rocket:"
           files: |
             sdk-java/build/test-results/**/*.xml
+            sdk-java-ai-*/build/test-results/**/*.xml
 
       - name: Write the CI report fragment
         if: ${{ !cancelled() && steps.test-results.outputs.json != '' }}
@@ -92,4 +93,4 @@ jobs:
           distribution: 'corretto'
 
       - name: Run SDK tests
-        run: ./gradlew :sdk-java:test -PtestJavaVersion=${{ matrix.test-java }} -Porg.gradle.java.installations.fromEnv=JAVA_HOME_11_X64,JAVA_HOME_17_X64,JAVA_HOME_19_X64,JAVA_HOME_21_X64,JAVA_HOME_25_X64,JAVA_HOME_27_X64
+        run: ./gradlew :sdk-java:test :sdk-java-ai-openai:test :sdk-java-ai-anthropic:test :sdk-java-ai-langchain4j:test --continue -PtestJavaVersion=${{ matrix.test-java }} -Porg.gradle.java.installations.fromEnv=JAVA_HOME_11_X64,JAVA_HOME_17_X64,JAVA_HOME_19_X64,JAVA_HOME_21_X64,JAVA_HOME_25_X64,JAVA_HOME_27_X64

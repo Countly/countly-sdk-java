@@ -75,7 +75,7 @@ allprojects {
 // ---------------------------------------------------------------------------
 
 // Only the published libraries are measured; the demo apps are not shipped.
-ext.COVERED_MODULES = [':sdk-java', ':sdk-java-ui']
+ext.COVERED_MODULES = [':sdk-java', ':sdk-java-ui', ':sdk-java-ai-openai', ':sdk-java-ai-anthropic', ':sdk-java-ai-langchain4j']
 
 // Measuring coverage must not be blocked by a flaky test: the jacoco agent adds a large
 // wall-clock overhead, which is exactly what tips the SDK's few Thread.sleep based duration
@@ -107,27 +107,27 @@ tasks.register('coverage') {
   doLast {
     println ''
     println 'Coverage (jacoco)'
-    println '-'.multiply(64)
-    printf('%-16s %18s %18s%n', 'module', 'lines', 'branches')
+    println '-'.multiply(72)
+    printf('%-24s %18s %18s%n', 'module', 'lines', 'branches')
 
     COVERED_MODULES.each { path ->
       def module = findProject(path)
       if (module == null) {
-        printf('%-16s %18s %18s%n', path - ':', 'not included', '')
+        printf('%-24s %18s %18s%n', path - ':', 'not included', '')
         return
       }
 
       def report = new File(module.layout.buildDirectory.get().asFile, 'reports/jacoco/test/jacocoTestReport.xml')
       if (!report.exists()) {
-        printf('%-16s %18s %18s%n', path - ':', 'no report', '')
+        printf('%-24s %18s %18s%n', path - ':', 'no report', '')
         return
       }
 
       def counters = readCounters(report)
-      printf('%-16s %18s %18s%n', path - ':', format(counters['LINE']), format(counters['BRANCH']))
+      printf('%-24s %18s %18s%n', path - ':', format(counters['LINE']), format(counters['BRANCH']))
     }
 
-    println '-'.multiply(64)
+    println '-'.multiply(72)
     COVERED_MODULES.findAll { findProject(it) != null }.each { path ->
       def buildDir = findProject(path).layout.buildDirectory.get().asFile
       println "HTML: ${buildDir}/reports/jacoco/test/html/index.html"

@@ -97,7 +97,10 @@ jobs:
             --changed-files changed-files.txt \
             --build-log coverage-run.log \
             --module "sdk-java:sdk-java/build/reports/jacoco/test/jacocoTestReport.xml:sdk-java/build/test-results/test:sdk-java/src/main/java" \
-            --module "sdk-java-ui:sdk-java-ui/build/reports/jacoco/test/jacocoTestReport.xml:sdk-java-ui/build/test-results/test:sdk-java-ui/src/main/java"
+            --module "sdk-java-ui:sdk-java-ui/build/reports/jacoco/test/jacocoTestReport.xml:sdk-java-ui/build/test-results/test:sdk-java-ui/src/main/java" \
+            --module "sdk-java-ai-openai:sdk-java-ai-openai/build/reports/jacoco/test/jacocoTestReport.xml:sdk-java-ai-openai/build/test-results/test:sdk-java-ai-openai/src/main/java" \
+            --module "sdk-java-ai-anthropic:sdk-java-ai-anthropic/build/reports/jacoco/test/jacocoTestReport.xml:sdk-java-ai-anthropic/build/test-results/test:sdk-java-ai-anthropic/src/main/java" \
+            --module "sdk-java-ai-langchain4j:sdk-java-ai-langchain4j/build/reports/jacoco/test/jacocoTestReport.xml:sdk-java-ai-langchain4j/build/test-results/test:sdk-java-ai-langchain4j/src/main/java"
 
       # Updates one sticky comment instead of adding a new one on every push, matching the
       # dependency security scan. Skipped for fork pull requests, which are not granted
@@ -191,4 +194,5 @@ jobs:
             coverage-run.log
             sdk-java/build/reports/jacoco/test/
             sdk-java-ui/build/reports/jacoco/test/
+            sdk-java-ai-*/build/reports/jacoco/test/
           if-no-files-found: warn
