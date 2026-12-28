@@ -1041,11 +1041,15 @@ public class Log {
             }
             if (oneBatchAtATime) {
                 if (forgetLogBatchesNoLongerQueued(queue) > 0) {
-                    if (hasLinesToDeliver(budget > 0)) {
-                        logDeliveryAwaitsSentBatch.set(true);
-                        d("[Log] deliverHeldLogBatches, a log batch is still waiting in the request queue, delivering the rest once it is sent");
+                    if (!hasLinesToDeliver(budget > 0)) {
+                        return;
                     }
-                    return;
+                    logDeliveryAwaitsSentBatch.set(true);
+                    //a batch sent before this mark was set resumes nothing, so the queue is asked once more
+                    if (forgetLogBatchesNoLongerQueued(queue) > 0) {
+                        d("[Log] deliverHeldLogBatches, a log batch is still waiting in the request queue, delivering the rest once it is sent");
+                        return;
+                    }
                 }
                 //no batch waits any more, as when the queue dropped it unsent, so a resume asked for earlier is moot
                 logDeliveryAwaitsSentBatch.set(false);
