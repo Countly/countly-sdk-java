@@ -11,6 +11,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.annotation.Nonnull;
 import ly.count.sdk.java.internal.ConfigurationProvider.LogGatheringState;
 import org.json.JSONArray;
@@ -41,7 +42,7 @@ public class LogTests {
     private final AtomicInteger queueAttempts = new AtomicInteger();
     private volatile boolean queueAccepts = true;
     //runs once, right after the played request queue answered that it still holds a batch
-    private volatile Runnable afterStillQueued = null;
+    private final AtomicReference<Runnable> afterStillQueued = new AtomicReference<>();
 
     /**
      * Plays the request queue: records each batch, or refuses it while {@link #queueAccepts} is off,
@@ -69,9 +70,8 @@ public class LogTests {
         @Override
         public boolean isQueued(@Nonnull Long requestId) {
             boolean queued = waitingBatchIds.contains(requestId);
-            Runnable then = afterStillQueued;
-            if (queued && then != null) {
-                afterStillQueued = null;
+            Runnable then = queued ? afterStillQueued.getAndSet(null) : null;
+            if (then != null) {
                 then.run();
             }
             return queued;
@@ -376,10 +376,10 @@ public class LogTests {
         for (int i = 0; i < 30; i++) {
             log.e("line " + i);
         }
-        afterStillQueued = () -> sendOldestBatch(log);
+        afterStillQueued.set(() -> sendOldestBatch(log));
         log.onSdkInitFinished();
         awaitDelivery(log);
-        Assert.assertNull(afterStillQueued);
+        Assert.assertNull(afterStillQueued.get());
         Assert.assertEquals(2, queuedBatches.size());
         Assert.assertEquals(1, waitingBatchIds.size());
         Assert.assertEquals(10, log.heldLogLineCount());
