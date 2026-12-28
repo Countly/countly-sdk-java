@@ -62,6 +62,20 @@ public class ModuleCrashes extends ModuleBase {
         crashInterface = null;
     }
 
+    /**
+     * Clears the breadcrumbs when the device ID changes without merge, so that no crash of the next user has them.
+     */
+    @Override
+    protected void deviceIdChanged(String oldDeviceId, boolean withMerge) {
+        super.deviceIdChanged(oldDeviceId, withMerge);
+        if (!withMerge) {
+            L.d("[ModuleCrash] deviceIdChanged, the device ID changed without merge, clearing the breadcrumbs");
+            synchronized (logs) {
+                logs.clear();
+            }
+        }
+    }
+
     @Override
     public void initFinished(final InternalConfig config) {
         installUncaughtExceptionHandlerIfEnabled("initFinished");

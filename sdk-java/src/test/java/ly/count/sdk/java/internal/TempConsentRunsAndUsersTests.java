@@ -663,8 +663,8 @@ public class TempConsentRunsAndUsersTests extends TempConsentTestBase {
     }
 
     /**
-     * After a yes, everything of the user is sent when the next one comes, the end of what runs included, and under the old
-     * device ID. The server is not told that the user removed the consent. The next user is undecided: nothing about them leaves
+     * After a yes, everything of the user is sent when the next one comes, the end of the running view included, and under the
+     * old device ID. A running timed event is cleared. The server is not told that the user removed the consent. The next user is undecided: nothing about them leaves
      * until their own yes, and the settings request and the health check are not repeated.
      */
     @Test
@@ -683,7 +683,7 @@ public class TempConsentRunsAndUsersTests extends TempConsentTestBase {
 
         List<String> events = server.eventNames();
         Collections.sort(events);
-        check("events of the old user", Arrays.asList("+Shop start", "-Shop", "checkout", "opened_the_shop"), events);
+        check("events of the old user", Arrays.asList("+Shop start", "-Shop", "opened_the_shop"), events);
         check("profile changes of the old user", 1, Collections.frequency(server.sent(), "user"));
         check("ends of the old session", 1, Collections.frequency(server.sent(), "end"));
         check("erases of the location", 0, Collections.frequency(server.sent(), "location erased"));

@@ -349,7 +349,8 @@ public class ModuleDeviceIdCore extends ModuleBase {
         }
 
         /**
-         * Change device id without merging profiles on server, just set device id to new one.
+         * Change device id without merging profiles on server, just set device id to new one. While consent is required, this
+         * removes the consents of the current user: give the ones of the new user after the call.
          *
          * @param id new device id string, cannot be empty
          */

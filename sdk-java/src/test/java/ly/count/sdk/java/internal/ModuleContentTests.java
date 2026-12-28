@@ -434,9 +434,10 @@ public class ModuleContentTests {
         tick();
         Assert.assertEquals(1, requests.size());
 
-        // The test config supplies a custom device ID, so setID changes it without merge.
+        // The test config supplies a custom device ID, so setID changes it without merge. The new user gave no consent yet, so
+        // the content feature does not run.
         Countly.instance().deviceId().setID("logged_in_user");
-        tick();
+        Assert.assertNull(SDKCore.instance.module(ModuleContent.class));
         Assert.assertEquals(1, requests.size());
 
         Countly.onConsent(Config.Feature.values());

@@ -286,7 +286,8 @@ public class SDKCore {
             }
         }
 
-        changeConsents(consents | (consent & config.getFeatures1()));
+        //in the temporary consent mode the decision of the user is told instead
+        changeConsents(consents | (consent & config.getFeatures1()), tempConsent.get() == TempConsent.OFF);
 
         if (addsSessions) {
             module(ModuleSessions.class).session(config, null).beginAutomatically();
@@ -329,19 +330,22 @@ public class SDKCore {
         }
 
         if (tempConsent.get() == TempConsent.OFF) {
-            removeConsent(config, noConsent);
+            removeConsent(config, noConsent, true);
         } else if (namesEveryFeature("onConsentRemoval", noConsent)) {
             onEveryConsentRemoved();
         }
     }
 
     /**
-     * Removes the consent for features: ends the session, erases the location and stops the features, each when it is among them.
+     * Removes the consent for features: ends the views and the session, erases the location and stops the features, each when it
+     * is among them.
      *
      * @param config configuration of the running SDK
      * @param noConsent consents to remove
+     * @param tellsServer whether the server gets the new state, when it changed
      */
-    private void removeConsent(final InternalConfig config, int noConsent) {
+    private void removeConsent(final InternalConfig config, int noConsent, boolean tellsServer) {
+        endViewsWithTheirConsent(noConsent);
         if (removingConsent(noConsent, CoreFeature.Sessions)) {
             SessionImpl session = module(ModuleSessions.class).getSession();
             if (session != null && session.isActive()) {
@@ -356,7 +360,7 @@ public class SDKCore {
             }
         }
 
-        changeConsents(consents & ~noConsent);
+        changeConsents(consents & ~noConsent, tellsServer);
         L.dropLinesWithoutConsent();
 
         for (CoreFeature feature : moduleMappings.keySet()) {
@@ -374,15 +378,37 @@ public class SDKCore {
     }
 
     /**
-     * Sets the consents, and tells the server about them when they changed. In the temporary consent mode only a decision of the
-     * user is told: features record before it, and stop without a refusal when another user comes.
+     * Ends the running views when their consent is removed. Called while every feature still has its consent. User properties
+     * that wait for their save go first when they lose their consent too, as an event would save them. The queued events are
+     * sent when the feature that holds them stops.
+     *
+     * @param noConsent consents to remove
+     */
+    private void endViewsWithTheirConsent(int noConsent) {
+        ModuleUserProfile userProfile = module(ModuleUserProfile.class);
+        if (userProfile != null && removingConsent(noConsent, CoreFeature.UserProfiles)) {
+            userProfile.clearInternal();
+        }
+        ModuleViews views = module(ModuleViews.class);
+        if (views != null && removingConsent(noConsent, CoreFeature.Views)) {
+            views.stopAllViewsInternal(null);
+        }
+        ModuleEvents events = module(ModuleEvents.class);
+        if (events != null && removingConsent(noConsent, CoreFeature.Events)) {
+            events.checkEventQueueToSend(true);
+        }
+    }
+
+    /**
+     * Sets the consents, and tells the server about them when they changed.
      *
      * @param newConsents bitmask of the features that have consent
+     * @param tellsServer whether the server gets the new state, when it changed
      */
-    private void changeConsents(int newConsents) {
+    private void changeConsents(int newConsents, boolean tellsServer) {
         boolean changed = newConsents != consents;
         consents = newConsents;
-        if (changed && tempConsent.get() == TempConsent.OFF) {
+        if (changed && tellsServer) {
             sendConsentState(newConsents);
         }
     }
@@ -575,26 +601,30 @@ public class SDKCore {
 
     /**
      * A device ID change without merge brings another user. The user properties set so far are sent before the device ID
-     * changes. In the temporary consent mode the new user has not decided about the consent, so what was recorded with the
-     * consent of the current user is queued then too, and everything else about them is forgotten.
+     * changes. While consent is required the new user gave none yet, so what was recorded with the consent of the current user
+     * is queued then too, and everything else about them is forgotten, their consents included. The server is not told about
+     * that, as the consents of the current user did not change for it.
      */
     void onUserLeaves() {
-        if (tempConsent.get() == TempConsent.OFF) {
+        TempConsent mode = tempConsent.get();
+        boolean isRecordedWithConsent = mode == TempConsent.OFF || mode == TempConsent.GIVEN;
+        if (isRecordedWithConsent) {
             saveUserProperties();
+        }
+        if (!config.requiresConsent() || config.isBackendModeEnabled()) {
             return;
         }
-        if (tempConsent.get() == TempConsent.GIVEN) {
-            ModuleEvents events = module(ModuleEvents.class);
-            if (events != null) {
-                events.deviceIdChanged(config.getDeviceId().id, false);
-            }
-            saveUserProperties();
+        ModuleEvents events = module(ModuleEvents.class);
+        if (isRecordedWithConsent && events != null) {
+            events.deviceIdChanged(config.getDeviceId().id, false);
         }
         //only a refusal erases the location
         consents = consents & ~CoreFeature.Location.getIndex();
         forgetTheUser();
-        tempConsent.set(TempConsent.UNDECIDED);
-        keepRecordedDataIn(SDKStorage.Destination.NOWHERE);
+        if (mode != TempConsent.OFF) {
+            tempConsent.set(TempConsent.UNDECIDED);
+            keepRecordedDataIn(SDKStorage.Destination.NOWHERE);
+        }
     }
 
     /**
@@ -609,10 +639,11 @@ public class SDKCore {
     }
 
     /**
-     * Stops every feature and forgets the session and the log lines that wait for their consent.
+     * Stops every feature and forgets the session and the log lines that wait for their consent, without a word to the server
+     * about the consents.
      */
     private void forgetTheUser() {
-        removeConsent(config, config.getFeatures1() | RECORDING_FEATURES);
+        removeConsent(config, config.getFeatures1() | RECORDING_FEATURES, false);
         module(ModuleSessions.class).forgetSession();
         L.dropLinesAwaitingConsent();
     }
@@ -1430,9 +1461,6 @@ public class SDKCore {
             consents = featuresBeforeAnyDecision();
             //one that another thread used since the user before was forgotten belongs to nobody
             module(ModuleSessions.class).forgetSession();
-        } else if (!withMerge) {
-            //the consents stay as they are, but the server does not know them for the new user
-            sendConsentState(consents);
         }
         modules.forEach((feature, module) -> module.deviceIdChanged(old, withMerge));
         user.id = id.id;

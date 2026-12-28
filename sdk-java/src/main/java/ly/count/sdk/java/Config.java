@@ -1190,7 +1190,8 @@ public class Config {
 
     /**
      * Enable GDPR compliance by disallowing SDK to record any data until corresponding consent
-     * calls are made.
+     * calls are made. A device ID change without merge removes the consents again, as the next user
+     * gave none yet.
      *
      * @param requiresConsent {@code true} to enable GDPR compliance
      * @return {@code this} instance for method chaining

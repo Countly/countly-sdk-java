@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
 import org.json.JSONObject;
@@ -57,6 +59,26 @@ public class ConsentStateTests {
     }
 
     /**
+     * Every consent removed in one call, while a view runs and a user property waits for its save
+     * the end of the view should be sent before the end of the session, and the user property not at all
+     */
+    @Test
+    public void removal_endsTheViewsBeforeTheSession() {
+        Config.Feature[] features = {Config.Feature.Sessions, Config.Feature.Events, Config.Feature.Views, Config.Feature.UserProfiles};
+        Countly.instance().init(config().enableFeatures(features).setRequiresConsent(true));
+        Countly.onConsent(features);
+        Countly.instance().views().startView("Home");
+        Countly.instance().userProfile().setProperty("waits", 1);
+        Countly.onConsentRemoval(features);
+
+        Assert.assertEquals(Arrays.asList("consent []", "consent [events, sessions, users, views]", "begin_session", "events", "end_session", "consent []"), requests());
+        List<EventImpl> views = TestUtils.readEventsFromRequest(3, TestUtils.DEVICE_ID);
+        Assert.assertEquals(2, views.size());
+        Assert.assertTrue(views.get(0).segmentation.containsKey("visit"));
+        Assert.assertFalse(views.get(1).segmentation.containsKey("visit"));
+    }
+
+    /**
      * A change of the server URL and of the app key
      * the new server and the new app know no state yet, so it should be sent again after each change
      */
@@ -73,30 +95,65 @@ public class ConsentStateTests {
     }
 
     /**
-     * A change of the device ID with merge, then one without
-     * the state should be sent again only for the new user, who keeps the consents, before the new session begins
+     * A change of the device ID with merge, then one without, then the consent of the new user
+     * the merge should keep the consents. The new user should have none, the server should not be told about the removal, and
+     * the session of the new user should begin once they give the consent
      */
     @Test
     public void state_ofANewUser() {
         Countly.instance().init(config().setRequiresConsent(true));
-        Countly.onConsent(Config.Feature.Sessions);
+        Countly.onConsent(Config.Feature.Sessions, Config.Feature.Events);
 
         Countly.instance().deviceId().changeWithMerge("same_user");
-        Countly.instance().deviceId().changeWithoutMerge("new_user");
+        Assert.assertTrue(Countly.isTracking(Config.Feature.Events));
+        Assert.assertTrue(Countly.session().isActive());
 
-        List<String> ofNewUser = new ArrayList<>();
-        List<String> states = new ArrayList<>();
-        for (int i = 0; i < requests().size(); i++) {
-            String request = requests().get(i);
-            if (request.startsWith("consent")) {
-                states.add(request);
-            }
-            if ("new_user".equals(TestUtils.getCurrentRQ()[i].get("device_id"))) {
-                ofNewUser.add(request);
-            }
+        Countly.instance().deviceId().changeWithoutMerge("new_user");
+        Assert.assertFalse(Countly.isTracking(Config.Feature.Events));
+        Assert.assertFalse(Countly.session().isActive());
+        Assert.assertEquals(Arrays.asList("consent []", "consent [events, sessions]", "begin_session"), requestsOf(TestUtils.DEVICE_ID));
+        Assert.assertEquals(Arrays.asList("old_device_id", "end_session"), requestsOf("same_user"));
+        Assert.assertEquals(Collections.emptyList(), requestsOf("new_user"));
+
+        Countly.onConsent(Config.Feature.Sessions);
+        Assert.assertEquals(Arrays.asList("consent [sessions]", "begin_session"), requestsOf("new_user"));
+    }
+
+    /**
+     * A change of the device ID without merge while everything of the old user is open, then calls without and with the consent
+     * of the new user
+     * what the old user did should be sent under the old device ID and the server should keep their location. For the new user
+     * nothing should be recorded before the consent, and nothing of the old user should come back with it
+     */
+    @Test
+    public void newUser_startsWithoutConsentAndWithoutTheOldUser() {
+        Config.Feature[] features = {Config.Feature.Sessions, Config.Feature.Events, Config.Feature.Views, Config.Feature.UserProfiles, Config.Feature.CrashReporting, Config.Feature.Location};
+        Countly.instance().init(config().enableFeatures(features).setRequiresConsent(true));
+        Countly.onConsent(features);
+        Countly.instance().location().setLocation("TR", "Izmir", null, null);
+        int sentBefore = requestsOf(TestUtils.DEVICE_ID).size();
+        Countly.instance().views().startView("Home");
+        Countly.instance().events().startEvent("timed");
+        Countly.instance().crashes().addCrashBreadcrumb("of the old user");
+        Countly.instance().userProfile().setProperty("plan", "gold");
+
+        Countly.instance().deviceId().changeWithoutMerge("new_user");
+        List<String> ofOldUser = requestsOf(TestUtils.DEVICE_ID);
+        Assert.assertEquals(Arrays.asList("events", "user_details", "events", "end_session"), ofOldUser.subList(sentBefore, ofOldUser.size()));
+
+        recordOneOfEach("without the consent");
+        Assert.assertEquals(Collections.emptyList(), requestsOf("new_user"));
+
+        Countly.onConsent(features);
+        recordOneOfEach("with the consent");
+        Countly.instance().events().endEvent("timed");
+        Countly.instance().deviceId().changeWithoutMerge("another_user");
+        Assert.assertEquals(Arrays.asList("consent [crashes, events, location, sessions, users, views]", "begin_session", "crash", "events", "user_details", "events", "end_session"), requestsOf("new_user"));
+        String everything = Arrays.stream(TestUtils.getCurrentRQ()).filter(request -> "new_user".equals(request.get("device_id"))).map(Map::toString).collect(Collectors.joining());
+        Assert.assertTrue(everything, everything.contains("with the consent"));
+        for (String unwanted : new String[] { "without the consent", "Home", "timed", "of the old user", "gold", "Izmir" }) {
+            Assert.assertFalse(unwanted + " in " + everything, everything.contains(unwanted));
         }
-        Assert.assertEquals(Arrays.asList("consent []", "consent [sessions]", "consent [sessions]"), states);
-        Assert.assertEquals(Arrays.asList("consent [sessions]", "begin_session"), ofNewUser);
     }
 
     /**
@@ -116,6 +173,19 @@ public class ConsentStateTests {
         Assert.assertEquals(0, SDKCore.instance.requestQueueMemory.size());
     }
 
+    /**
+     * Records a handled crash after a breadcrumb, a view and an event, and sets a user property.
+     *
+     * @param text the text that each of them has
+     */
+    private void recordOneOfEach(String text) {
+        Countly.instance().crashes().addCrashBreadcrumb(text);
+        Countly.instance().crashes().recordHandledException(new IllegalStateException(text));
+        Countly.instance().views().startView(text);
+        Countly.instance().events().recordEvent(text);
+        Countly.instance().userProfile().setProperty("text", text);
+    }
+
     private Config config() {
         return TestUtils.getBaseConfig().enableFeatures(Config.Feature.Sessions, Config.Feature.Events);
     }
@@ -129,7 +199,24 @@ public class ConsentStateTests {
             if (request.containsKey("consent")) {
                 result.add("consent " + featuresWithConsent(request.get("consent")));
             } else {
-                result.add(request.containsKey("begin_session") ? "begin_session" : request.containsKey("end_session") ? "end_session" : request.keySet().toString());
+                result.add(Stream.of("begin_session", "end_session", "events", "user_details", "crash", "old_device_id", "location").filter(request::containsKey).findFirst().orElse(request.keySet().toString()));
+            }
+        }
+        return result;
+    }
+
+    /**
+     * What the queued requests of one device ID are about, see {@link #requests()}.
+     *
+     * @param deviceId the device ID
+     * @return one entry for each of its requests
+     */
+    private List<String> requestsOf(String deviceId) {
+        List<String> all = requests();
+        List<String> result = new ArrayList<>();
+        for (int i = 0; i < all.size(); i++) {
+            if (deviceId.equals(TestUtils.getCurrentRQ()[i].get("device_id"))) {
+                result.add(all.get(i));
             }
         }
         return result;
