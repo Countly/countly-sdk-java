@@ -7,9 +7,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.NavigableMap;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import ly.count.sdk.java.Config;
@@ -45,6 +48,7 @@ public class RequestScenarioTests {
     private static final String EVENTS_PARAM = "events";
     private static final String CRASH_PARAM = "crash";
     private static final String VIEW_KEY = "[CLY]_view";
+    private static final String TIMED_EVENT_KEY = "timed";
     private static final File RECORDS = new File("api/requests");
     private static final long SETTLE_QUIET_MS = 500;
     private static final long SETTLE_LIMIT_MS = 10_000;
@@ -189,6 +193,175 @@ public class RequestScenarioTests {
             Countly.instance().deviceId().changeWithoutMerge("parity-device-003");
             Countly.instance().events().recordEvent("after_new_id");
             Countly.session().end();
+        });
+    }
+
+    /**
+     * A device ID change without merge while a view and a timed event run and a user property is not saved yet.
+     *
+     * @throws IOException when the record cannot be read or written
+     * @throws InterruptedException when waiting for the SDK is interrupted
+     */
+    @Test
+    public void userChange() throws IOException, InterruptedException {
+        assertRequests("user-change", config(), () -> {
+            Countly.session().begin();
+            Countly.instance().views().startView("Home");
+            Countly.instance().events().startEvent("timed");
+            settle();
+            Countly.instance().crashes().addCrashBreadcrumb("step of the old user");
+            Countly.instance().userProfile().setProperty("color", "red");
+            Countly.instance().deviceId().changeWithoutMerge("parity-device-002");
+            Countly.instance().events().endEvent("timed");
+            Countly.instance().events().recordEvent("of_new_user");
+            Countly.instance().userProfile().setProperty("size", 1);
+            Countly.instance().userProfile().save();
+            Countly.instance().crashes().recordHandledException(new Exception("of the new user"));
+            Countly.session().end();
+        });
+    }
+
+    /**
+     * Several changes of each user property before a save, values that cannot be sent, a save without changes, and different
+     * changes of one property.
+     *
+     * @throws IOException when the record cannot be read or written
+     * @throws InterruptedException when waiting for the SDK is interrupted
+     */
+    @Test
+    public void userProperties() throws IOException, InterruptedException {
+        assertRequests("user-properties", config(), () -> {
+            ModuleUserProfile.UserProfile user = Countly.instance().userProfile();
+            user.setProperty("plan", "free");
+            user.setProperty("plan", "pro");
+            user.increment("visits");
+            user.incrementBy("visits", 2);
+            user.multiply("factor", 2);
+            user.multiply("factor", 3);
+            user.saveMax("highest", 5);
+            user.saveMax("highest", 9);
+            user.saveMax("highest", 7);
+            user.saveMin("lowest", 5);
+            user.saveMin("lowest", 2);
+            user.saveMin("lowest", 3);
+            user.setOnce("first", "a");
+            user.setOnce("first", "b");
+            user.push("colors", "red");
+            user.push("colors", "blue");
+            user.pushUnique("tags", "new");
+            user.pushUnique("tags", "paid");
+            user.pull("sizes", "small");
+            user.pull("sizes", "large");
+            user.setProperty("city", "");
+            user.setProperty("nothing", null);
+            user.setProperty("broken", Double.NaN);
+            user.save();
+            user.save();
+            user.setProperty("score", 1);
+            user.increment("score");
+            user.setProperty("score", 5);
+            user.save();
+        });
+    }
+
+    /**
+     * Two sessions, the first with one view and the second with two.
+     *
+     * @throws IOException when the record cannot be read or written
+     * @throws InterruptedException when waiting for the SDK is interrupted
+     */
+    @Test
+    public void secondSession() throws IOException, InterruptedException {
+        assertRequests("second-session", config(), () -> {
+            Countly.session().begin();
+            Countly.instance().views().startView("First");
+            Countly.session().end();
+            Countly.session().begin();
+            Countly.instance().views().startView("Second");
+            Countly.instance().views().startView("Third");
+            Countly.session().end();
+        });
+    }
+
+    /**
+     * Two handled exceptions, each after a breadcrumb of its own, and only the first with segmentation.
+     *
+     * @throws IOException when the record cannot be read or written
+     * @throws InterruptedException when waiting for the SDK is interrupted
+     */
+    @Test
+    public void twoCrashes() throws IOException, InterruptedException {
+        assertRequests("two-crashes", config(), () -> {
+            Countly.instance().crashes().addCrashBreadcrumb("step one");
+            Countly.instance().crashes().recordHandledException(new Exception("first crash"), Collections.singletonMap("tier", "gold"));
+            Countly.instance().crashes().addCrashBreadcrumb("step two");
+            Countly.instance().crashes().recordHandledException(new Exception("second crash"));
+        });
+    }
+
+    /**
+     * Calls before the consent, and a view, a timed event, a user property and a breadcrumb that are open when it is removed.
+     *
+     * @throws IOException when the record cannot be read or written
+     * @throws InterruptedException when waiting for the SDK is interrupted
+     */
+    @Test
+    public void consentRemoved() throws IOException, InterruptedException {
+        assertRequests("consent-removed", config().setRequiresConsent(true), () -> {
+            Config.Feature[] features = {Config.Feature.UserProfiles, Config.Feature.Events, Config.Feature.Views, Config.Feature.CrashReporting};
+            Countly.instance().crashes().addCrashBreadcrumb("before the consent");
+            Countly.instance().userProfile().setProperty("early", 1);
+            Countly.instance().views().startView("Early");
+            Countly.instance().events().startEvent("early");
+            settle();
+            Countly.onConsent(Config.Feature.Sessions);
+            Countly.onConsent(features);
+            Countly.instance().events().endEvent("early");
+            Countly.session().begin();
+            Countly.instance().views().startView("Home");
+            Countly.instance().events().startEvent("timed");
+            Countly.instance().crashes().addCrashBreadcrumb("with the consent");
+            settle();
+            Countly.instance().userProfile().setProperty("late", 1);
+            Countly.onConsentRemoval(Config.Feature.UserProfiles);
+            Countly.onConsentRemoval(features);
+            Countly.instance().views().startView("After");
+            Countly.instance().events().endEvent("timed");
+            Countly.instance().userProfile().save();
+            settle();
+            Countly.onConsent(features);
+            Countly.instance().events().recordEvent("after_all");
+            Countly.instance().events().endEvent("timed");
+            Countly.instance().userProfile().save();
+            Countly.instance().crashes().recordHandledException(new Exception("after all"));
+            Countly.onConsentRemoval(Config.Feature.Sessions);
+            Countly.onConsent(Config.Feature.Sessions);
+            Countly.session().begin();
+            //the end of a session has no duration when less than a second passed
+            Thread.sleep(1100);
+            Countly.session().end();
+        });
+    }
+
+    /**
+     * Events with special characters, with more or longer data than the limits allow, and with values that cannot be sent.
+     *
+     * @throws IOException when the record cannot be read or written
+     * @throws InterruptedException when waiting for the SDK is interrupted
+     */
+    @Test
+    public void limits() throws IOException, InterruptedException {
+        assertRequests("limits", config().setMaxKeyLength(10).setMaxValueSize(20).setMaxSegmentationValues(5), () -> {
+            ModuleEvents.Events events = Countly.instance().events();
+            events.recordEvent("special", TestUtils.map("quotes", "a'\"b\\c", "signs", "a&b=c+d%20e", "lines", "a\nb", "time", "2026-01-02T03:04Z", "emoji", "\uD83D\uDE00"));
+            events.recordEvent("a_long_key_of_an_event", TestUtils.map("a_long_name_of_a_value", "a text of 20 letters and more"));
+            events.recordEvent("many", TestUtils.map("s1", 1, "s2", 2, "s3", 3, "s4", 4, "s5", 5, "s6", 6, "s7", 7));
+            NavigableMap<String, Object> partly = new TreeMap<>(TestUtils.map("good", "yes", "broken", Double.NaN));
+            partly.put("nothing", null);
+            events.recordEvent("partly", partly);
+            events.recordEvent("negative", null, -2, -1.5, -3.0);
+            events.recordEvent("zero", null, 0);
+            events.recordEvent("");
         });
     }
 
@@ -398,7 +571,7 @@ public class RequestScenarioTests {
      */
     private JSONObject maskedEvent(JSONObject event) {
         if (!VIEW_KEY.equals(event.optString("key"))) {
-            return masked(event, MASKED_EVENT_FIELDS);
+            return masked(event, TIMED_EVENT_KEY.equals(event.optString("key")) ? MASKED_VIEW_FIELDS : MASKED_EVENT_FIELDS);
         }
         JSONObject view = masked(event, MASKED_VIEW_FIELDS);
         JSONObject segmentation = view.optJSONObject("segmentation");

@@ -32,10 +32,8 @@ public class UserProfilePane {
     private final TextField mulKey = new TextField("score");
     private final TextField mulVal = new TextField("1.5");
 
-    private final LogPanel log;
 
     public UserProfilePane(LogPanel log) {
-        this.log = log;
         root.setPadding(new Insets(16));
 
         GridPane predef = new GridPane();
@@ -62,7 +60,7 @@ public class UserProfilePane {
             Countly.instance().userProfile().setProperty(PredefinedUserPropertyKeys.GENDER, gender.getText());
             try {
                 Countly.instance().userProfile().setProperty(PredefinedUserPropertyKeys.BIRTH_YEAR, Integer.parseInt(byear.getText()));
-            } catch (NumberFormatException ignore) { /* tolerate empty/invalid */ }
+            } catch (NumberFormatException ignored) { /* tolerate empty/invalid */ }
             Countly.instance().userProfile().save();
         }));
 

@@ -104,7 +104,9 @@ public class ModuleDeviceIdCore extends ModuleBase {
         //if without merge then we should not send this request
         if (withMerge) {
             // add device id change request and add the old device ID every time
-            ModuleRequests.pushAsync(internalConfig, new Request(Params.PARAM_OLD_DEVICE_ID, oldDeviceId));
+            Request merge = new Request(Params.PARAM_OLD_DEVICE_ID, oldDeviceId).withoutConsent();
+            internalConfig.sdk.onUserMerged(merge);
+            ModuleRequests.pushAsync(internalConfig, merge);
         }
     }
 
@@ -116,7 +118,9 @@ public class ModuleDeviceIdCore extends ModuleBase {
      * @param id device id to change to
      */
     public void login(String id) {
-        changeDeviceIdInternal(id, DeviceIdType.DEVELOPER_SUPPLIED, true);
+        synchronized (Countly.instance()) {
+            changeDeviceIdInternal(id, DeviceIdType.DEVELOPER_SUPPLIED, true);
+        }
     }
 
     /**
@@ -125,8 +129,10 @@ public class ModuleDeviceIdCore extends ModuleBase {
      * - send corresponding request to server.
      */
     public void logout() {
-        Config.DID did = acquireId();
-        changeDeviceIdInternal(did.id, DeviceIdType.fromInt(did.strategy, L), false);
+        synchronized (Countly.instance()) {
+            Config.DID did = acquireId();
+            changeDeviceIdInternal(did.id, DeviceIdType.fromInt(did.strategy, L), false);
+        }
     }
 
     /**
@@ -154,6 +160,7 @@ public class ModuleDeviceIdCore extends ModuleBase {
                 SDKCore.instance.finishOpen();
             }
             stopLogGatheringForDeviceIdChange();
+            SDKCore.instance.onUserLeaves();
         }
 
         final Config.DID old = internalConfig.getDeviceId();
@@ -345,7 +352,8 @@ public class ModuleDeviceIdCore extends ModuleBase {
         }
 
         /**
-         * Change device id without merging profiles on server, just set device id to new one.
+         * Change device id without merging profiles on server, just set device id to new one. While consent is required, this
+         * removes the consents of the current user: give the ones of the new user after the call.
          *
          * @param id new device id string, cannot be empty
          */

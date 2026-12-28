@@ -12,7 +12,11 @@ import ly.count.sdk.java.PredefinedUserPropertyKeys;
 import ly.count.sdk.java.internal.CountlyFeedbackWidget;
 import ly.count.sdk.java.internal.LogCallback;
 
-public class Example {
+public final class Example {
+
+    private Example() {
+        super();
+    }
 
     static void basicEvent() {
         Countly.instance().events().recordEvent("Basic Event");
@@ -183,16 +187,15 @@ public class Example {
 
     public static void main(String[] args) throws Exception {
 
-        Scanner scanner = new Scanner(System.in);
-
         String COUNTLY_SERVER_URL = "https://your.server.ly";
         String COUNTLY_APP_KEY = "YOUR_APP_KEY";
 
-        if (COUNTLY_SERVER_URL.equals("https://your.server.ly") || COUNTLY_APP_KEY.equals("YOUR_APP_KEY")) {
+        if ("https://your.server.ly".equals(COUNTLY_SERVER_URL) || "YOUR_APP_KEY".equals(COUNTLY_APP_KEY)) {
             DemoUtils.println("Please provide correct COUNTLY_SERVER_URL and COUNTLY_APP_KEY");
             return;
         }
 
+        Scanner scanner = new Scanner(System.in);
         Map<String, String> metricOverride = new ConcurrentHashMap<>();
         metricOverride.put("aa", "11");
         metricOverride.put("bb", "222");
@@ -204,10 +207,8 @@ public class Example {
         String[] sdkStorageRootPath = { System.getProperty("user.home"), "__COUNTLY", "java_test" };
         File sdkStorageRootDirectory = new File(String.join(File.separator, sdkStorageRootPath));
 
-        if (!(sdkStorageRootDirectory.exists() && sdkStorageRootDirectory.isDirectory())) {
-            if (!sdkStorageRootDirectory.mkdirs()) {
-                DemoUtils.println("Directory creation failed");
-            }
+        if (!(sdkStorageRootDirectory.exists() && sdkStorageRootDirectory.isDirectory()) && !sdkStorageRootDirectory.mkdirs()) {
+            DemoUtils.println("Directory creation failed");
         }
 
         Map<String, String> customNetworkRequestHeaders = new ConcurrentHashMap<>();

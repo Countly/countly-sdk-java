@@ -63,7 +63,6 @@ public class BackendModeTests {
      */
     @Test
     public void testConfigurationValues() {
-        ModuleBackendMode.BackendMode backendMode = moduleBackendMode.new BackendMode();
         Assert.assertTrue(moduleBackendMode.internalConfig.isBackendModeEnabled());
         Assert.assertEquals(4, moduleBackendMode.internalConfig.getEventsBufferSize());
         Assert.assertEquals("java-native-backend", moduleBackendMode.internalConfig.getSDKNameInternal());
@@ -92,7 +91,7 @@ public class BackendModeTests {
 
         JSONObject event = events.getJSONObject(0);
 
-        long expectedTimestamp = 1646640780130L;
+        long expectedTimestamp = 1_646_640_780_130L;
         int expectedHour = getHourFromTimeStamp(expectedTimestamp);
 
         validateEventFields("[CLY]_view", 1, null, null, 1, expectedHour, expectedTimestamp, event);
@@ -298,7 +297,7 @@ public class BackendModeTests {
 
         JSONObject event = events.getJSONObject(0);
 
-        long expectedTimestamp = 1646640780130L;
+        long expectedTimestamp = 1_646_640_780_130L;
         int expectedHour = getHourFromTimeStamp(expectedTimestamp);
 
         validateEventFields("key-1", 1, 0.1, 10.0, 1, expectedHour, expectedTimestamp, event);
@@ -536,7 +535,7 @@ public class BackendModeTests {
         Assert.assertEquals(1, moduleBackendMode.eventQueues.get("device-id-1").length());
         Assert.assertEquals(2, moduleBackendMode.eventQueues.get("device-id-2").length());
 
-        backendMode.sessionEnd("device-id-2", 60, 1646644457826L);
+        backendMode.sessionEnd("device-id-2", 60, 1_646_644_457_826L);
         Assert.assertEquals(1, moduleBackendMode.eventQSize);
         Assert.assertEquals(2, SDKCore.instance.requestQueueMemory.size());
         Assert.assertNull(moduleBackendMode.eventQueues.get("device-id-2"));
@@ -606,7 +605,7 @@ public class BackendModeTests {
         Request request = SDKCore.instance.requestQueueMemory.remove();
 
         Assert.assertEquals("10.5", request.params.get("session_duration"));
-        validateRequestTimeFields("device-id-1", 1646640780130L, request);
+        validateRequestTimeFields("device-id-1", 1_646_640_780_130L, request);
     }
 
     /**
@@ -1139,11 +1138,11 @@ public class BackendModeTests {
         final int hour = calendar.get(Calendar.HOUR_OF_DAY);
         final int dow = calendar.get(Calendar.DAY_OF_WEEK) - 1;
 
-        Assert.assertEquals(Device.dev.getTimezoneOffset() + "", request.params.get("tz"));
-        Assert.assertEquals(dow + "", request.params.get("dow"));
-        Assert.assertEquals(hour + "", request.params.get("hour"));
+        Assert.assertEquals(String.valueOf(Device.dev.getTimezoneOffset()), request.params.get("tz"));
+        Assert.assertEquals(String.valueOf(dow), request.params.get("dow"));
+        Assert.assertEquals(String.valueOf(hour), request.params.get("hour"));
         Assert.assertEquals(deviceID, request.params.get("device_id"));
-        Assert.assertEquals(timestamp + "", request.params.get("timestamp"));
+        Assert.assertEquals(String.valueOf(timestamp), request.params.get("timestamp"));
     }
 
     private void validateUserProperties(String userDetails, boolean validateUserDetail, boolean validateCustomDetail, boolean validateOperation) {

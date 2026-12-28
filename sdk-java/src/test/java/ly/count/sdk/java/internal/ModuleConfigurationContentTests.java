@@ -11,10 +11,8 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -649,20 +647,6 @@ public class ModuleConfigurationContentTests {
     }
 
     /**
-     * Ticks the zone by hand until it fetches, which it does once a refresh entered it.
-     *
-     * @param expectedFetches the fetches expected once it fetched
-     */
-    private void awaitZoneFetch(int expectedFetches) throws InterruptedException {
-        boolean fetched = waitFor(() -> {
-            contentModule().onZoneTimerTick();
-            return server.contentFetches.size() >= expectedFetches;
-        });
-        Assert.assertTrue("the content zone never fetched, logs: " + logs, fetched);
-        Assert.assertEquals(expectedFetches, server.contentFetches.size());
-    }
-
-    /**
      * Waits until the log holds a number of lines containing a text.
      *
      * @param text the text
@@ -671,13 +655,6 @@ public class ModuleConfigurationContentTests {
     private void awaitLogs(String text, int count) throws InterruptedException {
         Assert.assertTrue("never logged [" + text + "] " + count + " times", waitFor(() -> logsContaining(text) >= count));
         Assert.assertEquals(count, logsContaining(text));
-    }
-
-    /**
-     * Waits until every stored request was sent and removed.
-     */
-    private void awaitEmptyQueue() throws InterruptedException {
-        Assert.assertTrue("the request queue never drained", waitFor(() -> queuedRequestCount() == 0));
     }
 
     /**
@@ -705,22 +682,6 @@ public class ModuleConfigurationContentTests {
     private static int queuedRequestCount() {
         File[] files = TestUtils.getTestSDirectory().listFiles((dir, name) -> name.startsWith("[CLY]_request_"));
         return files == null ? 0 : files.length;
-    }
-
-    /**
-     * The storage IDs of the stored requests.
-     *
-     * @return the IDs
-     */
-    private static Set<Long> storedRequestIds() {
-        Set<Long> ids = new HashSet<>();
-        File[] files = TestUtils.getTestSDirectory().listFiles((dir, name) -> name.startsWith("[CLY]_request_"));
-        if (files != null) {
-            for (File file : files) {
-                ids.add(Long.parseLong(file.getName().substring("[CLY]_request_".length())));
-            }
-        }
-        return ids;
     }
 
     /**

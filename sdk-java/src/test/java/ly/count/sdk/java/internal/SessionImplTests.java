@@ -48,7 +48,7 @@ public class SessionImplTests {
     @Test
     public void constructor() {
         Countly.instance().init(TestUtils.getConfigSessions());
-        assertEquals(new Long(12_345L), createSessionImpl(12_345L).getId());
+        assertEquals(Long.valueOf(12_345L), createSessionImpl(12_345L).getId());
     }
 
     /**
@@ -270,6 +270,30 @@ public class SessionImplTests {
         Assert.assertTrue(session.end(0L, Assert::assertTrue, null).get());
         Thread.sleep(200);
         validateEndedSession(session);
+    }
+
+    /**
+     * "end" with a recorded event and a started view that wait in the event queue
+     * they should be queued before the request that ends the session, so that the server gets them while it still runs
+     */
+    @Test
+    public void end_sendsRecordedEventsFirst() {
+        Countly.instance().init(TestUtils.getConfigSessions(Config.Feature.Events, Config.Feature.Views).setEventQueueSizeToSend(10));
+
+        Countly.session().begin();
+        Countly.instance().events().recordEvent("before_end");
+        Countly.instance().views().startView("Home");
+        Countly.session().end();
+
+        Map<String, String>[] requests = TestUtils.getCurrentRQ();
+        assertEquals(3, requests.length);
+        assertEquals("1", requests[0].get("begin_session"));
+        List<EventImpl> events = TestUtils.readEventsFromRequest(1, TestUtils.DEVICE_ID);
+        assertEquals(2, events.size());
+        assertEquals("before_end", events.get(0).key);
+        assertEquals("[CLY]_view", events.get(1).key);
+        assertEquals("1", requests[2].get("end_session"));
+        TestUtils.validateEQSize(0);
     }
 
     /**
@@ -600,7 +624,7 @@ public class SessionImplTests {
     @Test
     public void hashCode_id() {
         Countly.instance().init(TestUtils.getConfigSessions());
-        assertEquals(new Long(12_345L).hashCode(), createSessionImpl(12_345L).hashCode());
+        assertEquals(Long.valueOf(12_345L).hashCode(), createSessionImpl(12_345L).hashCode());
     }
 
     /**
@@ -621,8 +645,8 @@ public class SessionImplTests {
         session2.updated = session.updated;
         session2.ended = session.ended;
         session2.addParam("test", "value");
-        session.id = 12345L;
-        session2.id = 12345L;
+        session.id = 12_345L;
+        session2.id = 12_345L;
         Assert.assertTrue(session.equals(session2));
     }
 
@@ -717,7 +741,7 @@ public class SessionImplTests {
         SessionImpl session = (SessionImpl) Countly.session();
         TestUtils.validateEQSize(0);
         session.view("view");
-        ModuleViewsTests.validateView("view", 0.0, 0, 1, true, true, null, "_CLY_", "");
+        ModuleViewsTests.validateView("view", 0.0, 0, 1, false, true, null, "_CLY_", "");
     }
 
     /**
@@ -737,7 +761,7 @@ public class SessionImplTests {
         session.view("start");
         TestUtils.validateEQSize(1);
         session.view("next");
-        ModuleViewsTests.validateView("start", 0.0, 0, 3, true, true, null, TestUtils.keysValues[0], "");
+        ModuleViewsTests.validateView("start", 0.0, 0, 3, false, true, null, TestUtils.keysValues[0], "");
         ModuleViewsTests.validateView("start", 0.0, 1, 3, false, false, null, TestUtils.keysValues[0], "");
         ModuleViewsTests.validateView("next", 0.0, 2, 3, false, true, null, TestUtils.keysValues[1], TestUtils.keysValues[0]);
     }

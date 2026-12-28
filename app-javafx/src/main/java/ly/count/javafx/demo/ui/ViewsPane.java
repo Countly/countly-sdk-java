@@ -19,10 +19,8 @@ public class ViewsPane {
     private final TextField viewId = new TextField();
     private final TextField segKey = new TextField("section");
     private final TextField segVal = new TextField("top");
-    private final LogPanel log;
 
     public ViewsPane(LogPanel log) {
-        this.log = log;
         root.setPadding(new Insets(16));
 
         GridPane grid = new GridPane();
@@ -100,7 +98,9 @@ public class ViewsPane {
 
     private Map<String, Object> seg() {
         Map<String, Object> m = new HashMap<>();
-        if (!segKey.getText().isEmpty()) m.put(segKey.getText(), segVal.getText());
+        if (!segKey.getText().isEmpty()) {
+            m.put(segKey.getText(), segVal.getText());
+        }
         return m;
     }
 

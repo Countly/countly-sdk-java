@@ -74,7 +74,11 @@ public class ModuleUserProfile extends ModuleBase {
             object.put("$max", Math.max(object.optDouble("$max", (Double) value), (Double) value));
             json.put(key, object);
         }),
-        SET_ONCE((json, key, value) -> json.put(key, json.optJSONObject(key, new JSONObject()).put("$setOnce", value))),
+        SET_ONCE((json, key, value) -> {
+            JSONObject object = json.optJSONObject(key, new JSONObject());
+            object.put("$setOnce", object.opt("$setOnce") == null ? value : object.get("$setOnce"));
+            json.put(key, object);
+        }),
         PULL((json, key, value) -> json.put(key, json.optJSONObject(key, new JSONObject()).accumulate("$pull", value))),
         PUSH((json, key, value) -> json.put(key, json.optJSONObject(key, new JSONObject()).accumulate("$push", value))),
         PUSH_UNIQUE((json, key, value) -> json.put(key, json.optJSONObject(key, new JSONObject()).accumulate("$addToSet", value)));
@@ -86,6 +90,7 @@ public class ModuleUserProfile extends ModuleBase {
     }
 
     ModuleUserProfile() {
+        super();
         sets = new LinkedHashMap<>();  // keys should be nullable, insertion order decides what the cache limit drops
         ops = new ArrayList<>();
     }
@@ -110,9 +115,8 @@ public class ModuleUserProfile extends ModuleBase {
     /**
      * Transforming changes in "sets" into a json contained in "changes"
      * <p>
-     * The SDK internal limits of the SDK behavior settings in effect apply here: string values of
-     * predefined properties, the picture excepted, are cut to the value size limit, and custom
-     * properties get the key length, value size and segmentation entry limits, the entry limit
+     * The SDK internal limits in effect apply here: string values of predefined properties are cut to
+     * the value size limit, the picture to a limit of its own, and custom properties get the key length, value size and segmentation entry limits, the entry limit
      * counting sets only, never modifications.
      *
      * @param changes JSONObject to store changes
@@ -122,6 +126,7 @@ public class ModuleUserProfile extends ModuleBase {
     void perform(JSONObject changes, Params params) throws JSONException {
         ConfigurationProvider limits = internalConfig.getConfigurationProvider();
         int maxValueSize = limits.getMaxValueSize();
+        int maxValueSizePicture = internalConfig.getMaxValueSizePicture();
         Map<String, Object> customSets = supportedCustomSets();
         Map<String, Object> limitedCustomSets = UtilsInternalLimits.applySegmentationLimits(customSets, limits, L, "[ModuleUserProfile] perform");
         boolean customSetsLimited = !customSets.equals(limitedCustomSets);
@@ -137,7 +142,8 @@ public class ModuleUserProfile extends ModuleBase {
                     changes.put(key, optString(key, UtilsInternalLimits.truncateIfString(value, maxValueSize, L, "[ModuleUserProfile] perform")));
                     break;
                 case PredefinedUserPropertyKeys.PICTURE:
-                    if (value == null) {
+                    value = UtilsInternalLimits.truncateIfString(value, maxValueSizePicture, L, "[ModuleUserProfile] perform, picture");
+                    if (value == null || (value instanceof String && ((String) value).isEmpty())) {
                         changes.put(PredefinedUserPropertyKeys.PICTURE, JSONObject.NULL);
                         internalConfig.sdk.user().picturePath = null;
                         internalConfig.sdk.user().picture = null;
@@ -145,9 +151,15 @@ public class ModuleUserProfile extends ModuleBase {
                         internalConfig.sdk.user().picture = (byte[]) value;
                         //set a special value to indicate that the picture information is already stored in memory
                         params.add(PICTURE_BYTES, Utils.Base64.encode((byte[]) value));
+                    } else if (value instanceof String && Utils.isValidURL((String) value)) {
+                        changes.put(PredefinedUserPropertyKeys.PICTURE, value);
+                        internalConfig.sdk.user().picturePath = (String) value;
+                    } else {
+                        L.w("[ModuleUserProfile] perform, the picture has to be a web address or a byte array, the given value is ignored");
                     }
                     break;
                 case PredefinedUserPropertyKeys.PICTURE_PATH:
+                    value = UtilsInternalLimits.truncateIfString(value, maxValueSizePicture, L, "[ModuleUserProfile] perform, picture path");
                     if (value == null || (value instanceof String && ((String) value).isEmpty())) {
                         changes.put(PredefinedUserPropertyKeys.PICTURE, JSONObject.NULL);
                         internalConfig.sdk.user().picturePath = null;
@@ -318,7 +330,9 @@ public class ModuleUserProfile extends ModuleBase {
             return;
         }
 
-        if (isNotFinite(key, value)) {
+        if (Utils.isNotFinite(value)) {
+            L.w("[ModuleUserProfile] modifyCustomData, the value [" + value + "] of key [" + key + "] is not a finite number, ignoring the modification");
+            L.recordLogCode("w750");
             return;
         }
 
@@ -328,27 +342,40 @@ public class ModuleUserProfile extends ModuleBase {
         }
 
         synchronized (lockChanges) {
-            ops.add(new OpParams(key, Utils.fitForJson(value), mod));
+            if (sets.containsKey(key) || ops.stream().anyMatch(op -> op.key.equals(key) && op.op != mod)) {
+                savePendingChangesFirst();
+            }
+            ops.add(new OpParams(key, sendableValue(key, value), mod));
             applyCacheLimitToModifications();
             isSynced = false;
         }
     }
 
     /**
-     * Whether a value is a number that is not finite, which JSON cannot hold, so it is ignored. Warns about it, and about
-     * what else JSON cannot hold in a list, which is left out of it.
+     * The value of a property as it can be sent: without the numbers that are not finite and the entries without a key inside
+     * of it, which JSON cannot hold. An array is copied, so that a later change of the given one has no effect.
      *
-     * @param key the key of the property
-     * @param value the value
-     * @return {@code true} for a value that cannot be sent
+     * @param key the key of the property, for the log
+     * @param value the value, which is no such number itself
+     * @return the value to send
      */
-    private boolean isNotFinite(@Nullable String key, @Nullable Object value) {
-        if (Utils.fitsJson(value)) {
-            return false;
+    @Nullable
+    private Object sendableValue(@Nonnull String key, @Nullable Object value) {
+        if (!Utils.fitsJson(value)) {
+            L.w("[ModuleUserProfile] the value of key [" + key + "] has a number that is not finite or an entry without a key, which is left out");
+            L.recordLogCode("w750");
         }
-        L.w("[ModuleUserProfile] the value of the key [" + key + "] is or has a number that is not finite or an entry without a key, which is left out");
-        L.recordLogCode("w750");
-        return value instanceof Number;
+        Object sendable = Utils.fitForJson(value);
+        return sendable instanceof Object[] ? ((Object[]) sendable).clone() : sendable;
+    }
+
+    /**
+     * Sends the pending changes before a different change of a property that is among them. The server cannot apply both in one
+     * request, and this keeps the order of the calls.
+     */
+    private void savePendingChangesFirst() {
+        L.d("[ModuleUserProfile] savePendingChangesFirst, a property with a pending change gets a different one, saving the pending changes first");
+        saveInternal();
     }
 
     /**
@@ -376,10 +403,13 @@ public class ModuleUserProfile extends ModuleBase {
                 L.w("[ModuleUserProfile] setPropertiesInternal, key [" + key + "] is filtered out by the user property filter of the SDK behavior settings, it will not be set");
                 continue;
             }
-            if (isNotFinite(key, entry.getValue())) {
+            Object value = entry.getValue();
+            if (Utils.isNotFinite(value)) {
+                L.w("[ModuleUserProfile] setPropertiesInternal, the value [" + value + "] of key [" + key + "] is not a finite number, it will not be set");
+                L.recordLogCode("w750");
                 continue;
             }
-            accepted.put(key, Utils.fitForJson(entry.getValue()));
+            accepted.put(key, sendableValue(key, value));
         }
 
         if (accepted.isEmpty()) {
@@ -387,6 +417,9 @@ public class ModuleUserProfile extends ModuleBase {
         }
 
         synchronized (lockChanges) {
+            if (ops.stream().anyMatch(op -> accepted.containsKey(op.key))) {
+                savePendingChangesFirst();
+            }
             sets.putAll(accepted);
             applyCacheLimitToCustomProperties();
             isSynced = false;
@@ -502,8 +535,11 @@ public class ModuleUserProfile extends ModuleBase {
             events.checkEventQueueToSend(true);
         }
 
-        ModuleRequests.pushAsync(internalConfig, new Request(generatedParams), false,
-            stored -> ModuleRequests.notifyContentTrigger(internalConfig, stored, ContentTriggers.Trigger.userProperties(sentPropertyNames(generatedParams))));
+        Request request = new Request(generatedParams);
+        if (!comesTooLate("[ModuleUserProfile] saveInternal")) {
+            ModuleRequests.pushAsync(internalConfig, request, false,
+                stored -> ModuleRequests.notifyContentTrigger(internalConfig, stored, ContentTriggers.Trigger.userProperties(sentPropertyNames(generatedParams))));
+        }
     }
 
     /**
@@ -569,15 +605,6 @@ public class ModuleUserProfile extends ModuleBase {
     @Override
     protected void onTimer() {
         if (internalConfig.isAutoSendUserProperties()) {
-            saveInternal();
-        }
-    }
-
-    @Override
-    public void deviceIdChanged(String oldDeviceId, boolean withMerge) {
-        super.deviceIdChanged(oldDeviceId, withMerge);
-        L.d("[ModuleUserProfile] deviceIdChanged: oldDeviceId = " + oldDeviceId + ", withMerge = " + withMerge);
-        if (internalConfig.isAutoSendUserProperties() && !withMerge) {
             saveInternal();
         }
     }

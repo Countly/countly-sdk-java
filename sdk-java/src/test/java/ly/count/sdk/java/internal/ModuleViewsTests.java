@@ -2,14 +2,17 @@ package ly.count.sdk.java.internal;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
+import org.json.JSONArray;
 import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
@@ -240,7 +243,7 @@ public class ModuleViewsTests {
         Countly.instance().views().stopAllViews(null);
         TestUtils.validateEQSize(5);
 
-        validateView("A", 0.0, 0, 5, true, true, TestUtils.map("count", 56), "idv1", "");
+        validateView("A", 0.0, 0, 5, false, true, TestUtils.map("count", 56), "idv1", "");
         validateView("B", 0.0, 1, 5, false, true, TestUtils.map("gone", true, "lev", BigDecimal.valueOf(78.91)), "idv2", "idv1");
         validateView("A", 1.0, 2, 5, false, false, null, "idv1", "idv1");
         validateView("A", 0.0, 3, 5, false, false, null, "idv1", "idv1");
@@ -275,7 +278,7 @@ public class ModuleViewsTests {
 
         TestUtils.validateEQSize(4);
 
-        validateView("A", 0.0, 0, 4, true, true, TestUtils.map("money", 238_746_798_234_739L), "idv1", ""); // starting
+        validateView("A", 0.0, 0, 4, false, true, TestUtils.map("money", 238_746_798_234_739L), "idv1", ""); // starting
         validateView("AutoStopped", 0.0, 1, 4, false, true, TestUtils.map("gone_to", "Wall Sina"), "idv2", "idv1"); // starting
         validateView("AutoStopped", 1.0, 2, 4, false, false, null, "idv2", "idv1"); // closing
         validateView("B", 0.0, 3, 4, false, true, null, "idv3", "idv2"); // starting
@@ -316,7 +319,7 @@ public class ModuleViewsTests {
 
         TestUtils.validateEQSize(3);
 
-        validateView("A", 0.0, 0, 3, true, true, TestUtils.map("power_percent", BigDecimal.valueOf(56.7)), "idv1", ""); // starting
+        validateView("A", 0.0, 0, 3, false, true, TestUtils.map("power_percent", BigDecimal.valueOf(56.7)), "idv1", ""); // starting
         validateView("A", 1.0, 1, 3, false, false, null, "idv1", ""); // starting
         validateView("A", 0.0, 2, 3, false, false, null, "idv1", ""); // closing
     }
@@ -348,7 +351,7 @@ public class ModuleViewsTests {
         Map<String, Object> customSegmentationB = TestUtils.map("FigmaId", "OWE4cZdkOWFz", "start", "1", "end", "1", "name", TestUtils.keysValues[2], "segment", TestUtils.keysValues[3]);
 
         String viewA = Countly.instance().views().startView("A", customSegmentationA);
-        validateView("A", 0.0, 0, 1, true, true, TestUtils.map("FigmaId", "YXNkOThhZnM="), "idv1", ""); // starting
+        validateView("A", 0.0, 0, 1, false, true, TestUtils.map("FigmaId", "YXNkOThhZnM="), "idv1", ""); // starting
 
         Countly.instance().views().startView("B", customSegmentationB);
         validateView("B", 0.0, 1, 2, false, true, TestUtils.map("FigmaId", "OWE4cZdkOWFz", "end", "1"), "idv2", "idv1"); // starting
@@ -378,7 +381,7 @@ public class ModuleViewsTests {
 
         Countly.instance().views().startView("A");
         Countly.instance().views().startView("B");
-        validateView("A", 0.0, 0, 2, true, true, null, "idv1", "");
+        validateView("A", 0.0, 0, 2, false, true, null, "idv1", "");
         validateView("B", 0.0, 1, 2, false, true, null, "idv2", "idv1");
 
         Map<String, Object> allSegmentation = TestUtils.map("Copyright", "Countly", "AppExit", true, "DestroyToken", false, "ExitedAt", 1_702_975_890_000L);
@@ -407,7 +410,7 @@ public class ModuleViewsTests {
 
         Countly.instance().views().startView("A", TestUtils.map(internalKeysSegmentation, "ultimate", "YES"));
         Countly.instance().views().stopViewWithName("A", TestUtils.map(internalKeysSegmentation, "end", "Unfortunately", "time", 1_234_567_890L));
-        validateView("A", 0.0, 0, 2, true, true, TestUtils.map("ultimate", "YES"), "idv1", "");
+        validateView("A", 0.0, 0, 2, false, true, TestUtils.map("ultimate", "YES"), "idv1", "");
         validateView("A", 0.0, 1, 2, false, false, TestUtils.map("end", "Unfortunately", "time", 1_234_567_890), "idv1", "");
     }
 
@@ -431,7 +434,7 @@ public class ModuleViewsTests {
         Map<String, Object> internalKeysSegmentation = TestUtils.map("start", "YES", "name", TestUtils.keysValues[0], "visit", "YES", "segment", TestUtils.keysValues[1]);
 
         String viewIDA = Countly.instance().views().startView("A");
-        validateView("A", 0.0, 0, 1, true, true, null, "idv1", "");
+        validateView("A", 0.0, 0, 1, false, true, null, "idv1", "");
         Countly.instance().views().addSegmentationToViewWithName("A", TestUtils.map(internalKeysSegmentation, "aniki", "HAVE"));
         Countly.instance().views().pauseViewWithID(viewIDA);
         validateView("A", 0.0, 1, 2, false, false, TestUtils.map("aniki", "HAVE"), "idv1", "");
@@ -463,7 +466,7 @@ public class ModuleViewsTests {
         Map<String, Object> viewSegmentation = TestUtils.map("name", "A", "segment", TestUtils.getOS(), "arr", new ArrayList<>(), "done", true);
 
         String viewIDA = Countly.instance().views().startView("A", viewSegmentation);
-        validateView("A", 0.0, 0, 1, true, true, TestUtils.map("done", true), "idv1", "");
+        validateView("A", 0.0, 0, 1, false, true, TestUtils.map("done", true), "idv1", "");
         Countly.instance().views().addSegmentationToViewWithName("A", TestUtils.map("a", 1));
         Countly.instance().views().addSegmentationToViewWithName("A", null);
         Countly.instance().views().pauseViewWithID(viewIDA);
@@ -491,7 +494,7 @@ public class ModuleViewsTests {
         Countly.instance().init(TestUtils.getConfigViews(TestUtils.map("glob", "al")));
         TestUtils.validateEQSize(0);
         String viewIDA = Countly.instance().views().startView("A");
-        validateView("A", 0.0, 0, 1, true, true, TestUtils.map("glob", "al"), "idv1", "");
+        validateView("A", 0.0, 0, 1, false, true, TestUtils.map("glob", "al"), "idv1", "");
         Countly.instance().views().addSegmentationToViewWithName("A", TestUtils.map("a", 1, "b", 2));
         Countly.instance().views().pauseViewWithID(viewIDA);
         validateView("A", 0.0, 1, 2, false, false, TestUtils.map("a", 1, "b", 2, "glob", "al"), "idv1", "");
@@ -530,7 +533,7 @@ public class ModuleViewsTests {
         Thread.sleep(1000);
 
         Countly.instance().views().stopViewWithID(viewIDA);
-        validateView("A", 0.0, 0, 3, true, true, null, "idv1", "");
+        validateView("A", 0.0, 0, 3, false, true, null, "idv1", "");
         validateView("A", 1.0, 1, 3, false, false, null, "idv1", "");
         validateView("A", 0.0, 2, 3, false, false, null, "idv1", "");
     }
@@ -562,7 +565,7 @@ public class ModuleViewsTests {
         Thread.sleep(1000);
 
         Countly.instance().views().stopViewWithID(viewIDA);
-        validateView("A", 0.0, 0, 2, true, true, null, "idv1", "");
+        validateView("A", 0.0, 0, 2, false, true, null, "idv1", "");
         validateView("A", 2.0, 1, 2, false, false, null, "idv1", "");
     }
 
@@ -573,12 +576,12 @@ public class ModuleViewsTests {
      * - start session
      * - start view A - firstView true- event is created
      * - wait a moment
-     * - end session - this call ends existing views so it stops A, and sends both events of A
-     * - start view B - firstView true - event is created
+     * - end session - this call ends existing views so it stops A
+     * - start view B - firstView false, no session runs - event is created
      * - start session
-     * - start view C - firstView false - event is created
+     * - start view C - firstView true - event is created
      *
-     * There should be 2 events in a request and 3 in the queue
+     * There should be 5 events: those of A leave the event queue before the session ends, the others wait there
      * </pre>
      *
      * @throws InterruptedException for wait
@@ -599,13 +602,72 @@ public class ModuleViewsTests {
 
         Countly.instance().views().startView("C");
 
-        List<EventImpl> sent = TestUtils.readEventsFromRequest(1, TestUtils.DEVICE_ID);
-        Assert.assertEquals(2, sent.size());
-        TestUtils.validateEvent(sent.get(0), ModuleViews.KEY_VIEW_EVENT, TestUtils.map("name", "A", "segment", TestUtils.getOS(), "start", "1", "visit", "1"), 1, 0.0, 0.0, "idv1", "", null, null);
-        TestUtils.validateEvent(sent.get(1), ModuleViews.KEY_VIEW_EVENT, TestUtils.map("name", "A", "segment", TestUtils.getOS()), 1, 0.0, 1.0, "idv1", "", null, null);
-        validateView("B", 0.0, 0, 3, true, true, null, "idv2", "idv1");
+        List<EventImpl> eventsOfA = TestUtils.readEventsFromRequest(1, TestUtils.DEVICE_ID);
+        Assert.assertEquals(2, eventsOfA.size());
+        Map<String, Object> segmentationOfA = TestUtils.map("name", "A", "segment", TestUtils.getOS());
+        TestUtils.validateEvent(eventsOfA.get(0), ModuleViews.KEY_VIEW_EVENT, TestUtils.map(segmentationOfA, "start", "1", "visit", "1"), 1, 0.0, 0.0, "idv1", "", null, null);
+        TestUtils.validateEvent(eventsOfA.get(1), ModuleViews.KEY_VIEW_EVENT, segmentationOfA, 1, 0.0, 1.0, "idv1", "", null, null);
+
+        validateView("B", 0.0, 0, 3, false, true, null, "idv2", "idv1");
         validateView("B", 0.0, 1, 3, false, false, null, "idv2", "idv1");
-        validateView("C", 0.0, 2, 3, false, true, null, "idv3", "idv2");
+        validateView("C", 0.0, 2, 3, true, true, null, "idv3", "idv2");
+    }
+
+    /**
+     * "start" marks the first view of each session, for which the dashboard counts a landing. A view without a running
+     * session is not marked, and it does not take the mark from the first view of the next session.
+     */
+    @Test
+    public void firstViewOfEachSession_isMarked() {
+        Countly.instance().init(TestUtils.getConfigViews().enableFeatures(Config.Feature.Sessions));
+        Countly.instance().views().startView("before");
+        Countly.session().begin();
+        Countly.instance().views().startView("first");
+        Countly.instance().views().startView("second");
+        Countly.session().end();
+        Countly.instance().views().startView("between");
+        Countly.session().begin();
+        Countly.instance().views().startView("first_again");
+        Countly.instance().deviceId().changeWithoutMerge("new_user");
+        Countly.instance().views().startView("first_of_the_new_user");
+        Countly.session().end();
+
+        List<Object> marked = Arrays.stream(TestUtils.getCurrentRQ())
+            .flatMap(request -> new JSONArray(request.getOrDefault("events", "[]")).toList().stream())
+            .map(event -> (Map<?, ?>) ((Map<?, ?>) event).get("segmentation"))
+            .filter(segmentation -> segmentation.containsKey("start"))
+            .map(segmentation -> segmentation.get("name"))
+            .collect(Collectors.toList());
+        Assert.assertEquals(Arrays.asList("first", "first_again", "first_of_the_new_user"), marked);
+    }
+
+    /**
+     * A change of the user while two views run
+     * the ends of both views belong to the old user, so they should be sent under the old device ID and before the end of
+     * the old session, and nothing of them should wait for the new user
+     */
+    @Test
+    public void deviceIdChange_withoutMerge_endsRunningViewsForTheOldUser() {
+        Countly.instance().init(TestUtils.getConfigViews().enableFeatures(Config.Feature.Sessions));
+        Countly.session().begin();
+        Countly.instance().views().startView("A");
+        Countly.instance().views().startAutoStoppedView("B");
+
+        Countly.instance().deviceId().changeWithoutMerge("new_user");
+
+        List<String> kinds = Arrays.asList("begin_session", "events", "end_session");
+        List<String> requests = new ArrayList<>();
+        for (Map<String, String> request : TestUtils.getCurrentRQ()) {
+            for (String kind : kinds) {
+                if (request.containsKey(kind)) {
+                    requests.add(kind + " of " + request.get("device_id"));
+                }
+            }
+        }
+        Assert.assertEquals(Arrays.asList("begin_session of " + TestUtils.DEVICE_ID, "events of " + TestUtils.DEVICE_ID,
+            "end_session of " + TestUtils.DEVICE_ID, "begin_session of new_user"), requests);
+        Assert.assertEquals(4, TestUtils.readEventsFromRequest(1, TestUtils.DEVICE_ID).size());
+        TestUtils.validateEQSize(0);
     }
 
     /**
@@ -632,7 +694,7 @@ public class ModuleViewsTests {
         Thread.sleep(1000);
         Countly.instance().views().stopAllViews(TestUtils.map("e", 5, "f", 6));
 
-        validateView("A", 0.0, 0, 5, true, true, TestUtils.map(clearedSegmentation, "a", 1, "b", 2), "idv1", "");
+        validateView("A", 0.0, 0, 5, false, true, TestUtils.map(clearedSegmentation, "a", 1, "b", 2), "idv1", "");
         validateView("A", 1.0, 1, 5, false, false, clearedSegmentation, "idv1", "");
         validateView("B", 0.0, 2, 5, false, true, TestUtils.map(clearedSegmentation, "c", 3, "d", 4), "idv2", "idv1");
         validateView("A", 0.0, 3, 5, false, false, TestUtils.map(clearedSegmentation, "e", 5, "f", 6), "idv1", "idv1");
@@ -665,7 +727,7 @@ public class ModuleViewsTests {
         Thread.sleep(1000);
         Countly.instance().views().stopAllViews(TestUtils.map("e", 5, "f", 6));
 
-        validateView("A", 0.0, 0, 5, true, true, TestUtils.map("ab", 5, "a", 1, "b", 2), "idv1", "");
+        validateView("A", 0.0, 0, 5, false, true, TestUtils.map("ab", 5, "a", 1, "b", 2), "idv1", "");
         validateView("A", 1.0, 1, 5, false, false, clearedSegmentation, "idv1", "");
         validateView("B", 0.0, 2, 5, false, true, TestUtils.map(clearedSegmentation, "c", 3, "d", 4), "idv2", "idv1");
         validateView("A", 0.0, 3, 5, false, false, TestUtils.map(clearedSegmentation, "e", 5, "f", 6), "idv1", "idv1");
@@ -700,7 +762,7 @@ public class ModuleViewsTests {
         Thread.sleep(1000);
         Countly.instance().views().stopAllViews(TestUtils.map("e", 5, "f", 6));
 
-        validateView("A", 0.0, 0, 5, true, true, TestUtils.map("ab", 5, "a", 1, "b", 2), "idv1", "");
+        validateView("A", 0.0, 0, 5, false, true, TestUtils.map("ab", 5, "a", 1, "b", 2), "idv1", "");
         validateView("A", 1.0, 1, 5, false, false, clearedSegmentation, "idv1", "");
         clearedSegmentation.put("int", Integer.MIN_VALUE);
         clearedSegmentation.put("all", "glob");
@@ -720,7 +782,7 @@ public class ModuleViewsTests {
         TestUtils.validateEQSize(0);
         Countly.instance().views().startView("A", TestUtils.map("a", 1, "b", 2));
 
-        validateView("A", 0.0, 0, 1, true, true, TestUtils.map("a", 1, "b", 2), "idv1", "");
+        validateView("A", 0.0, 0, 1, false, true, TestUtils.map("a", 1, "b", 2), "idv1", "");
     }
 
     /**
@@ -734,7 +796,7 @@ public class ModuleViewsTests {
         TestUtils.validateEQSize(0);
         Countly.instance().views().startView("A", TestUtils.map("a", 1, "b", 2));
 
-        validateView("A", 0.0, 0, 1, true, true, TestUtils.map("a", 1, "b", 2), "idv1", "");
+        validateView("A", 0.0, 0, 1, false, true, TestUtils.map("a", 1, "b", 2), "idv1", "");
     }
 
     /**
@@ -750,7 +812,7 @@ public class ModuleViewsTests {
         Countly.instance().views().setGlobalViewSegmentation(TestUtils.map());
         Countly.instance().views().startView("A", TestUtils.map("a", 1, "b", 2));
 
-        validateView("A", 0.0, 0, 1, true, true, TestUtils.map("a", 1, "b", 2), "idv1", "");
+        validateView("A", 0.0, 0, 1, false, true, TestUtils.map("a", 1, "b", 2), "idv1", "");
     }
 
     /**
@@ -766,7 +828,7 @@ public class ModuleViewsTests {
         Countly.instance().views().setGlobalViewSegmentation(null);
         Countly.instance().views().startView("A", TestUtils.map("a", 1, "b", 2));
 
-        validateView("A", 0.0, 0, 1, true, true, TestUtils.map("a", 1, "b", 2), "idv1", "");
+        validateView("A", 0.0, 0, 1, false, true, TestUtils.map("a", 1, "b", 2), "idv1", "");
     }
 
     /**
@@ -782,7 +844,7 @@ public class ModuleViewsTests {
         Countly.instance().views().updateGlobalViewSegmentation(TestUtils.map());
         Countly.instance().views().startView("A", TestUtils.map("a", 1, "b", 2));
 
-        validateView("A", 0.0, 0, 1, true, true, TestUtils.map("glob", "all", "a", 1, "b", 2), "idv1", "");
+        validateView("A", 0.0, 0, 1, false, true, TestUtils.map("glob", "all", "a", 1, "b", 2), "idv1", "");
     }
 
     /**
@@ -798,7 +860,7 @@ public class ModuleViewsTests {
         Countly.instance().views().updateGlobalViewSegmentation(null);
         Countly.instance().views().startView("A", TestUtils.map("a", 1, "b", 2));
 
-        validateView("A", 0.0, 0, 1, true, true, TestUtils.map("glob", "all", "a", 1, "b", 2), "idv1", "");
+        validateView("A", 0.0, 0, 1, false, true, TestUtils.map("glob", "all", "a", 1, "b", 2), "idv1", "");
     }
 
     /**
@@ -829,7 +891,7 @@ public class ModuleViewsTests {
         TestUtils.validateEQSize(0);
 
         Countly.instance().views().startView("A", TestUtils.map("glob", "no"));
-        validateView("A", 0.0, 0, 1, true, true, TestUtils.map(clearedSegmentation, "glob", "no"), "idv1", "");
+        validateView("A", 0.0, 0, 1, false, true, TestUtils.map(clearedSegmentation, "glob", "no"), "idv1", "");
 
         Countly.instance().views().setGlobalViewSegmentation(TestUtils.map("glob", "al", "int", Integer.MAX_VALUE, "float", BigDecimal.valueOf(Float.MAX_VALUE), "bool", true, "arr", new ArrayList<>(), "double", Double.MAX_VALUE, "long", Long.MAX_VALUE));
         Thread.sleep(1000);
@@ -846,6 +908,19 @@ public class ModuleViewsTests {
         Countly.instance().views().stopAllViews(TestUtils.map("bool", false));
         validateView("A", 0.0, 3, 5, false, false, TestUtils.map(clearedSegmentation, "all", "glob", "int", Integer.MIN_VALUE, "bool", false), "idv1", "idv1");
         validateView("B", 1.0, 4, 5, false, false, TestUtils.map(clearedSegmentation, "all", "glob", "int", Integer.MIN_VALUE, "bool", false), "idv2", "idv1");
+    }
+
+    /**
+     * A view started with a list in the global segmentation and an array in its own
+     * the view event should have both
+     */
+    @Test
+    public void startView_listsInSegmentation() {
+        Countly.instance().init(TestUtils.getConfigViews(TestUtils.map("rooms", Arrays.asList("a", "b"))));
+
+        Countly.instance().views().startView("A", TestUtils.map("floors", new int[] { 1, 2 }));
+
+        validateView("A", 0.0, 0, 1, false, true, TestUtils.map("rooms", Arrays.asList("a", "b"), "floors", Arrays.asList(1, 2)), "idv1", "");
     }
 
     /**
@@ -867,7 +942,7 @@ public class ModuleViewsTests {
         Countly.instance().views().startAutoStoppedView("B", segmentation);
         Countly.instance().views().stopAllViews(segmentation);
 
-        validateView("A", 0.0, 0, 4, true, true, TestUtils.map("level", 5), "idv1", "");
+        validateView("A", 0.0, 0, 4, false, true, TestUtils.map("level", 5), "idv1", "");
         validateView("A", 0.0, 1, 4, false, false, TestUtils.map("level", 5), "idv1", "");
         validateView("B", 0.0, 2, 4, false, true, TestUtils.map("level", 5), "idv2", "idv1");
         validateView("B", 0.0, 3, 4, false, false, TestUtils.map("level", 5), "idv2", "idv1");

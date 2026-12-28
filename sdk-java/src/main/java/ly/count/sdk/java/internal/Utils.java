@@ -6,6 +6,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UnsupportedEncodingException;
+import java.lang.reflect.Array;
 import java.lang.reflect.Field;
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -18,9 +19,11 @@ import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
@@ -260,7 +263,7 @@ public class Utils {
             hexChars[j * 2] = BASE_16[v >>> 4];
             hexChars[j * 2 + 1] = BASE_16[v & 0x0F];
         }
-        return new String(hexChars).toLowerCase();
+        return new String(hexChars).toLowerCase(Locale.ROOT);
     }
 
     /**
@@ -375,17 +378,15 @@ public class Utils {
     }
 
     /**
-     * Whether JSON can hold a value. A number that is not finite (NaN, infinity, or one that a double reads as infinite)
-     * and an entry of a map without a key cannot be sent, neither alone nor in a map, a collection or an array, however
-     * deep.
+     * Whether JSON can hold a value. A number that is not finite and an entry of a map without a key cannot be sent,
+     * neither alone nor in a map, a collection or an array, however deep.
      *
      * @param value the value, {@code null} for none
      * @return {@code false} when it is or holds something that cannot be sent
      */
     static boolean fitsJson(@Nullable final Object value) {
-        if (value instanceof Number) {
-            double number = ((Number) value).doubleValue();
-            return !Double.isNaN(number) && !Double.isInfinite(number);
+        if (isNotFinite(value)) {
+            return false;
         }
         if (value instanceof Map) {
             Map<?, ?> map = (Map<?, ?>) value;
@@ -408,18 +409,18 @@ public class Utils {
         if (fitsJson(value)) {
             return value;
         }
-        if (value instanceof Number) {
+        if (isNotFinite(value)) {
             return null;
         }
         if (value instanceof Map) {
             Map<Object, Object> kept = new LinkedHashMap<>((Map<?, ?>) value);
             kept.keySet().removeIf(Objects::isNull);
-            kept.values().removeIf(item -> item instanceof Number && !fitsJson(item));
+            kept.values().removeIf(Utils::isNotFinite);
             kept.replaceAll((name, item) -> fitForJson(item));
             return kept;
         }
         List<Object> kept = new ArrayList<>(itemsOf(value));
-        kept.removeIf(item -> item instanceof Number && !fitsJson(item));
+        kept.removeIf(Utils::isNotFinite);
         kept.replaceAll(Utils::fitForJson);
         return value instanceof Object[] ? kept.toArray() : kept;
     }
@@ -545,7 +546,9 @@ public class Utils {
     }
 
     /**
-     * Removes invalid data types and entries without a key from segments
+     * Removes what cannot be sent from segments: an entry without a key, a value that is no string, number, boolean or
+     * list of them, and such an item of a list. A list or an array is replaced with a new list of its valid items, so that
+     * a later change of the given one has no effect, and is removed when it has none.
      *
      * @param segments to check, changed in place
      * @param L logger
@@ -556,15 +559,64 @@ public class Utils {
             return;
         }
 
-        List<String> toRemove = segments.entrySet().stream()
-            .filter(entry -> entry.getKey() == null || !Utils.isValidDataType(entry.getValue()))
-            .map(Map.Entry::getKey)
-            .collect(Collectors.toList());
+        for (String key : new ArrayList<>(segments.keySet())) {
+            Object value = segments.get(key);
+            if (key != null && isSendable(value)) {
+                continue;
+            }
 
-        toRemove.forEach(key -> {
-            L.w("[Utils] removeInvalidDataFromSegments, In segmentation Data type '" + segments.get(key) + "' of item '" + key + "' isn't valid.");
-            L.recordLogCode("w206");
-            segments.remove(key);
-        });
+            List<Object> items = key == null ? Collections.emptyList() : listItems(value);
+            List<Object> validItems = items.stream().filter(Utils::isSendable).collect(Collectors.toList());
+            if (validItems.isEmpty() || validItems.size() < items.size()) {
+                L.w("[Utils] removeInvalidDataFromSegments, In segmentation Data type '" + value + "' of item '" + key + "' isn't valid.");
+                L.recordLogCode("w206");
+            }
+
+            if (validItems.isEmpty()) {
+                segments.remove(key);
+            } else {
+                segments.put(key, validItems);
+            }
+        }
+    }
+
+    /**
+     * The items of a list or an array.
+     *
+     * @param value any value
+     * @return the items in a new list, an empty one when the value is no list and no array
+     */
+    private static List<Object> listItems(Object value) {
+        if (value instanceof Collection) {
+            return new ArrayList<>((Collection<?>) value);
+        }
+
+        List<Object> items = new ArrayList<>();
+        if (value != null && value.getClass().isArray()) {
+            for (int i = 0; i < Array.getLength(value); i++) {
+                items.add(Array.get(value, i));
+            }
+        }
+        return items;
+    }
+
+    /**
+     * Whether a value can be sent in a segmentation, on its own or as an item of a list.
+     *
+     * @param value the value
+     * @return true if it is of a valid type and, as a number, finite
+     */
+    private static boolean isSendable(Object value) {
+        return isValidDataType(value) && !isNotFinite(value);
+    }
+
+    /**
+     * Whether a value is a number that JSON does not have. One of them breaks the whole request it is in.
+     *
+     * @param value any value
+     * @return true for NaN and infinity
+     */
+    static boolean isNotFinite(@Nullable Object value) {
+        return value instanceof Double && !Double.isFinite((Double) value) || value instanceof Float && !Float.isFinite((Float) value);
     }
 }

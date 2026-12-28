@@ -18,10 +18,8 @@ public class LocationPane {
     private final TextField gps     = new TextField("41.0082,28.9784");
     private final TextField ip      = new TextField("");
 
-    private final LogPanel log;
 
     public LocationPane(LogPanel log) {
-        this.log = log;
         root.setPadding(new Insets(16));
 
         GridPane grid = new GridPane();

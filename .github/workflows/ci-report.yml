@@ -15,6 +15,7 @@ on:  # zizmor: ignore[dangerous-triggers] the job reads the pull request's artif
       - "Java Gradle Build and Test"
       - "Public API changelog"
       - "Public API changes"
+      - "Request rules"
       - "Release on merge"
       - "Release tools"
       - "Static analysis"

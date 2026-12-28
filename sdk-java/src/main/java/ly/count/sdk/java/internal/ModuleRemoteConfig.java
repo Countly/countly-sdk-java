@@ -18,6 +18,7 @@ public class ModuleRemoteConfig extends ModuleBase {
     boolean remoteConfigValuesShouldBeCached = false;
 
     ModuleRemoteConfig() {
+        super();
     }
 
     @Override
@@ -73,13 +74,13 @@ public class ModuleRemoteConfig extends ModuleBase {
             L.d("[ModuleRemoteConfig] updateRemoteConfigValues, RemoteConfig requestData:[" + requestData + "]");
 
             Transport transport = internalConfig.sdk.networking.getTransport();
-            final boolean networkingIsEnabled = internalConfig.getNetworkingEnabled();
+            final boolean networkingIsEnabled = internalConfig.getNetworkingEnabled() && !comesTooLate("[ModuleRemoteConfig] updateRemoteConfigValues");
             final String requestedAppKey = internalConfig.getServerAppKey();
             final String requestedServerUrl = internalConfig.getServerURL().toString();
 
             internalConfig.immediateRequestGenerator.createImmediateRequestMaker().doWork(requestData, "/o/sdk?", transport, false, networkingIsEnabled, checkResponse -> {
                 L.d("[ModuleRemoteConfig] updateRemoteConfigValues, Processing remote config received response, received response is null:[" + (checkResponse == null) + "]");
-                if (checkResponse == null) {
+                if (checkResponse == null || comesTooLate("[ModuleRemoteConfig] updateRemoteConfigValues, the response")) {
                     notifyDownloadCallbacks(devProvidedCallback, RequestResult.Error, "Encountered problem while trying to reach the server, possibly no internet connection", fullUpdate, null);
                     return;
                 }
@@ -200,7 +201,9 @@ public class ModuleRemoteConfig extends ModuleBase {
             params.add("keys", new JSONArray(Arrays.asList(keys)).toString());
         }
 
-        ModuleRequests.pushAsync(internalConfig, new Request(params).endpoint("/o/sdk?"));
+        if (!comesTooLate("[ModuleRemoteConfig] enrollIntoABTestsForKeysInternal")) {
+            ModuleRequests.pushAsync(internalConfig, new Request(params).endpoint("/o/sdk?"));
+        }
     }
 
     /**
@@ -223,7 +226,9 @@ public class ModuleRemoteConfig extends ModuleBase {
             params.add("keys", new JSONArray(Arrays.asList(keys)).toString());
         }
 
-        ModuleRequests.pushAsync(internalConfig, new Request(params));
+        if (!comesTooLate("[ModuleRemoteConfig] exitABTestsForKeysInternal")) {
+            ModuleRequests.pushAsync(internalConfig, new Request(params));
+        }
     }
 
     /**
@@ -276,6 +281,9 @@ public class ModuleRemoteConfig extends ModuleBase {
         }
 
         if (automaticDownloadTriggersEnabled) {
+            if (internalConfig.sdk.postponeDirectRequest(this, () -> rcAutomaticDownloadTrigger(false))) {
+                return;
+            }
             L.d("[ModuleRemoteConfig] rcAutomaticDownloadTrigger, Automatically updating remote config values");
             updateRemoteConfigValues(null, null, null);
         } else {
@@ -555,10 +563,7 @@ public class ModuleRemoteConfig extends ModuleBase {
             }
             synchronized (Countly.instance()) {
                 L.i("[RemoteConfig] exitABTestsForKeys");
-                if (keys == null) {
-                    keys = new String[0];
-                }
-                exitABTestsForKeysInternal(keys);
+                exitABTestsForKeysInternal(keys == null ? new String[0] : keys);
             }
         }
 

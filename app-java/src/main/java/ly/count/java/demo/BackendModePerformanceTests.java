@@ -168,14 +168,12 @@ public final class BackendModePerformanceTests {
     }
 
     public static void main(String[] args) throws Exception {
-        boolean running = true;
-        long startTime = 0;
-
         if (COUNTLY_SERVER_URL.equals("https://your.server.ly") || COUNTLY_APP_KEY.equals("YOUR_APP_KEY")) {
             DemoUtils.println("Please provide correct COUNTLY_SERVER_URL and COUNTLY_APP_KEY");
             return;
         }
 
+        boolean running = true;
         try (Scanner scanner = new Scanner(System.in)) {
             while (running) {
 
@@ -186,7 +184,7 @@ public final class BackendModePerformanceTests {
                 DemoUtils.println("3) Record bulk data to server");
 
                 int input = scanner.nextInt();
-                startTime = System.currentTimeMillis();
+                long startTime = System.currentTimeMillis();
                 switch (input) {
                     case 1:
                         performLargeRequestQueueSizeTest();
@@ -199,7 +197,6 @@ public final class BackendModePerformanceTests {
                         DemoUtils.printf("Time spent: %dms%n", System.currentTimeMillis() - startTime);
                         break;
                     case 3:
-                        startTime = System.currentTimeMillis();
                         recordBulkDataAndSendToServer();
                         running = false;
                         DemoUtils.printf("Time spent: %dms%n", System.currentTimeMillis() - startTime);

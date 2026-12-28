@@ -5,6 +5,7 @@ import argparse
 import datetime
 import json
 import os
+import secrets
 import shutil
 import subprocess
 import sys
@@ -30,6 +31,11 @@ REPO_ROOT = HERE.parents[1]
 PUBLIC_KEY = HERE / "countly-sdk-signing.asc"
 RELEASE_KEY_FINGERPRINT = "FC8DB0DE234A273BA45E562FB8C83A079A5BBD0C"
 TARGETS = ["production", "test"]
+# Slack drops a message over 3000 characters without an error, and the Discord action cuts its text at 4096. The rest is
+# room for the text around the notes; Slack's part of it is written in the Slack workflow, not here, and must stay under
+# 400 characters.
+SLACK_NOTES_LIMIT = 2400
+DISCORD_NOTES_LIMIT = 3800
 
 
 def summary(lines):
@@ -43,12 +49,17 @@ def summary(lines):
 
 
 def outputs(values):
-    """Writes step outputs when running in GitHub Actions."""
+    """Writes step outputs when running in GitHub Actions; a value with line breaks is written between random
+    delimiters."""
     path = os.environ.get("GITHUB_OUTPUT")
     if path:
         with open(path, "a", encoding="utf-8") as handle:
             for key, value in values.items():
-                handle.write(f"{key}={value}\n")
+                if "\n" in value:
+                    delimiter = f"EOF_{secrets.token_hex(16)}"
+                    handle.write(f"{key}<<{delimiter}\n{value}\n{delimiter}\n")
+                else:
+                    handle.write(f"{key}={value}\n")
 
 
 def finish(problems, title):
@@ -149,6 +160,24 @@ def cmd_check_sources(args):
     """Version numbers and changelog headings must match the tag."""
     config, plan = read_plan(args.plan)
     finish(sources.check_version_sources(REPO_ROOT, plan, config), "Version numbers")
+
+
+def cmd_notes(args):
+    """Writes the link to the tag's changelog at the tag as changelog_url, and the tag's changelog section
+    clipped to fit each channel as discord_notes and slack_notes; leaves out both notes when the section is missing or
+    empty, so the announcement sends the GitHub release text."""
+    config, plan = read_plan(args.plan)
+    url = sources.changelog_url(plan, config, config["artifacts"][plan.artifacts[0].key].get("changelog", ""))
+    outputs({"changelog_url": url})
+    notes, _ = sources.release_notes(REPO_ROOT, plan, config)
+    notes = notes.strip()
+    if not notes:
+        print(f"::warning::no changelog section for {plan.tag}, an announcement would send the GitHub release text")
+        return
+    outputs({
+        "discord_notes": sources.clip_notes(notes, DISCORD_NOTES_LIMIT, "..."),
+        "slack_notes": sources.clip_notes(notes, SLACK_NOTES_LIMIT, f"...\nFull changelog: {url}"),
+    })
 
 
 def cmd_check_absent(args):
@@ -366,6 +395,10 @@ def main(argv=None):
     command = commands.add_parser("check-sources")
     command.add_argument("--plan", required=True)
     command.set_defaults(func=cmd_check_sources)
+
+    command = commands.add_parser("notes")
+    command.add_argument("--plan", required=True)
+    command.set_defaults(func=cmd_notes)
 
     command = commands.add_parser("check-absent")
     command.add_argument("--plan", required=True)

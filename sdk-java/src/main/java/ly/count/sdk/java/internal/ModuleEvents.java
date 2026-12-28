@@ -4,7 +4,6 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -60,12 +59,14 @@ public class ModuleEvents extends ModuleBase {
         super.deviceIdChanged(oldDeviceId, withMerge);
         L.d("[ModuleEvents] deviceIdChanged: oldDeviceId = " + oldDeviceId + ", withMerge = " + withMerge);
         if (!withMerge) {
-            //the new device ID is already set, so the events ended here are sent below under the old one, never on their own
+            L.d("[ModuleEvents] deviceIdChanged, clearing [" + timedEvents.size() + "] running timed events of the previous user");
+            timedEvents.clear();
+            //the new device ID is already set, so the views ended here are sent below under the old one, never on their own
             threadEndingEventsOfThePreviousDeviceId = Thread.currentThread();
             try {
-                for (Map.Entry<String, EventImpl> timedEventEntry : timedEvents.entrySet()) {
-                    L.d("[ModuleEvents] deviceIdChanged, Ending timed event: [" + timedEventEntry.getKey() + "]");
-                    endEventInternal(timedEventEntry.getKey(), timedEventEntry.getValue().segmentation, timedEventEntry.getValue().count, timedEventEntry.getValue().sum);
+                ModuleViews viewsModule = internalConfig.sdk.module(ModuleViews.class);
+                if (viewsModule != null) {
+                    viewsModule.stopAllViewsInternal(null);
                 }
 
                 // this part is to end and record the current view if exists
@@ -105,13 +106,14 @@ public class ModuleEvents extends ModuleBase {
     synchronized void addEventsToRequestQ(@Nullable String deviceId) {
         L.d("[ModuleEvents] addEventsToRequestQ");
 
-        List<EventImpl> events = eventQueue.takeAll();
-        if (events.isEmpty()) {
+        if (eventQueue.getEQ().isEmpty()) {
             L.d("[ModuleEvents] addEventsToRequestQ, eventQueueMemoryCache is empty, skipping");
             return;
         }
 
-        ModuleRequests.pushAsync(internalConfig, eventsRequest(events, deviceId));
+        Request request = eventsRequest(deviceId);
+        eventQueue.clear();
+        ModuleRequests.pushAsync(internalConfig, request);
     }
 
     /**
@@ -121,27 +123,27 @@ public class ModuleEvents extends ModuleBase {
      * @param onStored called once the request is stored, or right away when no event is queued
      */
     synchronized void moveEventsToRequestQueue(@Nonnull Runnable onStored) {
-        List<EventImpl> events = eventQueue.takeAll();
-        if (events.isEmpty()) {
+        if (eventQueue.getEQ().isEmpty()) {
             onStored.run();
             return;
         }
 
-        ModuleRequests.pushAsync(internalConfig, eventsRequest(events, null), false, stored -> onStored.run());
+        Request request = eventsRequest(null);
+        eventQueue.clear();
+        ModuleRequests.pushAsync(internalConfig, request, false, stored -> onStored.run());
     }
 
     /**
-     * @param events the events, taken from the queue
      * @param deviceId the device ID the events belong to, {@code null} for the current one
-     * @return a request with the events
+     * @return a request with every queued event
      */
     @Nonnull
-    private Request eventsRequest(@Nonnull List<EventImpl> events, @Nullable String deviceId) {
+    private Request eventsRequest(@Nullable String deviceId) {
         Request request = new Request();
         if (deviceId != null) {
             request.params.add("device_id", deviceId);
         }
-        request.params.arr("events").put(events).add();
+        request.params.arr("events").put(eventQueue.getEQ()).add();
         request.own(ModuleEvents.class);
         return request;
     }
@@ -154,17 +156,19 @@ public class ModuleEvents extends ModuleBase {
         eventQueue.clear();
     }
 
+    /**
+     * Stores the queued events again, see {@link EventQueue#storeAgain()}. Takes the lock of moving the queued events into a
+     * request, so no event is stored that is in a request already.
+     */
+    synchronized void storeEventsAgain() {
+        eventQueue.storeAgain();
+    }
+
     protected void recordEventInternal(String key, int count, Double sum, Double dur, Map<String, Object> segmentation, String eventIdOverride) {
         ConfigurationProvider configProvider = internalConfig.getConfigurationProvider();
         if (!configProvider.getTrackingEnabled()) {
             L.w("[ModuleEvents] recordEventInternal, tracking is disabled by the SDK behavior settings, event [" + key + "] will not be recorded");
             L.recordLogCode("w505", HealthCheckCounter.AREA_EVENTS);
-            return;
-        }
-
-        if (count <= 0) {
-            L.w("[ModuleEvents] recordEventInternal, Count can't be less than 1, ignoring this event.");
-            L.recordLogCode("w750", HealthCheckCounter.AREA_EVENTS);
             return;
         }
 
@@ -174,6 +178,19 @@ public class ModuleEvents extends ModuleBase {
             return;
         }
 
+        boolean isCountInvalid = count < 1;
+        if (isCountInvalid) {
+            L.w("[ModuleEvents] recordEventInternal, the count [" + count + "] of event [" + key + "] can't be less than 1, using 1");
+            L.recordLogCode("w750", HealthCheckCounter.AREA_EVENTS);
+        }
+
+        boolean isDurationNegative = dur != null && dur < 0;
+        if (isDurationNegative) {
+            L.w("[ModuleEvents] recordEventInternal, the duration [" + dur + "] of event [" + key + "] can't be negative, leaving it out");
+            L.recordLogCode("w750", HealthCheckCounter.AREA_EVENTS);
+        }
+
+        Map<String, Object> eventSegmentation = segmentation;
         boolean isCustomEvent = !INTERNAL_EVENT_KEYS.contains(key);
         if (isCustomEvent) {
             if (!configProvider.getCustomEventTrackingEnabled()) {
@@ -186,27 +203,28 @@ public class ModuleEvents extends ModuleBase {
                 return;
             }
 
-            segmentation = filteredCustomEventSegmentation(key, segmentation, configProvider);
+            eventSegmentation = filteredCustomEventSegmentation(key, segmentation, configProvider);
         } else if (segmentation != null) {
-            segmentation = new HashMap<>(segmentation);
+            eventSegmentation = new HashMap<>(segmentation);
         }
 
-        String keyAsGiven = key;
-        Double finiteSum = finiteOrNull(sum, "sum", key);
-        Double finiteDuration = finiteOrNull(dur, "duration", key);
+        L.d("[ModuleEvents] recordEventInternal, Recording event with key: [" + key + "] and provided event ID of:[" + eventIdOverride + "] and segmentation with:[" + (eventSegmentation == null ? "null" : eventSegmentation.size()) + "] keys");
 
-        L.d("[ModuleEvents] recordEventInternal, Recording event with key: [" + key + "] and provided event ID of:[" + eventIdOverride + "] and segmentation with:[" + (segmentation == null ? "null" : segmentation.size()) + "] keys");
+        Utils.removeInvalidDataFromSegments(eventSegmentation, L);
+        Double validSum = finiteOrNull(sum, "sum");
+        Double validDuration = isDurationNegative ? null : finiteOrNull(dur, "duration");
 
-        Utils.removeInvalidDataFromSegments(segmentation, L);
-
+        String keyToSend = key;
         if (isCustomEvent) {
-            key = UtilsInternalLimits.truncateKey(key, configProvider.getMaxKeyLength(), L, "[ModuleEvents] recordEventInternal");
-            segmentation = UtilsInternalLimits.applySegmentationLimits(segmentation, configProvider, L, "[ModuleEvents] recordEventInternal");
+            keyToSend = UtilsInternalLimits.truncateKey(key, configProvider.getMaxKeyLength(), L, "[ModuleEvents] recordEventInternal");
+            eventSegmentation = UtilsInternalLimits.applySegmentationLimits(eventSegmentation, configProvider, L, "[ModuleEvents] recordEventInternal");
         }
 
         ModuleUserProfile.saveIfSentAutomatically(internalConfig);
 
-        String eventId, pvid = null, cvid = null;
+        String eventId;
+        String pvid = null;
+        String cvid = null;
         if (Utils.isEmptyOrNull(eventIdOverride)) {
             L.d("[ModuleEvents] recordEventInternal, Generating new event id because it was null or empty");
             eventId = idGenerator.generateId();
@@ -215,39 +233,20 @@ public class ModuleEvents extends ModuleBase {
         }
 
         ViewIdProvider viewIdProvider = internalConfig.viewIdProvider;
-        if (key.equals(ModuleViews.KEY_VIEW_EVENT)) {
+        if (ModuleViews.KEY_VIEW_EVENT.equals(keyToSend)) {
             pvid = viewIdProvider.getPreviousViewId();
         } else {
             cvid = viewIdProvider.getCurrentViewId();
         }
 
-        String previousEventIdToSend = this.previousEventId;
-        if (key.equals(FeedbackWidgetType.nps.eventKey) || key.equals(FeedbackWidgetType.survey.eventKey) || key.equals(ModuleViews.KEY_VIEW_EVENT) || key.equals(FeedbackWidgetType.rating.eventKey)) {
-            previousEventIdToSend = null;
-        } else {
-            this.previousEventId = eventId;
+        String previousEventIdToSend = null;
+        if (!key.startsWith("[CLY]_")) {
+            previousEventIdToSend = previousEventId == null ? "" : previousEventId;
+            previousEventId = eventId;
         }
 
-        addEventToQueue(new EventImpl(key, count, finiteSum, finiteDuration, segmentation, L, eventId, pvid, cvid, previousEventIdToSend));
-        notifyContentTrigger(keyAsGiven, eventId, segmentation);
-    }
-
-    /**
-     * The sum or the duration of an event. One that is not a finite number cannot be sent and is left out.
-     *
-     * @param value the value, {@code null} for none
-     * @param name what the value is, for the log
-     * @param key the key of the event, for the log
-     * @return the value, {@code null} when it is not finite
-     */
-    @Nullable
-    private Double finiteOrNull(@Nullable Double value, @Nonnull String name, @Nonnull String key) {
-        if (Utils.fitsJson(value)) {
-            return value;
-        }
-        L.w("[ModuleEvents] recordEventInternal, the " + name + " [" + value + "] of the event [" + key + "] is not a finite number, it is left out");
-        L.recordLogCode("w750", HealthCheckCounter.AREA_EVENTS);
-        return null;
+        addEventToQueue(new EventImpl(keyToSend, isCountInvalid ? 1 : count, validSum, validDuration, eventSegmentation, L, eventId, pvid, cvid, previousEventIdToSend));
+        notifyContentTrigger(key, eventId, eventSegmentation);
     }
 
     /**
@@ -278,8 +277,9 @@ public class ModuleEvents extends ModuleBase {
         event.dow = instant.dow;
 
         L.d("[ModuleEvents] recordAiEvent, Recording event with key: [" + key + "] and segmentation with:[" + segmentation.size() + "] keys");
-        eventQueue.addUnstored(event);
-        checkEventQueueToSend(false);
+        if (!addUnstoredEventToQueue(event)) {
+            return false;
+        }
         notifyContentTrigger(key, eventId, segmentation);
         return true;
     }
@@ -323,6 +323,23 @@ public class ModuleEvents extends ModuleBase {
     }
 
     /**
+     * Leaves out a number that JSON does not have.
+     *
+     * @param number the sum or the duration of an event, {@code null} for none
+     * @param name what the number is, for the log line
+     * @return the number, {@code null} when it is NaN or infinite
+     */
+    @Nullable
+    private Double finiteOrNull(@Nullable Double number, @Nonnull String name) {
+        if (!Utils.isNotFinite(number)) {
+            return number;
+        }
+        L.w("[ModuleEvents] recordEventInternal, the " + name + " [" + number + "] is not a finite number, it is left out");
+        L.recordLogCode("w750", HealthCheckCounter.AREA_EVENTS);
+        return null;
+    }
+
+    /**
      * Applies the segmentation filter and then the segmentation filter of this event to the
      * segmentation of a custom event. The filters work on a copy, as the map belongs to the caller.
      *
@@ -348,10 +365,28 @@ public class ModuleEvents extends ModuleBase {
      *
      * @param event the event
      */
-    private void addEventToQueue(@Nonnull EventImpl event) {
+    private synchronized void addEventToQueue(@Nonnull EventImpl event) {
         L.d("[ModuleEvents] addEventToQueue");
+        if (comesTooLate("[ModuleEvents] addEventToQueue")) {
+            return;
+        }
         eventQueue.addEvent(event);
         checkEventQueueToSend(false);
+    }
+
+    /**
+     * Adds an event to the event queue without storing it, see {@link #storeEvents()}, and sends the queue when it is full.
+     *
+     * @param event the event
+     * @return {@code false} when the module stopped since the call began, and the event is ignored
+     */
+    private synchronized boolean addUnstoredEventToQueue(@Nonnull EventImpl event) {
+        if (comesTooLate("[ModuleEvents] addUnstoredEventToQueue")) {
+            return false;
+        }
+        eventQueue.addUnstored(event);
+        checkEventQueueToSend(false);
+        return true;
     }
 
     /**
@@ -416,7 +451,6 @@ public class ModuleEvents extends ModuleBase {
         if (count < 1) {
             L.w("[ModuleEvents] endEventInternal, Countly event count should be greater than zero [" + count + "]. Changing value to 1");
             L.recordLogCode("w750", HealthCheckCounter.AREA_EVENTS);
-            count = 1;
         }
 
         L.d("[ModuleEvents] Ending event: [" + key + "]");
@@ -424,7 +458,7 @@ public class ModuleEvents extends ModuleBase {
         long currentTimestamp = TimeUtils.timestampMs();
         double duration = (currentTimestamp - event.timestamp) / 1000.0;
 
-        recordEventInternal(key, count, sum, duration, segmentation, null);
+        recordEventInternal(key, Math.max(count, 1), sum, duration, segmentation, null);
         return true;
     }
 
@@ -465,7 +499,7 @@ public class ModuleEvents extends ModuleBase {
          * Record an event.
          *
          * @param key key for this event, cannot be null or empty
-         * @param count how many of these events have occurred, default value is "1", must be greater than 0
+         * @param count how many of these events have occurred, default value is "1", which is also used for a value below it
          * @param sum set sum parameter of the event, can be null
          * @param dur set duration of event, can be null
          * @param segmentation additional segmentation data that you want to set, leave null if you don't want to add anything
@@ -487,7 +521,7 @@ public class ModuleEvents extends ModuleBase {
          * Record an event with "duration" null by default
          *
          * @param key key for this event, cannot be null or empty
-         * @param count how many of these events have occurred, default value is "1", must be greater than 0
+         * @param count how many of these events have occurred, default value is "1", which is also used for a value below it
          * @param sum set sum parameter of the event, can be null
          * @param segmentation additional segmentation data that you want to set, leave null if you don't want to add anything
          */
@@ -500,7 +534,7 @@ public class ModuleEvents extends ModuleBase {
          * "duration" is null by default
          *
          * @param key key for this event, cannot be null or empty
-         * @param count how many of these events have occurred, default value is "1", must be greater than 0
+         * @param count how many of these events have occurred, default value is "1", which is also used for a value below it
          * @param segmentation additional segmentation data that you want to set, leave null if you don't want to add anything
          */
         public void recordEvent(String key, Map<String, Object> segmentation, int count) {
@@ -534,7 +568,7 @@ public class ModuleEvents extends ModuleBase {
          * "sum" and "duration" is null by default
          *
          * @param key key for this event, cannot be null or empty
-         * @param count how many of these events have occurred, default value is "1", must be greater than 0
+         * @param count how many of these events have occurred, default value is "1", which is also used for a value below it
          */
         public void recordEvent(String key, int count) {
             recordEvent(key, null, count, null);
@@ -545,7 +579,7 @@ public class ModuleEvents extends ModuleBase {
          * "duration" is null by default
          *
          * @param key key for this event, cannot be null or empty
-         * @param count how many of these events have occurred, default value is "1", must be greater than 0
+         * @param count how many of these events have occurred, default value is "1", which is also used for a value below it
          * @param sum set sum parameter of the event, can be null
          */
         public void recordEvent(String key, int count, Double sum) {

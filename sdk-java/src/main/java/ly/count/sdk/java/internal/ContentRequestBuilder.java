@@ -9,7 +9,7 @@ import java.util.Locale;
  *
  * @apiNote This is an EXPERIMENTAL feature, and it can have breaking changes
  */
-class ContentRequestBuilder {
+final class ContentRequestBuilder {
 
     static final String DEVICE_TYPE = "desktop";
 

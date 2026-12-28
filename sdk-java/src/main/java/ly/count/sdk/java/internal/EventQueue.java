@@ -14,6 +14,7 @@ public class EventQueue {
     protected final Object lockEQ = new Object();
 
     protected EventQueue() {
+        super();
     }
 
     protected EventQueue(@Nonnull Log logger, int eventThreshold) {
@@ -84,6 +85,15 @@ public class EventQueue {
     }
 
     /**
+     * Stores the events as they are now, also when there are none, as the storage took nothing while the user was undecided.
+     */
+    void storeAgain() {
+        synchronized (lockEQ) {
+            SDKCore.instance.sdkStorage.storeEventQueue(joinEvents(eventQueueMemoryCache));
+        }
+    }
+
+    /**
      * Restores events from disk
      */
     void restoreFromDisk() {
@@ -150,22 +160,6 @@ public class EventQueue {
             events.add(joinedEvents.substring(start));
         }
         return events;
-    }
-
-    /**
-     * Takes every event out of the queue, in one step with emptying it, so an event that another thread adds
-     * meanwhile is either among them or stays queued.
-     *
-     * @return the events, empty when none was queued
-     */
-    @Nonnull List<EventImpl> takeAll() {
-        synchronized (lockEQ) {
-            List<EventImpl> events = getEQ();
-            if (!events.isEmpty()) {
-                clear();
-            }
-            return events;
-        }
     }
 
     public void clear() {

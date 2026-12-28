@@ -16,7 +16,6 @@ import ly.count.sdk.java.CrashProcessor;
 public class ModuleCrashes extends ModuleBase {
 
     protected long started = 0;
-    private boolean crashed = false;
 
     protected InternalConfig config;
     private final Object crashHandlerLock = new Object();
@@ -61,6 +60,20 @@ public class ModuleCrashes extends ModuleBase {
             logs.clear();
         }
         crashInterface = null;
+    }
+
+    /**
+     * Clears the breadcrumbs when the device ID changes without merge, so that no crash of the next user has them.
+     */
+    @Override
+    protected void deviceIdChanged(String oldDeviceId, boolean withMerge) {
+        super.deviceIdChanged(oldDeviceId, withMerge);
+        if (!withMerge) {
+            L.d("[ModuleCrash] deviceIdChanged, the device ID changed without merge, clearing the breadcrumbs");
+            synchronized (logs) {
+                logs.clear();
+            }
+        }
     }
 
     @Override
@@ -139,9 +152,6 @@ public class ModuleCrashes extends ModuleBase {
     @Nonnull
     private Thread.UncaughtExceptionHandler createUncaughtExceptionHandler(@Nullable final Thread.UncaughtExceptionHandler previous) {
         return (thread, throwable) -> {
-            // needed since following UncaughtExceptionHandler can keep reference to this one
-            crashed = true;
-
             try {
                 if (isActive() && !stopped && isAutomaticCrashReportingEnabled()) {
                     L.stopHealthCheckRecordingForCrash();
@@ -228,7 +238,7 @@ public class ModuleCrashes extends ModuleBase {
             crash.setName(legacyCrashName);
         }
 
-        boolean recorded = onCrash(config, crash) != null;
+        boolean recorded = !comesTooLate("[ModuleCrash] recordExceptionInternal") && onCrash(config, crash) != null;
         if (recorded && handled && config.sdk != null) {
             ModuleContent content = config.sdk.module(ModuleContent.class);
             if (content != null) {

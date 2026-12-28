@@ -17,6 +17,7 @@ public class ModuleFeedback extends ModuleBase {
     Feedback feedbackInterface = null;
 
     ModuleFeedback() {
+        super();
     }
 
     @Override
@@ -55,7 +56,7 @@ public class ModuleFeedback extends ModuleBase {
         }
 
         Transport transport = SDKCore.instance.networking.getTransport();
-        final boolean networkingIsEnabled = internalConfig.getNetworkingEnabled();
+        final boolean networkingIsEnabled = internalConfig.getNetworkingEnabled() && !comesTooLate("[ModuleFeedback] getAvailableFeedbackWidgetsInternal");
 
         String params = ModuleRequests.prepareRequiredParamsAsString(internalConfig, "method", "feedback");
         ImmediateRequestGenerator iRGenerator = internalConfig.immediateRequestGenerator;
@@ -210,8 +211,6 @@ public class ModuleFeedback extends ModuleBase {
                 if (!widgetResult.containsKey("comment")) {
                     L.w("Provided NPS widget result does not have a 'comment' field");
                 }
-            } else if (widgetInfo.type == FeedbackWidgetType.survey) {
-                //in case a survey widget was completed
             } else if (widgetInfo.type == FeedbackWidgetType.rating) {
                 //in case a rating widget was completed
                 if (!widgetResult.containsKey("rating")) {
@@ -310,7 +309,7 @@ public class ModuleFeedback extends ModuleBase {
             .add("av", internalConfig.getApplicationVersion());
 
         Transport cp = SDKCore.instance.networking.getTransport();
-        final boolean networkingIsEnabled = internalConfig.getNetworkingEnabled();
+        final boolean networkingIsEnabled = internalConfig.getNetworkingEnabled() && !comesTooLate("[ModuleFeedback] getFeedbackWidgetDataInternal");
 
         L.d("[ModuleFeedback] getFeedbackWidgetDataInternal, Using following request params for retrieving widget data:[" + params + "]");
 
@@ -352,6 +351,10 @@ public class ModuleFeedback extends ModuleBase {
 
     private String constructFeedbackWidgetUrlInternal(CountlyFeedbackWidget widgetInfo, int surfaceWidth, int surfaceHeight) {
         L.d("[ModuleFeedback] constructFeedbackWidgetUrlInternal, widgetInfo :[" + widgetInfo + "]");
+
+        if (comesTooLate("[ModuleFeedback] constructFeedbackWidgetUrlInternal")) {
+            return null;
+        }
 
         if (widgetInfo == null) {
             L.e("[ModuleFeedback] constructFeedbackWidgetUrlInternal, can't continue operation with null widget");
@@ -506,7 +509,9 @@ public class ModuleFeedback extends ModuleBase {
             synchronized (Countly.instance()) {
                 L.i("[Feedback] reportFeedbackWidgetManually, Trying to report feedback widget manually");
 
-                reportFeedbackWidgetManuallyInternal(widgetInfo, widgetData, widgetResult);
+                if (!comesTooLate("[Feedback] reportFeedbackWidgetManually")) {
+                    reportFeedbackWidgetManuallyInternal(widgetInfo, widgetData, widgetResult);
+                }
             }
         }
     }

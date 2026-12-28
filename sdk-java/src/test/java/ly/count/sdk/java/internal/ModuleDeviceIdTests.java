@@ -89,7 +89,7 @@ public class ModuleDeviceIdTests {
 
     /**
      * "changeWithoutMerge" with custom device id
-     * Validating that new id set and callback is called, and existing events,timed events and session must end, new session must begin
+     * Validating that new id set and callback is called, and existing events and session must end, timed events are cleared, new session must begin
      * request order should be first began session, 1 events, 1 end session, second began session, second end session, third began session
      */
     @Test
@@ -328,7 +328,7 @@ public class ModuleDeviceIdTests {
         Assert.assertEquals(1, callCount.get());
         Assert.assertEquals(0, TestUtils.getCurrentEQ().size()); // should flush because without merge request
 
-        validateEvents(0, oldDeviceId, 1); // validate events exist with old device id
+        validateEvents(0, oldDeviceId, 1); // validate only the casual event exists with old device id
         validateBeganSessionRequest(1); // this also validates request queue size it is index + 1
     }
 
@@ -481,7 +481,7 @@ public class ModuleDeviceIdTests {
 
     /**
      * "setID" with double without merge
-     * Validating that new id set and callback is called, and existing events,timed events and session must end, new session must begin
+     * Validating that new id set and callback is called, and existing events and session must end, timed events are cleared, new session must begin
      * request order should be first began session, 1 events, 1 end session, second began session, second end session, third began session
      * <br>
      * - Init the SDK with custom device id TestUtil.DEVICE_ID
@@ -586,7 +586,7 @@ public class ModuleDeviceIdTests {
      * It validates the requests after a without merge device id change
      * There are 4 requests possibility:
      * - First begin session request (required) #has old device id
-     * - An event queue request which contains views, timed events and events (not required) #has old device id
+     * - An event queue request which contains views and events (not required) #has old device id
      * - An end session request (required) #has old device id
      * - Second begin session request (required) #has new device id
      * <p>
@@ -612,7 +612,7 @@ public class ModuleDeviceIdTests {
 
         // validate event request if exists
         try {
-            List<EventImpl> existingEvents = validateEvents(remainingRequestIndex, oldDeviceId, 2);
+            List<EventImpl> existingEvents = validateEvents(remainingRequestIndex, oldDeviceId, 3);
             if (!existingEvents.isEmpty()) {
                 Map<String, Object> viewSegmentation = new ConcurrentHashMap<>();
                 viewSegmentation.put("segment", Device.dev.getOS());
@@ -622,7 +622,7 @@ public class ModuleDeviceIdTests {
                 TestUtils.validateEvent(existingEvents.get(1), "[CLY]_view", viewSegmentation, 1, 0.0, null, "_CLY_", "", null, null); // view start event
                 viewSegmentation.remove("start");
                 viewSegmentation.remove("visit");
-                TestUtils.validateEvent(existingEvents.get(3), "[CLY]_view", viewSegmentation, 1, 0.0, 1.0, "_CLY_", "", null, null); // view stop event
+                TestUtils.validateEvent(existingEvents.get(2), "[CLY]_view", viewSegmentation, 1, 0.0, 1.0, "_CLY_", "", null, null); // view stop event
                 remainingRequestIndex++;
             }
         } catch (NullPointerException ignored) {
@@ -749,19 +749,14 @@ public class ModuleDeviceIdTests {
     }
 
     /**
-     * This function validates pre-defined things
-     * There should be two events, one is timed event it is started, the other is casual event
-     * All keys are validated like in the function body
+     * Validates that the first event is the casual one, and that the timed event that still ran was not recorded
      */
-    private List<EventImpl> validateEvents(int requestIndex, String deviceId, int timedEventIdx) {
+    private List<EventImpl> validateEvents(int requestIndex, String deviceId, int eventCount) {
         List<EventImpl> existingEvents = TestUtils.readEventsFromRequest(requestIndex, deviceId);
         if (!existingEvents.isEmpty()) {
-            String expectedCVId = "";
-            if (existingEvents.size() > 2) {
-                expectedCVId = existingEvents.get(3).id;
-            }
-            TestUtils.validateEvent(existingEvents.get(0), TestUtils.keysValues[2], null, 1, null, null, "_CLY_", null, "", null); // casual event
-            TestUtils.validateEvent(existingEvents.get(timedEventIdx), TestUtils.keysValues[0], null, 1, null, 1.0, "_CLY_", null, expectedCVId, existingEvents.get(0).id); // timed event
+            Assert.assertEquals(eventCount, existingEvents.size());
+            TestUtils.validateEvent(existingEvents.get(0), TestUtils.keysValues[2], null, 1, null, null, "_CLY_", null, "", ""); // casual event
+            existingEvents.forEach(event -> Assert.assertNotEquals(TestUtils.keysValues[0], event.key));
         }
 
         return existingEvents;

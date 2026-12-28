@@ -10,11 +10,13 @@ import java.util.concurrent.ConcurrentHashMap;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import ly.count.sdk.java.Countly;
+import ly.count.sdk.java.Session;
 
 public class ModuleViews extends ModuleBase implements ViewIdProvider {
     String currentViewID = null;
     String previousViewID = null;
-    private boolean firstView = true;
+    //whether the running session has a view already, which decides which view is its first one
+    private boolean sessionHasView = false;
     static final String KEY_VIEW_EVENT = "[CLY]_view";
     static final String KEY_NAME = "name";
     static final String KEY_VISIT = "visit";
@@ -23,7 +25,7 @@ public class ModuleViews extends ModuleBase implements ViewIdProvider {
     static final String KEY_START = "start";
     static final String KEY_START_VALUE = "1";
     Map<String, ViewData> viewDataMap = new LinkedHashMap<>(); // map viewIDs to its viewData
-    String[] reservedSegmentationKeysViews = new String[] { KEY_NAME, KEY_VISIT, KEY_START, KEY_SEGMENT };
+    String[] reservedSegmentationKeysViews = { KEY_NAME, KEY_VISIT, KEY_START, KEY_SEGMENT };
     //interface for SDK users
     Views viewsInterface;
     IdGenerator idGenerator;
@@ -38,6 +40,7 @@ public class ModuleViews extends ModuleBase implements ViewIdProvider {
     }
 
     ModuleViews() {
+        super();
     }
 
     @Override
@@ -68,10 +71,7 @@ public class ModuleViews extends ModuleBase implements ViewIdProvider {
         }
         viewsInterface = null;
         viewDataMap.clear();
-        if (globalViewSegmentation != null) {
-            globalViewSegmentation.clear();
-            globalViewSegmentation = null;
-        }
+        globalViewSegmentation.clear();
     }
 
     /**
@@ -181,6 +181,9 @@ public class ModuleViews extends ModuleBase implements ViewIdProvider {
      * @return Returns link to Countly for call chaining
      */
     @Nullable String startViewInternal(@Nullable String viewName, @Nullable Map<String, Object> customViewSegmentation, boolean viewShouldBeAutomaticallyStopped) {
+        if (comesTooLate("[ModuleViews] startViewInternal")) {
+            return null;
+        }
         ConfigurationProvider configProvider = internalConfig.getConfigurationProvider();
         if (!configProvider.getTrackingEnabled()) {
             L.w("[ModuleViews] startViewInternal, tracking disabled by SDK behavior settings; ignoring");
@@ -199,6 +202,8 @@ public class ModuleViews extends ModuleBase implements ViewIdProvider {
         }
 
         Map<String, Object> usableSegmentation = usableSegmentation(customViewSegmentation);
+        Session session = internalConfig.sdk.getSession();
+        boolean firstView = session != null && session.isActive() && !sessionHasView;
         L.d("[ModuleViews] Recording view with name: [" + viewName + "], previous view ID:[" + currentViewID + "] custom view segment count:[" + usableSegmentation.size() + "], first:[" + firstView + "], autoStop:[" + viewShouldBeAutomaticallyStopped + "]");
 
         //stop views that should be automatically stopped
@@ -219,7 +224,7 @@ public class ModuleViews extends ModuleBase implements ViewIdProvider {
 
         if (firstView) {
             L.d("[ModuleViews] Recording view as the first one in the session. [" + viewName + "]");
-            firstView = false;
+            sessionHasView = true;
         }
 
         recordView(currentViewID, 0.0, viewSegmentation);
@@ -236,8 +241,9 @@ public class ModuleViews extends ModuleBase implements ViewIdProvider {
         return vd == null ? null : vd.viewName;
     }
 
-    protected void setFirstViewInternal(boolean firstView) {
-        this.firstView = firstView;
+    @Override
+    public void onSessionBegan(Session session, InternalConfig config) {
+        sessionHasView = false;
     }
 
     void stopViewWithNameInternal(@Nullable String viewName, @Nullable Map<String, Object> customViewSegmentation) {

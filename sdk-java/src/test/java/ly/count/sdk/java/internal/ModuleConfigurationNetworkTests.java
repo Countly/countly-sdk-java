@@ -24,8 +24,6 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.BooleanSupplier;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
 import org.json.JSONArray;
@@ -37,7 +35,6 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
 
-import static ly.count.sdk.java.internal.ServerConfigBuilder.names;
 
 /**
  * The network resilience settings of the SDK behavior settings, observed through the public API: the
@@ -366,6 +363,35 @@ public class ModuleConfigurationNetworkTests {
         Assert.assertEquals(0, logsContaining(DROPPED_UNSENT));
     }
 
+    /**
+     * The request drop age of the developer configuration drops old requests while the settings have
+     * none, and a {@code dort} of the settings overrides it, also with 0.
+     */
+    @Test
+    public void theDeveloperDropAge_dropsOldRequests_unlessTheSettingsOverrideIt() throws IOException, InterruptedException {
+        startQueueServer();
+        long now = System.currentTimeMillis();
+        long threeHoursAgo = now - 3 * HOUR_MS;
+        storeRequest(threeHoursAgo, "old", threeHoursAgo);
+        storeRequest(now - MINUTE_MS, "within_the_drop_age", now - 30 * MINUTE_MS);
+        init(networkedConfig().disableSdkBehaviorSettingsUpdates().setRequestDropAgeHours(1));
+
+        Assert.assertTrue("the queue never drained, logs: " + logs, waitNudging(() -> queuedRequestCount() == 0 && queueServer.received.size() == 1));
+        Assert.assertEquals(Collections.singletonList("within_the_drop_age"), receivedParams("marker"));
+        Assert.assertEquals(1, logsContaining("request [" + threeHoursAgo + "] is older than the request drop age of [1] hours"));
+
+        TestUtils.createCleanTestState();
+        queueServer.received.clear();
+        logs.clear();
+        storeRequest(threeHoursAgo, "old", threeHoursAgo);
+        init(networkedConfig().disableSdkBehaviorSettingsUpdates().setRequestDropAgeHours(1)
+            .setSdkBehaviorSettings(new ServerConfigBuilder().dropOldRequestTime(0).build()));
+
+        Assert.assertTrue("the queue never drained, logs: " + logs, waitNudging(() -> queuedRequestCount() == 0 && queueServer.received.size() == 1));
+        Assert.assertEquals(Collections.singletonList("old"), receivedParams("marker"));
+        Assert.assertEquals(0, logsContaining(DROPPED_UNSENT));
+    }
+
     // endregion
     // region helpers
 
@@ -620,25 +646,6 @@ public class ModuleConfigurationNetworkTests {
     }
 
     /**
-     * Moves the {@code timestamp} parameter of every stored request back by the given time, as if it
-     * had been recorded that much earlier, keeping its storage ID.
-     *
-     * @param byMs how far back, in milliseconds
-     * @throws IOException when a file cannot be rewritten
-     */
-    private static void ageStoredRequests(long byMs) throws IOException {
-        Pattern timestamp = Pattern.compile("(^|&)timestamp=(\\d+)");
-        for (File file : requestFiles()) {
-            String content = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
-            Matcher matcher = timestamp.matcher(content);
-            Assert.assertTrue("no timestamp in " + file.getName(), matcher.find());
-            long aged = Long.parseLong(matcher.group(2)) - byMs;
-            String agedContent = content.substring(0, matcher.start(2)) + aged + content.substring(matcher.end(2));
-            Files.write(file.toPath(), agedContent.getBytes(StandardCharsets.UTF_8));
-        }
-    }
-
-    /**
      * The stored request files.
      *
      * @return the files, never {@code null}
@@ -656,19 +663,6 @@ public class ModuleConfigurationNetworkTests {
      */
     private static int queuedRequestCount() {
         return requestFiles().length;
-    }
-
-    /**
-     * The storage IDs of the stored requests.
-     *
-     * @return the IDs
-     */
-    private static Set<Long> storedRequestIds() {
-        Set<Long> ids = new HashSet<>();
-        for (File file : requestFiles()) {
-            ids.add(Long.parseLong(file.getName().substring("[CLY]_request_".length())));
-        }
-        return ids;
     }
 
     /**
@@ -772,47 +766,6 @@ public class ModuleConfigurationNetworkTests {
             }
         }
         return true;
-    }
-
-    /**
-     * Holds the first tick of every zone timer an hour away, so the zone fetches only when a test
-     * ticks it by hand.
-     */
-    private static void holdTheZoneTimer() {
-        contentModule().startedAtForTests(System.currentTimeMillis() + HOUR_MS);
-    }
-
-    /**
-     * The content module of the running SDK.
-     *
-     * @return the module
-     */
-    private static ModuleContent contentModule() {
-        return SDKCore.instance.module(ModuleContent.class);
-    }
-
-    /**
-     * Ticks the zone once by hand and asserts that it fetched nothing, as no zone is active.
-     *
-     * @param fetchesSoFar the content fetches made so far
-     */
-    private void assertZoneIsInactive(int fetchesSoFar) {
-        contentModule().onZoneTimerTick();
-        Assert.assertEquals(fetchesSoFar, server.contentFetches.size());
-    }
-
-    /**
-     * Ticks the zone by hand until it fetches, which it does once a refresh entered it.
-     *
-     * @param expectedFetches the content fetches expected once it fetched
-     */
-    private void awaitZoneFetch(int expectedFetches) throws InterruptedException {
-        boolean fetched = waitNudging(() -> {
-            contentModule().onZoneTimerTick();
-            return server.contentFetches.size() >= expectedFetches;
-        });
-        Assert.assertTrue("the content zone never fetched, logs: " + logs, fetched);
-        Assert.assertEquals(expectedFetches, server.contentFetches.size());
     }
 
     /**

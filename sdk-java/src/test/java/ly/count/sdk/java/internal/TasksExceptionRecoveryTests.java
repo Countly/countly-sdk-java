@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.lang.reflect.Field;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.After;
 import org.junit.Assert;
@@ -120,7 +119,7 @@ public class TasksExceptionRecoveryTests {
 
         // Second task with same ID: should be accepted and run (not deduplicated against the failed one)
         final boolean[] secondTaskRan = { false };
-        Future<Boolean> future = tasks.run(new Tasks.Task<Boolean>(taskId) {
+        tasks.run(new Tasks.Task<Boolean>(taskId) {
             @Override
             public Boolean call() {
                 secondTaskRan[0] = true;

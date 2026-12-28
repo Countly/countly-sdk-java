@@ -25,7 +25,7 @@ public enum DeviceIdType {
     }
 
     public static int toInt(String deviceIdType) {
-        if (deviceIdType.equals("DEVELOPER_SUPPLIED")) {
+        if ("DEVELOPER_SUPPLIED".equals(deviceIdType)) {
             return 10;
         }
         return 0;
