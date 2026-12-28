@@ -5,7 +5,7 @@ import java.util.List;
 /**
  * The tool calls of a run that called no model, such as a workflow step that ran tools only.
  */
-public class AiToolRun {
+public final class AiToolRun {
     final String runId;
     final List<AiToolCall> tools;
     String threadId;

@@ -6,7 +6,7 @@ import java.util.Map;
 /**
  * One generation: one call to a model. Everything is optional; a value left unset was not measured and is not sent.
  */
-public class AiInteraction {
+public final class AiInteraction {
     String model;
     String modelRequested;
     String provider;
