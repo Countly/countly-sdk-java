@@ -556,6 +556,20 @@ public class ModuleAiTests {
     }
 
     /**
+     * A number that is too long to be read back is left out of the provider metadata, and nothing else is.
+     */
+    @Test
+    public void aNumberThatIsTooLongForTheProviderMetadata_isLeftOutAlone() {
+        init(config());
+        BigDecimal tooLong = new BigDecimal("0." + String.join("", Collections.nCopies(100, "1")));
+
+        ai().recordInteraction(new AiInteraction().setModel("gpt-4o").setProviderMetadata(map("score", tooLong, "nested", map("score", tooLong), "region", "eu")));
+
+        assertMetadata("{\"region\":\"eu\"}");
+        Assert.assertEquals(2, logCode("w206"));
+    }
+
+    /**
      * The IDs that join the events of a run are never cut by the value size limit: the server joins ratings and tool
      * calls to their model call by them.
      */

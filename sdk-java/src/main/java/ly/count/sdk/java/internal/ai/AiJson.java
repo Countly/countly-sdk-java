@@ -51,12 +51,17 @@ final class AiJson {
      * {@link JSONObject}, an array as a {@link JSONArray} and an empty value as {@link JSONObject#NULL}.
      *
      * @param value the value
-     * @return the copy, {@code null} when JSON cannot hold the value
+     * @return the copy, {@code null} when JSON cannot hold the value, or holds it as text that is not read back, like a
+     *     fraction with more than 100 digits
      */
     @Nullable
     static Object copy(@Nullable Object value) {
         String text = write(value);
-        return text == null ? null : jsonValue(parse(text));
+        try {
+            return text == null ? null : jsonValue(parse(text));
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 
     /**
