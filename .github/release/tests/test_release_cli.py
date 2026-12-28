@@ -13,7 +13,7 @@ from sources import clip_notes
 from tests.support import repository_config, write_core, write_ui
 
 RELEASE = Path(__file__).resolve().parents[1] / "release.py"
-CHANGELOG_URL = "https://github.com/Countly/countly-sdk-java/blob/{tag}/{changelog}"
+RELEASE_URL = "https://github.com/Countly/countly-sdk-java/releases/tag/{tag}"
 
 
 def run_cli(*args, output="", script=RELEASE):
@@ -132,19 +132,18 @@ class ReleaseCliTest(unittest.TestCase):
         self.assertEqual(sorted(path.name for path in notes.iterdir()), ["26.9.0.md"])
         self.assertEqual((notes / "26.9.0.md").read_text(encoding="utf-8"), "* Core change.\n")
 
-    def test_notes_send_the_changelog_section_and_slack_a_clipped_copy_linking_the_changelog_of_the_tag(self):
+    def test_notes_send_the_changelog_section_and_slack_a_clipped_copy_ending_with_the_release_url(self):
         """The section of the tag's own changelog becomes the notes of both channels whatever its line endings, each
-        clipped to its limit; the Slack copy ends with the link to that changelog at the tag, which Discord links too."""
+        clipped to its limit; the Slack copy ends with the address of the release."""
         section = "\n".join(f"* Fixed the issue number {number} of a long release." for number in range(1, 101))
         changelog = f"## 26.9.0\n\n{section}\n\n## 26.8.0\n* Old.\n".replace("\n", "\r\n")
         script = self.release_copy("repo", changelog, f"## 26.8.1\n{section}\n\n## 26.8.0\n* Old UI.\n")
-        for tag, path in (("26.9.0", "CHANGELOG.md"), ("ui-26.8.1", "sdk-java-ui/CHANGELOG.md")):
+        for tag in ("26.9.0", "ui-26.8.1"):
             with self.subTest(tag=tag):
                 result, values = self.run_notes(tag, script)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                url = CHANGELOG_URL.format(tag=tag, changelog=path)
-                tail = f"...\nFull changelog: {url}"
-                self.assertEqual(values, {"changelog_url": url, "discord_notes": clip_notes(section, DISCORD_NOTES_LIMIT, "..."), "slack_notes": clip_notes(section, SLACK_NOTES_LIMIT, tail)})
+                tail = f"...\nRelease URL: {RELEASE_URL.format(tag=tag)}"
+                self.assertEqual(values, {"discord_notes": clip_notes(section, DISCORD_NOTES_LIMIT, "..."), "slack_notes": clip_notes(section, SLACK_NOTES_LIMIT, tail)})
                 self.assertTrue(values["slack_notes"].endswith(f"\n{tail}"))
                 self.assertLessEqual(len(values["slack_notes"]), SLACK_NOTES_LIMIT)
                 self.assertTrue(values["discord_notes"].endswith("\n..."))
@@ -160,16 +159,16 @@ class ReleaseCliTest(unittest.TestCase):
         path.write_text(json.dumps(config), encoding="utf-8")
         result, values = self.run_notes("26.9.0", script)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(values, {"changelog_url": CHANGELOG_URL.format(tag="26.9.0", changelog="")})
+        self.assertEqual(values, {})
 
-    def test_without_a_changelog_section_the_notes_step_warns_and_writes_only_the_changelog_link(self):
+    def test_without_a_changelog_section_the_notes_step_warns_and_writes_no_notes(self):
         """An empty section, a missing heading or a missing changelog leave the announcement to the GitHub release text."""
         cases = {"empty-section": "## 26.9.0\n\n## 26.8.0\n* Old.\n", "no-heading": "## 26.8.0\n* Old.\n", "no-changelog": None}
         for name, changelog in cases.items():
             with self.subTest(name):
                 result, values = self.run_notes("26.9.0", self.release_copy(name, changelog, "## 26.8.1\n* UI.\n"))
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertEqual(values, {"changelog_url": CHANGELOG_URL.format(tag="26.9.0", changelog="CHANGELOG.md")})
+                self.assertEqual(values, {})
                 self.assertIn("::warning::no changelog section for 26.9.0", result.stdout)
 
     def test_prerelease_flag_must_match(self):
