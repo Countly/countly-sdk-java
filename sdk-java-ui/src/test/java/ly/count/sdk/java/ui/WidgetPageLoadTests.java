@@ -27,11 +27,8 @@ import org.junit.BeforeClass;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
-
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
+import org.mockito.ArgumentMatchers;
+import org.mockito.Mockito;
 
 /**
  * Which widget pages stay on screen and which are given up on, with the presenter driving the real
@@ -56,10 +53,10 @@ public class WidgetPageLoadTests {
     public static void startToolkitAndServer() throws IOException {
         FxTestToolkit.assumeToolkitAvailable();
 
-        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
         serverThreads = Executors.newCachedThreadPool();
         server.setExecutor(serverThreads);
-        base = "http://127.0.0.1:" + server.getAddress().getPort();
+        base = "http://localhost:" + server.getAddress().getPort();
         // An image that is on its way for as long as the tests run, which keeps the load of the page
         // that shows it from ending.
         server.createContext("/slow.png", exchange -> {
@@ -194,8 +191,9 @@ public class WidgetPageLoadTests {
      * @return the presentation, to ask what became of it
      */
     private static Presentation present(String path) {
-        ModuleFeedback.Feedback feedback = mock(ModuleFeedback.Feedback.class);
-        when(feedback.constructFeedbackWidgetUrl(any(), anyInt(), anyInt())).thenReturn(base + path);
+        ModuleFeedback.Feedback feedback = Mockito.mock(ModuleFeedback.Feedback.class);
+        Mockito.when(feedback.constructFeedbackWidgetUrl(ArgumentMatchers.any(), ArgumentMatchers.anyInt(), ArgumentMatchers.anyInt()))
+            .thenReturn(base + path);
         CountlyFeedbackWidget survey = new CountlyFeedbackWidget();
         survey.widgetId = path;
         survey.type = FeedbackWidgetType.survey;
