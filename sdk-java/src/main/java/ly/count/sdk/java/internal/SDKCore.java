@@ -226,7 +226,8 @@ public class SDKCore {
     }
 
     /**
-     * Has every module record what is still open, because nothing can be recorded for the current user later.
+     * Has every module record what is still open, because nothing can be recorded for the current user later, or drop it
+     * when the consent for events was removed.
      */
     void finishOpen() {
         modules.forEach((feature, module) -> module.finishOpen());
@@ -413,8 +414,8 @@ public class SDKCore {
     }
 
     /**
-     * Removes the consent for features: ends the views and the session, erases the location and stops the features, each when it
-     * is among them.
+     * Removes the consent for features: ends the views and the session, erases the location, stops the features and drops what
+     * is open that would become an event, each when it is among them.
      *
      * @param config configuration of the running SDK
      * @param noConsent consents to remove
@@ -450,6 +451,9 @@ public class SDKCore {
                 existing.stop(config, true);
                 modules.remove(feature.getIndex());
             }
+        }
+        if ((noConsent & CoreFeature.Events.getIndex()) != 0 && !config.isBackendModeEnabled()) {
+            finishOpen();
         }
     }
 

@@ -6,7 +6,8 @@ import javax.annotation.Nullable;
 /**
  * A model call or a run that an adapter observes, from its start. Whose it is, is settled on the thread that starts it,
  * because the record is often written later, on another thread or while the app serves another user. It is recorded only
- * while the SDK that ran at its start still does, so it never reaches the user of a later start.
+ * while the SDK that ran at its start still does and has the same user, so it never reaches another one, and only when
+ * the consent for events was given all the time.
  */
 public final class AiStartedCall {
 
@@ -15,6 +16,7 @@ public final class AiStartedCall {
     private final String adapterVersion;
     private final String deviceId;
     private final String runId;
+    private final int startedIn;
 
     /**
      * Keeps what was settled at the start.
@@ -24,13 +26,15 @@ public final class AiStartedCall {
      * @param adapterVersion the version of the adapter artifact
      * @param deviceId the device ID in backend mode, {@code null} otherwise
      * @param runId the run ID
+     * @param startedIn the period of the module that the call started in
      */
-    AiStartedCall(@Nonnull ModuleAi module, @Nonnull String adapter, @Nonnull String adapterVersion, @Nullable String deviceId, @Nonnull String runId) {
+    AiStartedCall(@Nonnull ModuleAi module, @Nonnull String adapter, @Nonnull String adapterVersion, @Nullable String deviceId, @Nonnull String runId, int startedIn) {
         this.module = module;
         this.adapter = adapter;
         this.adapterVersion = adapterVersion;
         this.deviceId = deviceId;
         this.runId = runId;
+        this.startedIn = startedIn;
     }
 
     /**
@@ -54,8 +58,9 @@ public final class AiStartedCall {
     }
 
     /**
-     * Has the SDK finish calls that are not recorded yet: when it stops, before its user changes, or when the app dropped
-     * the object that it reads the answer from. Calling this again replaces that object.
+     * Has the SDK finish calls that are not recorded yet: when it stops, before its user changes, when the consent for
+     * events is removed, or when the app dropped the object that it reads the answer from. Calling this again replaces
+     * that object.
      *
      * @param calls the calls, which must not refer to that object themselves
      * @param readByApp the object the app reads the answer from, {@code null} while only the adapter waits for it
@@ -84,7 +89,7 @@ public final class AiStartedCall {
         interaction.deviceId = interaction.deviceId != null ? interaction.deviceId : deviceId;
         interaction.runId = interaction.runId != null ? interaction.runId : runId;
         try {
-            return module.recordInteraction(interaction, adapter, adapter, adapterVersion);
+            return module.recordInteraction(interaction, adapter, adapter, adapterVersion, startedIn);
         } catch (RuntimeException e) {
             AiAdapterCalls.logError(adapter, e);
             return null;
@@ -99,7 +104,7 @@ public final class AiStartedCall {
     public void recordToolCalls(@Nonnull AiToolRun run) {
         run.deviceId = run.deviceId != null ? run.deviceId : deviceId;
         try {
-            module.recordToolCalls(run, adapter, adapter, adapterVersion);
+            module.recordToolCalls(run, adapter, adapter, adapterVersion, startedIn);
         } catch (RuntimeException e) {
             AiAdapterCalls.logError(adapter, e);
         }

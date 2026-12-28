@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import javax.annotation.Nonnull;
@@ -27,10 +28,10 @@ import org.json.JSONObject;
 /**
  * AI observability: records model calls, tool calls and ratings as the four {@code [CLY]_llm_*} events, through the
  * event queue, or in backend mode through the queue of the device ID each call resolves. Every event of one call gets
- * the same time. The events need the events consent, except in backend mode, which leaves the consent of its users to
- * the app, and respect the server's tracking switch; the custom event settings, the event filters and the segmentation
- * limits of the SDK do not apply to their fields, the AI caps do. The number of argument events of a tool call is
- * limited, because the model picks the arguments.
+ * the same time. The events need the events consent from the start of a call to its end, except in backend mode, which
+ * leaves the consent of its users to the app, and respect the server's tracking switch; the custom event settings, the
+ * event filters and the segmentation limits of the SDK do not apply to their fields, the AI caps do. The number of
+ * argument events of a tool call is limited, because the model picks the arguments.
  */
 public class ModuleAi extends ModuleBase {
 
@@ -51,9 +52,12 @@ public class ModuleAi extends ModuleBase {
     private static final Set<String> HOST_TYPES = new HashSet<>(Arrays.asList("vendor_direct", "azure_openai", "gateway", "local_infra", AiValues.UNKNOWN));
     private static final Set<String> BINARY_RATINGS = new HashSet<>(Arrays.asList(AiRating.THUMBS_UP.wireValue, AiRating.THUMBS_DOWN.wireValue));
     static final String PROCESS_DEVICE_ID = UUID.randomUUID().toString();
+    private static final int NO_CONSENT = -1;
 
     private final AtomicBoolean warnedProcessId = new AtomicBoolean(false);
     private final AiOpenCallList openCalls = new AiOpenCallList();
+    // grows when a call that started before can't be recorded any more
+    private final AtomicInteger period = new AtomicInteger();
     volatile Ai aiInterface = null;
     private volatile InternalConfig sdkConfig = null;
     // set once at init and read by whichever app thread records, so they are volatile for that thread to see them
@@ -105,11 +109,43 @@ public class ModuleAi extends ModuleBase {
      * @param adapterVersion the version of the adapter artifact
      * @param deviceId the device ID the app gave, {@code null} for none
      * @param runId the run ID that was given, {@code null} for none
-     * @return the started call
+     * @return the started call, {@code null} while the consent for events is not given
      */
-    @Nonnull
+    @Nullable
     AiStartedCall start(@Nonnull String adapter, @Nonnull String adapterVersion, @Nullable String deviceId, @Nullable String runId) {
-        return new AiStartedCall(this, adapter, adapterVersion, device(deviceId, adapter), runId(runId, adapter));
+        String device = device(deviceId, adapter);
+        String run = runId(runId, adapter);
+        // read after the providers, which are code of the app and can change the consent or the user
+        int startedIn = currentPeriod();
+        if (startedIn == NO_CONSENT) {
+            L.v(TAG + adapter + ", the consent for events is not given, the call is not recorded");
+            return null;
+        }
+        return new AiStartedCall(this, adapter, adapterVersion, device, run, startedIn);
+    }
+
+    /**
+     * The period a call that starts now belongs to. The call is recorded only when it ends in the same one: a new period
+     * begins when the consent for events is removed, when the SDK changes to another user and when it stops.
+     *
+     * @return the period, or {@link #NO_CONSENT} while the consent for events is not given, which backend mode does not need
+     */
+    private int currentPeriod() {
+        // read before the consent, so that a removal on another thread is seen in one of the two
+        int current = period.get();
+        SDKCore core = sdkConfig.sdk;
+        return sdkConfig.isBackendModeEnabled() || core != null && eventsModule(core) != null ? current : NO_CONSENT;
+    }
+
+    /**
+     * The module that takes the events outside backend mode.
+     *
+     * @param core the running SDK
+     * @return the module, {@code null} while the consent for events is not given
+     */
+    @Nullable
+    private static ModuleEvents eventsModule(@Nonnull SDKCore core) {
+        return core.hasConsentForFeature(CoreFeature.Events) ? core.module(ModuleEvents.class) : null;
     }
 
     /**
@@ -134,7 +170,8 @@ public class ModuleAi extends ModuleBase {
     }
 
     /**
-     * Records the calls that are still open.
+     * Records the calls that are still open, or drops them when the consent for events was removed. None of them is
+     * recorded after that, also not one that an adapter did not tell about yet.
      */
     @Override
     protected void finishOpen() {
@@ -145,6 +182,7 @@ public class ModuleAi extends ModuleBase {
                 finish(calls, false);
             }
         }
+        period.incrementAndGet();
     }
 
     /**
@@ -168,15 +206,16 @@ public class ModuleAi extends ModuleBase {
      * @param method the public method or the adapter, for the log
      * @param adapter the name of the adapter, "manual" for the app's own calls
      * @param adapterVersion the version of the adapter artifact, {@code null} for the core's
+     * @param startedIn the period the generation started in, from {@link #currentPeriod()}
      * @return its IDs, {@code null} when nothing was recorded
      */
     @Nullable
-    AiPromptInfo recordInteraction(@Nullable AiInteraction interaction, @Nonnull String method, @Nonnull String adapter, @Nullable String adapterVersion) {
+    AiPromptInfo recordInteraction(@Nullable AiInteraction interaction, @Nonnull String method, @Nonnull String adapter, @Nullable String adapterVersion, int startedIn) {
         if (interaction == null) {
             warn(method, "the interaction is missing, the call is ignored", "w700");
             return null;
         }
-        Call call = call(method, adapter, adapterVersion, interaction.deviceId, interaction.endedAt, runId(interaction.runId, method), interaction.threadId);
+        Call call = call(method, adapter, adapterVersion, startedIn, interaction.deviceId, interaction.endedAt, runId(interaction.runId, method), interaction.threadId);
         List<AiToolCall> tools = tools(interaction.tools, method);
         Map<String, Object> fields = interactionFields(interaction, call, tools);
         String eventId = (String) fields.get("event_id");
@@ -199,8 +238,9 @@ public class ModuleAi extends ModuleBase {
      * @param method the public method or the adapter, for the log
      * @param adapter the name of the adapter, "manual" for the app's own calls
      * @param adapterVersion the version of the adapter artifact, {@code null} for the core's
+     * @param startedIn the period the run started in, from {@link #currentPeriod()}
      */
-    void recordToolCalls(@Nullable AiToolRun run, @Nonnull String method, @Nonnull String adapter, @Nullable String adapterVersion) {
+    void recordToolCalls(@Nullable AiToolRun run, @Nonnull String method, @Nonnull String adapter, @Nullable String adapterVersion, int startedIn) {
         if (run == null) {
             warn(method, "the run is missing, the call is ignored", "w700");
             return;
@@ -215,7 +255,7 @@ public class ModuleAi extends ModuleBase {
             L.d(TAG + method + ", observability level 0 records no tool events");
             return;
         }
-        Call call = call(method, adapter, adapterVersion, run.deviceId, run.endedAt, runId, run.threadId);
+        Call call = call(method, adapter, adapterVersion, startedIn, run.deviceId, run.endedAt, runId, run.threadId);
         record(toolEvents(tools, call, runId, RUN, context(run.agentName, run.workflowName, run.traceId, method)), call);
     }
 
@@ -242,7 +282,7 @@ public class ModuleAi extends ModuleBase {
         if (runId == null) {
             runId = promptId;
         }
-        Call call = call(method, adapter, adapterVersion, feedback.deviceId, null, runId, feedback.threadId);
+        Call call = call(method, adapter, adapterVersion, currentPeriod(), feedback.deviceId, null, runId, feedback.threadId);
         Map<String, Object> fields = envelope(call);
         fields.put("prompt_id", promptId);
         fields.put("parent_event_key", runId.equals(promptId) ? RUN : INTERACTION);
@@ -548,9 +588,13 @@ public class ModuleAi extends ModuleBase {
             }
             return true;
         }
-        ModuleEvents events = core.hasConsentForFeature(CoreFeature.Events) ? core.module(ModuleEvents.class) : null;
+        ModuleEvents events = eventsModule(core);
         if (events == null) {
             L.v(TAG + call.method + ", the consent for events is not given, the call is not recorded");
+            return false;
+        }
+        if (call.startedIn != currentPeriod()) {
+            L.d(TAG + call.method + ", the consent for events was not given for the whole call or the user has changed, nothing is recorded");
             return false;
         }
         boolean recorded = false;
@@ -572,6 +616,7 @@ public class ModuleAi extends ModuleBase {
      * @param method the public method or the adapter
      * @param adapter the name of the adapter
      * @param adapterVersion the version of the adapter artifact, {@code null} for the core's
+     * @param startedIn the period the call started in, from {@link #currentPeriod()}
      * @param deviceId the device ID the call gave
      * @param endedAt the end time the call gave
      * @param runId the run ID
@@ -579,9 +624,9 @@ public class ModuleAi extends ModuleBase {
      * @return the shared values
      */
     @Nonnull
-    private Call call(@Nonnull String method, @Nonnull String adapter, @Nullable String adapterVersion, @Nullable String deviceId, @Nullable Long endedAt, @Nonnull String runId,
-        @Nullable String threadId) {
-        return new Call(method, adapter, adapterVersion, device(deviceId, method), timestamp(endedAt, method), runId, text(threadId, method, true));
+    private Call call(@Nonnull String method, @Nonnull String adapter, @Nullable String adapterVersion, int startedIn, @Nullable String deviceId, @Nullable Long endedAt,
+        @Nonnull String runId, @Nullable String threadId) {
+        return new Call(method, adapter, adapterVersion, startedIn, device(deviceId, method), timestamp(endedAt, method), runId, text(threadId, method, true));
     }
 
     /**
@@ -983,6 +1028,7 @@ public class ModuleAi extends ModuleBase {
         final String method;
         final String adapter;
         final String adapterVersion;
+        final int startedIn;
         final String deviceId;
         final long timestamp;
         final String runId;
@@ -994,15 +1040,17 @@ public class ModuleAi extends ModuleBase {
          * @param method the public method or the adapter
          * @param adapter the name of the adapter
          * @param adapterVersion the version of the adapter artifact, {@code null} for the core's
+         * @param startedIn the period the call started in, from {@link #currentPeriod()}
          * @param deviceId the device ID in backend mode, {@code null} otherwise
          * @param timestamp the time of the events
          * @param runId the run ID
          * @param threadId the conversation, {@code null} for none
          */
-        Call(String method, String adapter, String adapterVersion, String deviceId, long timestamp, String runId, String threadId) {
+        Call(String method, String adapter, String adapterVersion, int startedIn, String deviceId, long timestamp, String runId, String threadId) {
             this.method = method;
             this.adapter = adapter;
             this.adapterVersion = adapterVersion;
+            this.startedIn = startedIn;
             this.deviceId = deviceId;
             this.timestamp = timestamp;
             this.runId = runId;
@@ -1052,7 +1100,7 @@ public class ModuleAi extends ModuleBase {
             }
             L.i("[Ai] recordInteraction");
             try {
-                return ModuleAi.this.recordInteraction(interaction, "recordInteraction", MANUAL, null);
+                return ModuleAi.this.recordInteraction(interaction, "recordInteraction", MANUAL, null, currentPeriod());
             } catch (RuntimeException e) {
                 L.e("[Ai] recordInteraction, an unexpected error was caught: " + e);
                 return null;
@@ -1075,7 +1123,7 @@ public class ModuleAi extends ModuleBase {
             }
             L.i("[Ai] recordToolCalls");
             try {
-                ModuleAi.this.recordToolCalls(run, "recordToolCalls", MANUAL, null);
+                ModuleAi.this.recordToolCalls(run, "recordToolCalls", MANUAL, null, currentPeriod());
             } catch (RuntimeException e) {
                 L.e("[Ai] recordToolCalls, an unexpected error was caught: " + e);
             }

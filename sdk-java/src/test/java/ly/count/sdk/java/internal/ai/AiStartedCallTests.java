@@ -27,7 +27,7 @@ import org.junit.runners.JUnit4;
 
 /**
  * The calls that the adapters observe, from their start to their record: whose they are, and what becomes of the ones
- * that are still open when the SDK stops, its user changes or the app drops the answer.
+ * that are still open when the SDK stops, its user changes, the consent for events is removed or the app drops the answer.
  */
 @RunWith(JUnit4.class)
 public class AiStartedCallTests {
@@ -180,6 +180,125 @@ public class AiStartedCallTests {
 
         Assert.assertEquals(Collections.singletonList("m1 success"), recorded());
         Assert.assertEquals(Collections.emptyList(), open.dropped);
+    }
+
+    /**
+     * A call that no adapter told about when the user changed is not recorded for the next one.
+     */
+    @Test
+    public void aCallThatIsNotKept_isNotRecordedForTheNextUser() {
+        Countly.instance().init(config().setCustomDeviceId("user-1"));
+        AiStartedCall notKept = start();
+
+        Countly.instance().deviceId().changeWithoutMerge("user-2");
+
+        Assert.assertNull(notKept.recordInteraction(call("m1")));
+        Assert.assertNotNull(start().recordInteraction(call("m2").setStatus(AiStatus.SUCCESS)));
+        Assert.assertEquals(Collections.singletonList("m2 success"), recorded());
+        Assert.assertEquals(Collections.emptyList(), sent());
+    }
+
+    /**
+     * An open call is not recorded once the consent for events was removed, also when it is given again before the call
+     * ends. The adapter is told, so that what it observes later gets a new start, and the next call is recorded.
+     */
+    @Test
+    public void aRemovedEventsConsent_dropsTheOpenCalls() {
+        List<String> reasons = new ArrayList<>();
+        Config config = config().setRequiresConsent(true).setLogListener((message, level) -> {
+            if (message.contains("the consent for events was not given for the whole call")) {
+                reasons.add(message);
+            }
+        });
+        config.ai.setObservabilityLevel(1);
+        Countly.instance().init(config);
+        Countly.onConsent(Config.Feature.Events);
+        OpenCall open = new OpenCall(start(), "open");
+        AiStartedCall notKept = start();
+
+        Countly.onConsentRemoval(Config.Feature.Events);
+        Assert.assertEquals(Collections.singletonList(false), open.dropped);
+        Countly.onConsent(Config.Feature.Events);
+
+        Assert.assertNull(open.end());
+        Assert.assertNull(notKept.recordInteraction(call("late")));
+        notKept.recordToolCalls(new AiToolRun(notKept.runId(), Collections.singletonList(new AiToolCall("late"))));
+        Assert.assertEquals(reasons.toString(), 2, reasons.size());
+        Assert.assertNotNull(new OpenCall(start(), "next").end());
+        Assert.assertEquals(Collections.singletonList("next success"), recorded());
+        Assert.assertEquals(Collections.emptyList(), sent());
+    }
+
+    /**
+     * What the user allows begins with the yes: a call that starts before it is not observed.
+     */
+    @Test
+    public void withoutTheEventsConsent_noCallStarts() {
+        Countly.instance().init(config().enableFeatures(Config.Feature.Views).setRequiresConsent(true));
+        Countly.onConsent(Config.Feature.Views);
+        Assert.assertNull(start());
+
+        Countly.onConsent(Config.Feature.Events);
+
+        Assert.assertNotNull(new OpenCall(start(), "m1").end());
+        Assert.assertEquals(Collections.singletonList("m1 success"), recorded());
+    }
+
+    /**
+     * The consent of another feature and a yes that was given already keep a call open.
+     */
+    @Test
+    public void otherConsentChanges_keepACallOpen() {
+        Countly.instance().init(config().enableFeatures(Config.Feature.Views).setRequiresConsent(true));
+        Countly.onConsent(Config.Feature.Events, Config.Feature.Views);
+        OpenCall open = new OpenCall(start(), "m1");
+
+        Countly.onConsentRemoval(Config.Feature.Views);
+        Countly.onConsent(Config.Feature.Events);
+
+        Assert.assertNotNull(open.end());
+        Assert.assertEquals(Collections.emptyList(), open.dropped);
+        Assert.assertEquals(Collections.singletonList("m1 success"), recorded());
+    }
+
+    /**
+     * While the user has not decided about the consent yet, a call is observed like any event: a yes keeps it open and a no
+     * drops it.
+     */
+    @Test
+    public void theDecisionOfTheUser_keepsOrDropsTheOpenCalls() {
+        for (boolean yes : new boolean[] { true, false }) {
+            Countly.instance().init(config().setRequiresConsent(true).enableTempConsentMode());
+            OpenCall open = new OpenCall(start(), "m1");
+
+            if (yes) {
+                Countly.giveAllConsents();
+            } else {
+                Countly.removeAllConsents();
+            }
+
+            Assert.assertEquals(yes ? Collections.emptyList() : Collections.singletonList(false), open.dropped);
+            Assert.assertEquals(yes, open.end() != null);
+            Assert.assertEquals(yes ? Collections.singletonList("m1 success") : Collections.emptyList(), recorded());
+            Assert.assertEquals(yes, start() != null);
+            Countly.instance().halt();
+        }
+    }
+
+    /**
+     * Backend mode leaves the consent of its users to the app, so a change of the SDK's own consent ends no call.
+     */
+    @Test
+    public void backendMode_keepsCallsOpenWhenTheSdksConsentChanges() {
+        Countly.instance().init(backendConfig().setCustomDeviceId("server-1").setRequiresConsent(true));
+        OpenCall open = new OpenCall(start(), "m1");
+
+        Countly.onConsent(Config.Feature.Events);
+        Countly.onConsentRemoval(Config.Feature.Events);
+
+        Assert.assertEquals(Collections.emptyList(), open.dropped);
+        Assert.assertNotNull(open.end());
+        Assert.assertEquals(Collections.singletonMap("server-1", Collections.singletonList(INTERACTION)), AiTestAccess.backendEventKeys());
     }
 
     /**

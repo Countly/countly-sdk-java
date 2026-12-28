@@ -10,7 +10,8 @@ import ly.count.sdk.java.internal.SDKCore;
 
 /**
  * The entry of the Countly AI adapter artifacts (OpenAI, Anthropic, LangChain4j) into the SDK. Apps record through
- * {@code Countly.instance().ai()} instead. Calls made while the SDK does not run are not recorded.
+ * {@code Countly.instance().ai()} instead. Calls made while the SDK does not run or does not have the consent for events
+ * are not recorded.
  */
 public final class AiAdapterCalls {
 
@@ -25,7 +26,7 @@ public final class AiAdapterCalls {
      * @param adapterVersion the version of the adapter artifact, sent as sdk_version
      * @param deviceId the device ID the app gave for the call, {@code null} for none
      * @param runId the run ID the app or the library gave, {@code null} for none
-     * @return the started call, {@code null} while the SDK does not run
+     * @return the started call, {@code null} while the SDK does not run or does not have the consent for events
      */
     @Nullable
     public static AiStartedCall start(@Nonnull String adapter, @Nonnull String adapterVersion, @Nullable String deviceId, @Nullable String runId) {

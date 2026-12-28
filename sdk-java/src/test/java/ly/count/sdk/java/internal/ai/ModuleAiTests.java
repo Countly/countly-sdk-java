@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
@@ -964,6 +965,51 @@ public class ModuleAiTests {
         for (int i = 0; i < infos.size(); i++) {
             Assert.assertEquals(infos.get(i).getRunId(), runIds.get(i));
         }
+    }
+
+    /**
+     * The run ID provider is code of the app and runs inside the call: when it takes the consent away, the call is not
+     * recorded, also when it gives it again. The call of an adapter starts after the provider, so what that changes does
+     * not matter there.
+     */
+    @Test
+    public void aRunIdProviderThatRemovesTheConsent_endsTheCallThatAsksIt() {
+        AtomicInteger asked = new AtomicInteger();
+        Config config = config().setRequiresConsent(true);
+        config.ai.setRunIdProvider(() -> {
+            if (asked.incrementAndGet() < 3) {
+                Countly.onConsentRemoval(Config.Feature.Events);
+                Countly.onConsent(Config.Feature.Events);
+            }
+            return "turn-1";
+        });
+        init(config);
+        Countly.onConsent(Config.Feature.Events);
+
+        Assert.assertNull(ai().recordInteraction(new AiInteraction().setModel("removed")));
+        Assert.assertNotNull(AiAdapterCalls.start("openai", "9.9.9", null, null).recordInteraction(new AiInteraction().setModel("adapter")));
+        Assert.assertNotNull(ai().recordInteraction(new AiInteraction().setModel("direct")));
+
+        Assert.assertEquals(3, asked.get());
+        Assert.assertEquals(Arrays.asList("adapter", "direct"), values(byKey(aiEvents(), INTERACTION), "model"));
+    }
+
+    /**
+     * A call that is being recorded when the run ID provider changes the user is not recorded for the next one.
+     */
+    @Test
+    public void aRunIdProviderThatChangesTheUser_endsTheCallThatAsksIt() {
+        Config config = config().setCustomDeviceId("user-1");
+        config.ai.setRunIdProvider(() -> {
+            Countly.instance().deviceId().changeWithoutMerge("user-2");
+            return "turn-1";
+        });
+        init(config);
+
+        Assert.assertNull(ai().recordInteraction(new AiInteraction().setModel("first")));
+        Assert.assertNotNull(ai().recordInteraction(new AiInteraction().setModel("second")));
+
+        Assert.assertEquals(Collections.singletonList("second"), values(byKey(aiEvents(), INTERACTION), "model"));
     }
 
     /**
