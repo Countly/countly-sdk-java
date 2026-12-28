@@ -4,6 +4,7 @@ import javafx.animation.Animation;
 import javafx.animation.KeyFrame;
 import javafx.animation.PauseTransition;
 import javafx.animation.Timeline;
+import javafx.application.Platform;
 import javafx.concurrent.Worker;
 import javafx.scene.web.WebEngine;
 import javafx.scene.web.WebView;
@@ -345,15 +346,36 @@ class JavaFxWidgetHost implements WidgetWebHost {
         }
 
         // Signalling URLs are not real destinations: navigating to them would replace the widget
-        // with a browser error page.
+        // with a browser error page. Stopping one also ends a load that is still running, and such
+        // a page never reports a finished one: the signal is what says it is there.
+        boolean endsTheLoad = !pageLoaded;
+        pageLoaded = true;
         engine.getLoadWorker().cancel();
 
         if (listener != null) {
             listener.onNavigationStarting(url);
         }
+        if (endsTheLoad) {
+            // Once the engine is done with this navigation: the arrival runs scripts in the page.
+            Platform.runLater(this::onPageArrived);
+        }
     }
 
     private void onLoadStateChanged(Worker.State state) {
+        if (state == Worker.State.SUCCEEDED) {
+            onPageArrived();
+        } else if (state == Worker.State.FAILED && !closed && !pageLoaded && listener != null) {
+            // Only the very first load matters here: later failures are the cancelled signalling
+            // navigations, which are expected.
+            listener.onLoadFailed();
+        }
+    }
+
+    /**
+     * The page is there: its load finished, or it signalled before that. Starts the host's half of
+     * the conversation with it.
+     */
+    private void onPageArrived() {
         if (closed) {
             // The blank page a closed card is navigated away to loads successfully too. Treating that
             // as a page arriving re-installed the bridge, re-told the page its surface and, worst,
@@ -361,31 +383,25 @@ class JavaFxWidgetHost implements WidgetWebHost {
             // and one immortal 3s poll per widget ever shown.
             return;
         }
-        if (state == Worker.State.SUCCEEDED) {
-            pageLoaded = true;
-            fits = 0;
-            installBridge();
-            // The widget's own half of the resize protocol. An NPS page keeps its parent dimensions
-            // null until this message arrives and computes every size from them, so without it
-            // getDeviceSize throws on null and the page reports no size at all: every step is then
-            // drawn at the host's fallback height, which is a scrollbar on the comment step and dead
-            // space on the thanks step. A survey does not need it, because it seeds the same
-            // dimensions from the 'custom' URL parameter itself. The page only accepts the message
-            // when its 'origin' parameter matches, which WidgetUrlBuilder sends.
-            FxSurfaces.notifyPageOfSurface(engine, surface);
-            startWatchingThePage();
-            FxSurfaces.logPageDiagnostics(engine, "JavaFxWidgetHost");
-            WebFontPrefetch.remember(engine);
-            FxSurfaces.repaintBackgroundImagesWhenTheyArrive(engine);
-            if (listener != null) {
-                listener.onPageLoaded();
-            }
-            schedulePlacementFallback();
-        } else if (state == Worker.State.FAILED && !pageLoaded && listener != null) {
-            // Only the very first load matters here: later failures are the cancelled signalling
-            // navigations, which are expected.
-            listener.onLoadFailed();
+        pageLoaded = true;
+        fits = 0;
+        installBridge();
+        // The widget's own half of the resize protocol. An NPS page keeps its parent dimensions
+        // null until this message arrives and computes every size from them, so without it
+        // getDeviceSize throws on null and the page reports no size at all: every step is then
+        // drawn at the host's fallback height, which is a scrollbar on the comment step and dead
+        // space on the thanks step. A survey does not need it, because it seeds the same
+        // dimensions from the 'custom' URL parameter itself. The page only accepts the message
+        // when its 'origin' parameter matches, which WidgetUrlBuilder sends.
+        FxSurfaces.notifyPageOfSurface(engine, surface);
+        startWatchingThePage();
+        FxSurfaces.logPageDiagnostics(engine, "JavaFxWidgetHost");
+        WebFontPrefetch.remember(engine);
+        FxSurfaces.repaintBackgroundImagesWhenTheyArrive(engine);
+        if (listener != null) {
+            listener.onPageLoaded();
         }
+        schedulePlacementFallback();
     }
 
     /**
@@ -511,7 +527,9 @@ class JavaFxWidgetHost implements WidgetWebHost {
     private void scheduleLoadDeadline() {
         PauseTransition deadline = new PauseTransition(loadTimeout);
         deadline.setOnFinished(event -> {
-            if (pageLoaded) {
+            // A page can also post its size as a message, which leaves its load running: a card that
+            // was placed is in front of the user, however long the last image takes.
+            if (pageLoaded || placed) {
                 return;
             }
             UiLog.w("[JavaFxWidgetHost] the widget page did not load within " + loadTimeout.toSeconds()
@@ -551,7 +569,9 @@ class JavaFxWidgetHost implements WidgetWebHost {
             return;
         }
 
-        if (!FxSurfaces.looksLikeWidgetPage(engine)) {
+        // The widget address of a playing campaign redirects to the content page, which carries none
+        // of the widget templates' elements.
+        if (!FxSurfaces.looksLikeWidgetPage(engine) && !FxSurfaces.looksLikeContentPage(engine)) {
             UiLog.w("[JavaFxWidgetHost] reportMissingSize, the document is not a widget page, so the"
                 + " server served something else: treating it as a failed load");
             listener.onLoadFailed();
