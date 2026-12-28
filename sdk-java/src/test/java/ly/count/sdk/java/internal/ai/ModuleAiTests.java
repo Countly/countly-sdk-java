@@ -556,6 +556,18 @@ public class ModuleAiTests {
     }
 
     /**
+     * The names decide who gets a place, also when the map of the app or of the JSON library has another order.
+     */
+    @Test
+    public void theFirstNameInTheAlphabet_getsTheLastPlaceOfTheProviderMetadata() {
+        init(config().setMaxSegmentationValues(1));
+
+        ai().recordInteraction(new AiInteraction().setModel("gpt-4o").setProviderMetadata(map("zone", 1, "usage", 1, "model", 1)));
+
+        assertMetadata("{\"model\":1}");
+    }
+
+    /**
      * A number that is too long to be read back is left out of the provider metadata, and nothing else is.
      */
     @Test

@@ -379,7 +379,8 @@ public final class AiInteraction {
      * <p>
      * They are sent at every observability level, so leave out what your users write. They have the limits of a segmentation,
      * nested values included. While neither the configuration nor the server sets others, names are cut to 128 characters and
-     * texts to 256, and 100 values fit. A list with more values than fit is left out.
+     * texts to 256, and 100 values fit, in the order of their names. The values after that are left out, and a list that does
+     * not fit as a whole is left out too.
      *
      * @param providerMetadata the values, {@code null} for none
      * @return this object, for chaining
