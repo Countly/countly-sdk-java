@@ -320,6 +320,11 @@ public class ModuleUserProfile extends ModuleBase {
             return;
         }
 
+        if (Utils.isNotFinite(value)) {
+            L.w("[ModuleUserProfile] modifyCustomData, the value [" + value + "] of key [" + key + "] is not a finite number, ignoring the modification");
+            return;
+        }
+
         if (!UtilsListingFilters.applyUserPropertyFilter(key, internalConfig.getConfigurationProvider())) {
             L.w("[ModuleUserProfile] modifyCustomData, key [" + key + "] is filtered out by the user property filter of the SDK behavior settings, ignoring the modification");
             return;
@@ -362,7 +367,12 @@ public class ModuleUserProfile extends ModuleBase {
                 L.w("[ModuleUserProfile] setPropertiesInternal, key [" + key + "] is filtered out by the user property filter of the SDK behavior settings, it will not be set");
                 continue;
             }
-            accepted.put(key, entry.getValue());
+            Object value = entry.getValue();
+            if (Utils.isNotFinite(value)) {
+                L.w("[ModuleUserProfile] setPropertiesInternal, the value [" + value + "] of key [" + key + "] is not a finite number, it will not be set");
+                continue;
+            }
+            accepted.put(key, value instanceof Object[] ? Arrays.stream((Object[]) value).filter(item -> !Utils.isNotFinite(item)).toArray() : value);
         }
 
         if (accepted.isEmpty()) {
@@ -555,15 +565,6 @@ public class ModuleUserProfile extends ModuleBase {
     @Override
     protected void onTimer() {
         if (internalConfig.isAutoSendUserProperties()) {
-            saveInternal();
-        }
-    }
-
-    @Override
-    public void deviceIdChanged(String oldDeviceId, boolean withMerge) {
-        super.deviceIdChanged(oldDeviceId, withMerge);
-        L.d("[ModuleUserProfile] deviceIdChanged: oldDeviceId = " + oldDeviceId + ", withMerge = " + withMerge);
-        if (internalConfig.isAutoSendUserProperties() && !withMerge) {
             saveInternal();
         }
     }

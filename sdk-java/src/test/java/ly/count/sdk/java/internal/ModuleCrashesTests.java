@@ -77,6 +77,17 @@ public class ModuleCrashesTests {
     }
 
     /**
+     * JSON has no NaN and no infinity. Such a number is left out of the segmentation of a crash, and the crash is sent.
+     */
+    @Test
+    public void recordHandledException_numbersThatAreNotFinite() {
+        Countly.instance().init(TestUtils.getBaseConfig().enableFeatures(Config.Feature.CrashReporting));
+        Countly.instance().crashes().recordHandledException(new Exception("test"), TestUtils.map("nan", Double.NaN, "infinite", Float.POSITIVE_INFINITY, "level", 3));
+        JSONObject crash = new JSONObject(TestUtils.getCurrentRQ()[0].get("crash"));
+        Assert.assertEquals("{\"level\":3}", crash.getJSONObject("_custom").toString());
+    }
+
+    /**
      * "recordHandledException"
      * Validating that request queue is empty because null is passed as throwable
      * Request queue should not contain one request with crash object

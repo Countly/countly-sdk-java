@@ -25,6 +25,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import java.util.zip.GZIPOutputStream;
+import javax.annotation.Nullable;
 
 /**
  * Utility class
@@ -453,12 +454,12 @@ public class Utils {
 
         for (String key : new ArrayList<>(segments.keySet())) {
             Object value = segments.get(key);
-            if (isValidDataType(value)) {
+            if (isSendable(value)) {
                 continue;
             }
 
             List<Object> items = listItems(value);
-            List<Object> validItems = items.stream().filter(Utils::isValidListItem).collect(Collectors.toList());
+            List<Object> validItems = items.stream().filter(Utils::isSendable).collect(Collectors.toList());
             if (validItems.isEmpty() || validItems.size() < items.size()) {
                 L.w("[Utils] removeInvalidDataFromSegments, In segmentation Data type '" + value + "' of item '" + key + "' isn't valid.");
                 L.recordLogCode("w206");
@@ -493,12 +494,22 @@ public class Utils {
     }
 
     /**
-     * Whether an item of a list can be sent. JSON has no NaN and no infinity, one of them would break the event.
+     * Whether a value can be sent in a segmentation, on its own or as an item of a list.
      *
-     * @param item the item
+     * @param value the value
      * @return true if it is of a valid type and, as a number, finite
      */
-    private static boolean isValidListItem(Object item) {
-        return isValidDataType(item) && (!(item instanceof Number) || Double.isFinite(((Number) item).doubleValue()));
+    private static boolean isSendable(Object value) {
+        return isValidDataType(value) && !isNotFinite(value);
+    }
+
+    /**
+     * Whether a value is a number that JSON does not have. One of them breaks the whole request it is in.
+     *
+     * @param value any value
+     * @return true for NaN and infinity
+     */
+    static boolean isNotFinite(@Nullable Object value) {
+        return value instanceof Double && !Double.isFinite((Double) value) || value instanceof Float && !Float.isFinite((Float) value);
     }
 }

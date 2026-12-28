@@ -83,6 +83,53 @@ public class ModuleUserProfileTests {
     }
 
     /**
+     * What was changed but not saved before a device ID change without merge belongs to the old user, also when the
+     * application sends the user properties itself. Nothing of it waits for the new user.
+     */
+    @Test
+    public void deviceIdChange_withoutMerge_savesTheChangesOfTheOldUser() {
+        for (Config config : new Config[] { TestUtils.getBaseConfig(), TestUtils.getBaseConfig().disableAutoSendUserProperties() }) {
+            TestUtils.createCleanTestState();
+            Countly.instance().init(config);
+            String oldUser = Countly.instance().deviceId().getID();
+            Countly.instance().userProfile().setProperty("color", "red");
+            Countly.instance().userProfile().incrementBy("visits", 2);
+
+            Countly.instance().deviceId().changeWithoutMerge("new_user");
+            Countly.instance().userProfile().setProperty("size", 1);
+            Countly.instance().userProfile().save();
+
+            Assert.assertEquals(Arrays.asList(
+                oldUser + " {color=red, visits={$inc=2}}", "new_user {size=1}"), customPropertiesByUser());
+            Countly.instance().halt();
+        }
+    }
+
+    /**
+     * With merge both IDs are the same user, so what waits is sent under the new ID.
+     */
+    @Test
+    public void deviceIdChange_withMerge_keepsTheChanges() {
+        Countly.instance().init(TestUtils.getBaseConfig());
+        Countly.instance().userProfile().setProperty("color", "red");
+        Countly.instance().deviceId().changeWithMerge("same_user");
+        Countly.instance().userProfile().save();
+
+        Assert.assertEquals(Collections.singletonList("same_user {color=red}"), customPropertiesByUser());
+    }
+
+    /**
+     * @return the custom properties of every queued request with user details, each after its device ID
+     */
+    private static List<String> customPropertiesByUser() {
+        return Arrays.stream(TestUtils.getCurrentRQ())
+            .filter(request -> request.containsKey("user_details"))
+            .map(request -> request.get("device_id") + " "
+                + new TreeMap<>(new JSONObject(request.get("user_details")).getJSONObject("custom").toMap()))
+            .collect(Collectors.toList());
+    }
+
+    /**
      * While consent is required, user properties need the "UserProfiles" consent. Changes made before it is given are
      * ignored, also once it is given, and nothing is sent for them, whichever other consent is given.
      */
@@ -127,6 +174,27 @@ public class ModuleUserProfileTests {
             }
         }
         return found;
+    }
+
+    /**
+     * JSON has no NaN and no infinity. A change with such a number is ignored, an earlier one of the same property stays, and
+     * the other changes are sent.
+     */
+    @Test
+    public void numbersThatAreNotFinite_areIgnored() {
+        Countly.instance().init(TestUtils.getBaseConfig());
+        Countly.instance().userProfile().setProperty("score", 5);
+        Countly.instance().userProfile().setProperty("score", Double.NaN);
+        Countly.instance().userProfile().setProperties(TestUtils.map("infinite", Float.POSITIVE_INFINITY, "plan", "gold"));
+        Countly.instance().userProfile().setProperty("values", new Object[] { 1, Double.NaN });
+        Countly.instance().userProfile().multiply("factor", Double.NaN);
+        Countly.instance().userProfile().saveMax("top", Double.POSITIVE_INFINITY);
+        Countly.instance().userProfile().saveMin("low", Double.NEGATIVE_INFINITY);
+        Countly.instance().userProfile().push("list", Double.NaN);
+        Countly.instance().userProfile().save();
+
+        JSONObject details = new JSONObject(TestUtils.getCurrentRQ()[0].get("user_details"));
+        Assert.assertEquals("{plan=gold, score=5, values=[1]}", new TreeMap<>(details.getJSONObject("custom").toMap()).toString());
     }
 
     /**
