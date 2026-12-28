@@ -1097,7 +1097,8 @@ public class ModuleAi extends ModuleBase {
         int limit = limit(sdkConfig.getConfigurationProvider().getMaxKeyLength(), DEFAULT_KEY_LENGTH);
         String cut = AiValues.truncate(name, limit);
         if (cut.length() < name.length()) {
-            L.w(TAG + method + ", the key [" + name + "] is longer than the key length limit of [" + limit + "], it is truncated to [" + cut + "]");
+            // without the name itself, because the model or the app can put what a user wrote into one
+            L.w(TAG + method + ", a name of [" + name.length() + "] characters is longer than the key length limit of [" + limit + "], it is truncated");
             L.recordLogCode("w201");
         }
         return cut;
@@ -1115,7 +1116,7 @@ public class ModuleAi extends ModuleBase {
         int limit = limit(sdkConfig.getConfigurationProvider().getMaxValueSize(), DEFAULT_VALUE_SIZE);
         String cut = AiValues.truncate(value, limit);
         if (cut.length() < value.length()) {
-            L.w(TAG + method + ", a value of [" + value.length() + "] characters is longer than the value size limit of [" + limit + "], it is truncated to [" + cut + "]");
+            L.w(TAG + method + ", a value of [" + value.length() + "] characters is longer than the value size limit of [" + limit + "], it is truncated");
             L.recordLogCode("w202");
         }
         return cut;

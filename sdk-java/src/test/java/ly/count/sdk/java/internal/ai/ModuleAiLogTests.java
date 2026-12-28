@@ -65,6 +65,30 @@ public class ModuleAiLogTests {
     }
 
     /**
+     * A text or a name that is longer than its limit is cut, and the line about it says only how long it is: the lines can
+     * reach the server.
+     */
+    @Test
+    public void aTextThatIsCut_isNotQuoted() {
+        List<String> all = new CopyOnWriteArrayList<>();
+        Config config = AiTestAccess.eventsConfig(1000).setLogListener((message, level) -> all.add(message));
+        config.ai.setObservabilityLevel(2);
+        Countly.instance().init(config);
+        String text = "my card is 4111 " + String.join("", Collections.nCopies(300, "x"));
+        AiToolCall tool = new AiToolCall("search").setError(text).setArguments(Collections.singletonMap(text, 1));
+
+        ai().recordInteraction(new AiInteraction().setModel("gpt-4o").setError(text).setProviderMetadata(Collections.singletonMap(text, text)).setTools(Collections.singletonList(tool)));
+        ai().recordFeedback(new AiFeedback("run-1", AiRating.THUMBS_DOWN).setComment(text));
+
+        int cuts = 0;
+        for (String line : all) {
+            Assert.assertFalse(line, line.contains("my card is 4111"));
+            cuts += line.contains("of [" + text.length() + "] characters is longer than") ? 1 : 0;
+        }
+        Assert.assertEquals(6, cuts);
+    }
+
+    /**
      * In backend mode the line names the device ID that was given for the call.
      */
     @Test
