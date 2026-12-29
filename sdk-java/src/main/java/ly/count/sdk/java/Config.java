@@ -606,6 +606,8 @@ public class Config {
     /**
      * Add a log callback that will duplicate all logs done by the SDK.
      * For each message you will receive the message string and it's targeted log level.
+     * The callback runs on the thread that logs, which can hold locks of the SDK: it must return quickly, and must neither call
+     * the SDK nor wait for a thread that does.
      *
      * @param logCallback
      * @return Returns the same config object for convenient linking
