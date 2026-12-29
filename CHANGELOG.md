@@ -63,6 +63,7 @@
 * Mitigated an issue where an event that another thread recorded while the SDK was stopping could replace the events that were stored after the next initialization.
 * Mitigated an issue where debug logs showed the content of every stored event. Only the number of events is logged now.
 * Mitigated an issue where events of the previous user could be sent for the new one, when the timer ticked or another thread recorded an event during a device ID change without merge.
+* Mitigated an issue where no more events were recorded when one thread gave the "Events" consent while another one removed it.
 
 ## 26.12.0
 * !! Major breaking change !! New versions of `ly.count.sdk:java` and `ly.count.sdk:java-ui` are published at `https://maven.countly.com` instead of Maven Central. Add the repository once.

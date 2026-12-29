@@ -341,10 +341,13 @@ public class SDKCore {
             return;
         }
 
-        if (tempConsent.get() == TempConsent.OFF) {
-            addConsent(consent);
-        } else if (namesEveryFeature("onConsent", consent)) {
-            onEveryConsentGiven();
+        //a removal on another thread is over then, so it takes nothing away that starts with the new consent
+        synchronized (Countly.instance()) {
+            if (tempConsent.get() == TempConsent.OFF) {
+                addConsent(consent);
+            } else if (namesEveryFeature("onConsent", consent)) {
+                onEveryConsentGiven();
+            }
         }
     }
 
@@ -405,10 +408,12 @@ public class SDKCore {
             return;
         }
 
-        if (tempConsent.get() == TempConsent.OFF) {
-            removeConsent(config, noConsent, true);
-        } else if (namesEveryFeature("onConsentRemoval", noConsent)) {
-            onEveryConsentRemoved();
+        synchronized (Countly.instance()) {
+            if (tempConsent.get() == TempConsent.OFF) {
+                removeConsent(config, noConsent, true);
+            } else if (namesEveryFeature("onConsentRemoval", noConsent)) {
+                onEveryConsentRemoved();
+            }
         }
     }
 
@@ -447,6 +452,10 @@ public class SDKCore {
             if (existing != null) {
                 //first, so nothing that waits for the lock of the module gets into what it empties
                 existing.setStopped();
+                if (existing instanceof ModuleEvents) {
+                    //what another thread recorded since the queue was sent had the consent too
+                    ((ModuleEvents) existing).checkEventQueueToSend(true);
+                }
                 existing.stop(config, true);
                 modules.remove(feature.getIndex());
             }
