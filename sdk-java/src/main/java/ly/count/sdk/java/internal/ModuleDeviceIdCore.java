@@ -155,20 +155,31 @@ public class ModuleDeviceIdCore extends ModuleBase {
             return;
         }
 
+        final SDKCore core = internalConfig.sdk;
         if (!withMerge) {
             if (!internalConfig.isBackendModeEnabled()) {
-                SDKCore.instance.finishOpen();
+                core.finishOpen();
             }
             stopLogGatheringForDeviceIdChange();
-            SDKCore.instance.onUserLeaves();
+            core.onUserLeaves();
         }
 
         final Config.DID old = internalConfig.getDeviceId();
-        internalConfig.storageProvider.setDeviceIdType(type.name());
-        internalConfig.storageProvider.setDeviceID(id);
-        internalConfig.setDeviceId(new Config.DID(type.index, id));
+        final ModuleEvents eventsOfTheOldUser = withMerge ? null : core.module(ModuleEvents.class);
+        if (eventsOfTheOldUser != null) {
+            eventsOfTheOldUser.setDeviceIdOfQueuedEvents(old.id);
+        }
+        try {
+            internalConfig.storageProvider.setDeviceIdType(type.name());
+            internalConfig.storageProvider.setDeviceID(id);
+            internalConfig.setDeviceId(new Config.DID(type.index, id));
 
-        SDKCore.instance.notifyModulesDeviceIdChanged(old.id, withMerge);
+            core.notifyModulesDeviceIdChanged(old.id, withMerge);
+        } finally {
+            if (eventsOfTheOldUser != null) {
+                eventsOfTheOldUser.setDeviceIdOfQueuedEvents(null);
+            }
+        }
     }
 
     /**

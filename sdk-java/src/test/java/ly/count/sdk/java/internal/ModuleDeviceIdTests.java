@@ -1,5 +1,7 @@
 package ly.count.sdk.java.internal;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -8,6 +10,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
@@ -579,6 +583,54 @@ public class ModuleDeviceIdTests {
 
         Assert.assertEquals(2, callCount.get());
         validateDeviceIdWithoutMergeChange(3, TestUtils.DEVICE_ID, false); // there should be 1 began, 1 events request
+    }
+
+    /**
+     * "changeWithoutMerge" while the timer ticks, or events of another thread fill the event queue, right after the new ID is
+     * set or after the old events are sent
+     * the events from before that should be sent under the old ID, whoever sends them, and the ones that come later under the
+     * new one
+     */
+    @Test
+    public void changeWithoutMerge_whileAnotherThreadSendsTheEvents() {
+        String idIsSet = "[ModuleDeviceIdCore] deviceIdChanged";
+        checkEventsSentDuringTheChange(idIsSet, () -> SDKCore.instance.module(ModuleEvents.class).onTimer(), "old_user before", "new_user after", "new_user after");
+        checkEventsSentDuringTheChange(idIsSet, () -> Countly.instance().events().recordEvent("meanwhile"), "old_user before", "old_user meanwhile", "new_user after",
+            "new_user after");
+        checkEventsSentDuringTheChange("[ModuleContent] deviceIdChanged", () -> {
+            Countly.instance().events().recordEvent("meanwhile");
+            Countly.instance().events().recordEvent("meanwhile");
+        }, "old_user before", "new_user meanwhile", "new_user meanwhile", "new_user after", "new_user after");
+    }
+
+    /**
+     * Records an event for a user, has another thread do something in the middle of the change to the next one, and records two
+     * more events, which fill the queue.
+     *
+     * @param line the line of the log at which the other thread runs
+     * @param meanwhile what the other thread does
+     * @param expected the events that should be sent, each with the device ID of its request
+     */
+    private static void checkEventsSentDuringTheChange(String line, Runnable meanwhile, String... expected) {
+        TestUtils.createCleanTestState();
+        TempConsentTestBase.Interruption interruption = new TempConsentTestBase.Interruption(line, meanwhile);
+        Countly.instance().init(TestUtils.getConfigEvents(2).enableFeatures(Config.Feature.Content).setCustomDeviceId("old_user").setLogListener(interruption));
+        Countly.instance().events().recordEvent("before");
+        interruption.armed.set(true);
+
+        Countly.instance().deviceId().changeWithoutMerge("new_user");
+        interruption.waitForItsEnd(20_000);
+        Assert.assertFalse(interruption.armed.get());
+        Countly.instance().events().recordEvent("after");
+        Countly.instance().events().recordEvent("after");
+
+        List<String> sent = new ArrayList<>();
+        for (Map<String, String> request : TestUtils.getCurrentRQ()) {
+            for (Object event : new JSONArray(request.getOrDefault("events", "[]"))) {
+                sent.add(request.get("device_id") + " " + ((JSONObject) event).getString("key"));
+            }
+        }
+        Assert.assertEquals(Arrays.asList(expected), sent);
     }
 
     /**

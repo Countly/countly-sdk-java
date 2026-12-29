@@ -35,6 +35,11 @@ public class ModuleEvents extends ModuleBase {
      * change without merge; its sends wait, so those events go out in one request under that ID.
      */
     private volatile Thread threadEndingEventsOfThePreviousDeviceId = null;
+    /**
+     * The device ID that the queued events belong to while the device ID changes without merge, {@code null} when it is the
+     * current one. Guarded by this module.
+     */
+    private String deviceIdOfQueuedEvents = null;
 
     @Override
     public void init(InternalConfig config) {
@@ -86,8 +91,21 @@ public class ModuleEvents extends ModuleBase {
                 threadEndingEventsOfThePreviousDeviceId = null;
             }
 
-            addEventsToRequestQ(oldDeviceId);
+            synchronized (this) {
+                addEventsToRequestQ(oldDeviceId);
+                deviceIdOfQueuedEvents = null;
+            }
         }
+    }
+
+    /**
+     * Has the queued events sent under a device ID that is not the current one any more, whoever sends them: while the device ID
+     * changes, the timer or an event of another thread that fills the queue can come before {@link #deviceIdChanged}.
+     *
+     * @param deviceId the device ID, {@code null} for the current one
+     */
+    synchronized void setDeviceIdOfQueuedEvents(@Nullable String deviceId) {
+        deviceIdOfQueuedEvents = deviceId;
     }
 
     @Override
@@ -106,7 +124,7 @@ public class ModuleEvents extends ModuleBase {
     /**
      * Moves every queued event into one request.
      *
-     * @param deviceId the device ID the events belong to, {@code null} for the current one
+     * @param deviceId the device ID the events belong to, {@code null} for the one they are recorded under
      */
     synchronized void addEventsToRequestQ(@Nullable String deviceId) {
         L.d("[ModuleEvents] addEventsToRequestQ");
@@ -139,14 +157,15 @@ public class ModuleEvents extends ModuleBase {
     }
 
     /**
-     * @param deviceId the device ID the events belong to, {@code null} for the current one
+     * @param deviceId the device ID the events belong to, {@code null} for the one they are recorded under
      * @return a request with every queued event
      */
     @Nonnull
     private Request eventsRequest(@Nullable String deviceId) {
         Request request = new Request();
-        if (deviceId != null) {
-            request.params.add("device_id", deviceId);
+        String owner = deviceId != null ? deviceId : deviceIdOfQueuedEvents;
+        if (owner != null) {
+            request.params.add("device_id", owner);
         }
         request.params.arr("events").put(eventQueue.getEQ()).add();
         request.own(ModuleEvents.class);
