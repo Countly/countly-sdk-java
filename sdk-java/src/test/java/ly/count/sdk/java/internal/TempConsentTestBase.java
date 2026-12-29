@@ -394,7 +394,7 @@ public class TempConsentTestBase {
         public void LogHappened(String message, Config.LoggingLevel level) {
             if (message.startsWith(line) && armed.compareAndSet(true, false)) {
                 thread.start();
-                waitForItsEnd(500);
+                AiTestAccess.waitUntilDoneOrStuck(thread);
             }
         }
 

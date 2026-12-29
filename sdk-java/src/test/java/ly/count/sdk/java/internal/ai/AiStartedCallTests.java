@@ -934,7 +934,10 @@ public class AiStartedCallTests {
      * @param work what the other thread does
      */
     private void onAnotherThread(Runnable work) {
-        onAnotherThread(work, 300);
+        Thread other = new Thread(work);
+        others.add(other);
+        other.start();
+        AiTestAccess.waitUntilDoneOrStuck(other);
     }
 
     /**
