@@ -350,21 +350,41 @@ public class SDKCore {
      * @param consent consents to add
      */
     public void onConsent(final int consent) {
-        if (!config().requiresConsent()) {
-            L.e("[SDKModules] onConsent() shouldn't be called when Config.requiresConsent() is false");
-            return;
-        }
-
-        //a removal on another thread is over then, so it takes nothing away that starts with the new consent
-        synchronized (Countly.instance()) {
-            if (config == null) {
-                L.d("[SDKCore] onConsent, the SDK was stopped meanwhile, ignoring the call");
-                return;
-            }
+        changeConsentWithLock("onConsent", () -> {
             if (tempConsent.get() == TempConsent.OFF) {
                 addConsent(consent);
             } else if (namesEveryFeature("onConsent", consent)) {
                 onEveryConsentGiven();
+            }
+        });
+    }
+
+    /**
+     * Runs a change of the consent while no other one runs: a removal takes nothing away that starts with a consent that is given
+     * at the same time. A stop does not wait for a change, so what fails because the SDK stops meanwhile is ignored.
+     *
+     * @param call the call of the app, for the log
+     * @param change the change
+     */
+    private void changeConsentWithLock(@Nonnull String call, @Nonnull Runnable change) {
+        InternalConfig running = config;
+        if (running != null && !running.requiresConsent()) {
+            L.e("[SDKModules] " + call + "() shouldn't be called when Config.requiresConsent() is false");
+            return;
+        }
+
+        synchronized (Countly.instance()) {
+            if (stopping || config == null) {
+                L.d("[SDKCore] " + call + ", the SDK is stopping or was stopped meanwhile, ignoring the call");
+                return;
+            }
+            try {
+                change.run();
+            } catch (RuntimeException e) {
+                if (!stopping) {
+                    throw e;
+                }
+                L.d("[SDKCore] " + call + ", the SDK stopped during the call, [" + e + "]");
             }
         }
     }
@@ -421,22 +441,13 @@ public class SDKCore {
      * @param noConsent consents to remove
      */
     public void onConsentRemoval(final InternalConfig config, int noConsent) {
-        if (!config().requiresConsent()) {
-            L.e("[SDKModules] onConsentRemoval() shouldn't be called when Config.requiresConsent() is false");
-            return;
-        }
-
-        synchronized (Countly.instance()) {
-            if (this.config == null) {
-                L.d("[SDKCore] onConsentRemoval, the SDK was stopped meanwhile, ignoring the call");
-                return;
-            }
+        changeConsentWithLock("onConsentRemoval", () -> {
             if (tempConsent.get() == TempConsent.OFF) {
                 removeConsent(config, noConsent, true);
             } else if (namesEveryFeature("onConsentRemoval", noConsent)) {
                 onEveryConsentRemoved();
             }
-        }
+        });
     }
 
     /**

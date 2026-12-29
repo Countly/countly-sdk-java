@@ -375,14 +375,7 @@ public class Countly implements Usage {
      * @param features features to turn on
      */
     public static void onConsent(Config.Feature... features) {
-        if (!isInitialized()) {
-            Log.recordLogCodeWhileNotInitialized("w101");
-        } else {
-            if (cly.L != null) {
-                cly.L.i("[Countly] onConsent: features = " + Arrays.toString(features));
-            }
-            cly.sdk.onConsent(consentFeatureIndexes("onConsent", features));
-        }
+        callIfInitialized("onConsent: features = " + Arrays.toString(features), sdk -> sdk.onConsent(consentFeatureIndexes("onConsent", features)));
     }
 
     /**
@@ -395,19 +388,20 @@ public class Countly implements Usage {
      */
     private static int consentFeatureIndexes(String call, Config.Feature... features) {
         int ftrs = 0;
+        Log logger = cly.L;
         if (features == null || features.length == 0) {
-            if (cly.L != null) {
-                cly.L.w("[Countly] " + call + ", no feature is given, the call does nothing");
-                cly.L.recordLogCode("w402");
+            if (logger != null) {
+                logger.w("[Countly] " + call + ", no feature is given, the call does nothing");
+                logger.recordLogCode("w402");
             }
             return ftrs;
         }
 
         for (Config.Feature f : features) {
             if (f == null) {
-                if (cly.L != null) {
-                    cly.L.w("[Countly] " + call + ", a 'null' feature is given, it is ignored");
-                    cly.L.recordLogCode("w402");
+                if (logger != null) {
+                    logger.w("[Countly] " + call + ", a 'null' feature is given, it is ignored");
+                    logger.recordLogCode("w402");
                 }
                 continue;
             }
@@ -424,14 +418,8 @@ public class Countly implements Usage {
      * @param features features to turn offf
      */
     public static void onConsentRemoval(Config.Feature... features) {
-        if (cly.L != null) {
-            cly.L.i("[Countly] onConsentRemoval: features = " + Arrays.toString(features));
-        }
-        if (!isInitialized()) {
-            Log.recordLogCodeWhileNotInitialized("w101");
-        } else {
-            cly.sdk.onConsentRemoval(cly.sdk.config, consentFeatureIndexes("onConsentRemoval", features));
-        }
+        callIfInitialized("onConsentRemoval: features = " + Arrays.toString(features),
+            sdk -> sdk.onConsentRemoval(sdk.config(), consentFeatureIndexes("onConsentRemoval", features)));
     }
 
     /**
@@ -441,7 +429,12 @@ public class Countly implements Usage {
      * Works only when {@link Config#setRequiresConsent(boolean)} is {@code true}.
      */
     public static void giveAllConsents() {
-        callIfInitialized("giveAllConsents", sdk -> sdk.onConsent(sdk.config().getFeatures1()));
+        callIfInitialized("giveAllConsents", sdk -> {
+            InternalConfig config = sdk.config();
+            if (config != null) {
+                sdk.onConsent(config.getFeatures1());
+            }
+        });
     }
 
     /**
@@ -546,14 +539,17 @@ public class Countly implements Usage {
      * @param call the call on the SDK
      */
     private static void callIfInitialized(String logLine, Consumer<SDKCore> call) {
-        if (!isInitialized()) {
+        //read once, another thread can stop the SDK at any moment
+        SDKCore running = cly.sdk;
+        Log logger = cly.L;
+        if (running == null) {
             Log.recordLogCodeWhileNotInitialized("w101");
             return;
         }
-        if (cly.L != null) {
-            cly.L.i("[Countly] " + logLine);
+        if (logger != null) {
+            logger.i("[Countly] " + logLine);
         }
-        call.accept(cly.sdk);
+        call.accept(running);
     }
 
     /**

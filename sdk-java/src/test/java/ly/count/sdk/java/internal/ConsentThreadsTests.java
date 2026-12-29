@@ -3,6 +3,7 @@ package ly.count.sdk.java.internal;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
@@ -128,6 +129,62 @@ public class ConsentThreadsTests {
 
             Assert.assertNull(thrown.get());
             Assert.assertFalse(Countly.isInitialized());
+        }
+    }
+
+    /**
+     * The SDK stops on another thread in the middle of a change of the consent. The rest of the change has nothing to work with
+     * then, and nothing is thrown into the app.
+     */
+    @Test(timeout = 60_000)
+    public void aStopInTheMiddleOfAChangeOfTheConsent_throwsNothing() {
+        Map<String, Runnable> changes = new LinkedHashMap<>();
+        changes.put("New request ", () -> Countly.onConsent(Config.Feature.Sessions));
+        changes.put("[SessionImpl] endAutomatically", () -> Countly.onConsentRemoval(Config.Feature.Sessions));
+        changes.forEach((line, change) -> {
+            TestUtils.createCleanTestState();
+            TempConsentTestBase.Interruption stop = new TempConsentTestBase.Interruption(line, () -> Countly.instance().stop());
+            Countly.instance().init(TestUtils.getConfigEvents(1000).enableFeatures(Config.Feature.Sessions).setRequiresConsent(true).setLogListener(stop));
+            Countly.onConsent(Config.Feature.Events);
+            if (line.startsWith("[SessionImpl]")) {
+                Countly.onConsent(Config.Feature.Sessions);
+            }
+            stop.armed.set(true);
+
+            change.run();
+            stop.waitForItsEnd(20_000);
+
+            Assert.assertFalse(stop.armed.get());
+            Assert.assertFalse(Countly.isInitialized());
+        });
+    }
+
+    /**
+     * The consent changes while the SDK is stopping and has let go of its modules already. The call is ignored.
+     */
+    @Test(timeout = 60_000)
+    public void aChangeOfTheConsentInTheMiddleOfAStop_isIgnored() {
+        List<Runnable> changes = Arrays.asList(() -> Countly.onConsent(Config.Feature.Sessions), () -> Countly.onConsentRemoval(Config.Feature.Events),
+            Countly::giveAllConsents, Countly::removeAllConsents);
+        for (Runnable change : changes) {
+            TestUtils.createCleanTestState();
+            AtomicReference<Object> thrown = new AtomicReference<>("not called");
+            TempConsentTestBase.Interruption interruption = new TempConsentTestBase.Interruption("[Storage] Waiting for storage tasks to complete", () -> {
+                try {
+                    change.run();
+                    thrown.set(null);
+                } catch (Throwable e) {
+                    thrown.set(e);
+                }
+            });
+            Countly.instance().init(TestUtils.getConfigEvents(1000).enableFeatures(Config.Feature.Sessions).setRequiresConsent(true).setLogListener(interruption));
+            Countly.onConsent(Config.Feature.Events);
+            interruption.armed.set(true);
+
+            Countly.instance().stop();
+            interruption.waitForItsEnd(20_000);
+
+            Assert.assertNull(String.valueOf(thrown.get()), thrown.get());
         }
     }
 
