@@ -8,8 +8,12 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
+import ly.count.sdk.java.internal.ai.AiAdapterCalls;
+import ly.count.sdk.java.internal.ai.AiInteraction;
+import ly.count.sdk.java.internal.ai.AiStartedCall;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.After;
@@ -601,6 +605,40 @@ public class ModuleDeviceIdTests {
             Countly.instance().events().recordEvent("meanwhile");
             Countly.instance().events().recordEvent("meanwhile");
         }, "old_user before", "new_user meanwhile", "new_user meanwhile", "new_user after", "new_user after");
+    }
+
+    /**
+     * Two threads change to the same user, and the one that is faster starts a model call for that user
+     * the other one should not end the call
+     */
+    @Test(timeout = 60_000)
+    public void changeWithoutMerge_onTwoThreads_leavesTheCallsOfTheNewUserOpen() throws InterruptedException {
+        AtomicReference<AiStartedCall> call = new AtomicReference<>();
+        AtomicBoolean armed = new AtomicBoolean(true);
+        Thread faster = new Thread(() -> {
+            Countly.instance().deviceId().changeWithoutMerge("new_user");
+            AiStartedCall started = AiAdapterCalls.start("openai", "1.0.0", null, null);
+            started.keep(dropped -> started.recordInteraction(new AiInteraction().setModel("ended by the change")), null);
+            call.set(started);
+        });
+        // its open work ends before the calls of the AI module
+        SDKCore.testDummyModule = new ModuleBase() {
+            @Override
+            protected void finishOpen() {
+                if (armed.compareAndSet(true, false)) {
+                    faster.start();
+                    AiTestAccess.waitUntilDoneOrStuck(faster);
+                }
+            }
+        };
+        Countly.instance().init(TestUtils.getConfigEvents(1000).setCustomDeviceId("old_user"));
+
+        Countly.instance().deviceId().changeWithoutMerge("new_user");
+        faster.join();
+        Assert.assertNotNull(call.get().recordInteraction(new AiInteraction().setModel("answered")));
+
+        Assert.assertEquals(1, TestUtils.getCurrentEQ().size());
+        Assert.assertEquals("answered", TestUtils.getCurrentEQ().get(0).segmentation.get("model"));
     }
 
     /**

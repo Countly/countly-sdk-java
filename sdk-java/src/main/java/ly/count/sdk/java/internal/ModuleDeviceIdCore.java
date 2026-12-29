@@ -134,9 +134,9 @@ public class ModuleDeviceIdCore extends ModuleBase {
     }
 
     /**
-     * Records what is open before the device ID changes to another user, without the lock that the change holds: a callback of the
-     * app that runs for it can wait for another thread, and it finds the user that the record belongs to. What starts from then
-     * until the change is recorded in the change.
+     * Records what is open before the device ID changes to another user. The callbacks of the app that run for it run before the
+     * change and without the lock: they can wait for another thread, and they find the user that the record belongs to. What
+     * starts from then until the change is recorded in the change.
      *
      * @param id the new device ID, with which nothing happens here when the change will ignore it
      */
@@ -144,13 +144,15 @@ public class ModuleDeviceIdCore extends ModuleBase {
         if (internalConfig.isBackendModeEnabled() || Utils.isEmptyOrNull(id)) {
             return;
         }
-        boolean isAnotherUser;
-        synchronized (Countly.instance()) {
-            isAnotherUser = !id.equals(getIDInternal());
-        }
-        if (isAnotherUser) {
-            internalConfig.sdk.finishOpen();
-        }
+        SDKCore core = internalConfig.sdk;
+        core.callAppAfter(() -> {
+            //one step, so another thread that makes the same change meanwhile leaves nothing of the next user to end here
+            synchronized (Countly.instance()) {
+                if (!id.equals(getIDInternal())) {
+                    core.finishOpen();
+                }
+            }
+        });
     }
 
     /**
