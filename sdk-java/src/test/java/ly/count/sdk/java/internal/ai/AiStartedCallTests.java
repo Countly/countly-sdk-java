@@ -634,8 +634,7 @@ public class AiStartedCallTests {
     }
 
     /**
-     * halt() clears all data: a call that was open is not recorded, also not into an SDK that starts later. The log says
-     * why.
+     * halt() clears all data: a call that was open ends without a record, also in an SDK that starts later. The log says why.
      */
     @Test
     public void halt_forgetsTheOpenCalls() {
@@ -650,7 +649,7 @@ public class AiStartedCallTests {
             OpenCall open = new OpenCall(start(), "m1");
 
             Countly.instance().halt();
-            Assert.assertEquals(Collections.emptyList(), open.dropped);
+            Assert.assertEquals(Collections.singletonList(false), open.dropped);
             Countly.instance().init(config());
             Assert.assertNull(open.end());
 
@@ -658,6 +657,66 @@ public class AiStartedCallTests {
             Assert.assertEquals(reasons.toString(), 1, reasons.size());
             Countly.instance().halt();
         }
+    }
+
+    /**
+     * A call that starts while the SDK stops, or that is kept only after it stopped, ends without a record. Nothing would end it
+     * later, and an adapter that holds it could not go on with the next SDK.
+     */
+    @Test
+    public void aCallThatStartsWhileTheSdkStops_ends() {
+        for (Config config : new Config[] { config(), backendConfig() }) {
+            List<OpenCall> calls = new ArrayList<>();
+            List<AiPromptInfo> told = new ArrayList<>();
+            config.setLogListener((message, level) -> {
+                if (message.startsWith("[SDKCore] Stopping Countly SDK")) {
+                    calls.add(new OpenCall(start(), "m1"));
+                }
+            });
+            config.ai.setPromptCallback(told::add);
+            Countly.instance().init(config);
+            AiStartedCall late = start();
+
+            Countly.instance().stop();
+            calls.add(new OpenCall(late, "m2"));
+            Countly.instance().init(config());
+            calls.add(new OpenCall(late, "m3"));
+
+            Assert.assertEquals(3, calls.size());
+            for (OpenCall call : calls) {
+                Assert.assertEquals(call.model, Collections.singletonList(false), call.dropped);
+            }
+            Assert.assertEquals(Collections.emptyList(), told);
+            Assert.assertEquals(Collections.emptyList(), recorded());
+            Countly.instance().halt();
+        }
+    }
+
+    /**
+     * An adapter can hold calls of an SDK that stopped beside the ones of the running one, and two threads can end them in either
+     * order. A prompt callback runs after all of it.
+     */
+    @Test(timeout = 60_000)
+    public void callsOfTwoSdks_neverWaitForEachOther() throws InterruptedException {
+        Countly.instance().init(config());
+        AiStartedCall before = start();
+        Countly.instance().stop();
+        List<Boolean> hangs = new CopyOnWriteArrayList<>();
+        Config config = config();
+        config.ai.setPromptCallback(info -> hangs.add(onAnotherThread(() -> before.inOnePiece(() -> {
+        }), 5000).isAlive()));
+        Countly.instance().init(config);
+        AiStartedCall after = start();
+
+        before.inOnePiece(() -> {
+            onAnotherThread(() -> after.inOnePiece(() -> before.inOnePiece(() -> {
+            })));
+            after.recordInteraction(call("m1"));
+        });
+        waitForTheOthers();
+
+        Assert.assertEquals(Collections.singletonList(false), hangs);
+        Assert.assertEquals(Collections.singletonList("m1 unknown"), recorded());
     }
 
     /**

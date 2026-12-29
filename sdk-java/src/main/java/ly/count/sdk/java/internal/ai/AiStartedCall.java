@@ -61,7 +61,7 @@ public final class AiStartedCall {
     /**
      * Has the SDK finish calls that are not recorded yet: when it stops, before its user changes, when the consent for
      * events is removed, or when the app dropped the object that it reads the answer from. Calling this again replaces
-     * that object.
+     * that object. When the SDK has stopped since the start, it finishes them at once.
      * <p>
      * A call starts with the first time: when the user or the consent changed since {@link AiAdapterCalls#start}, it belongs to
      * the user of this moment. So call this before the library sends the request.
@@ -75,7 +75,7 @@ public final class AiStartedCall {
                 kept = true;
                 startedIn = module.currentPeriod();
             }
-            module.openCalls().keep(calls, readByApp);
+            module.keep(calls, readByApp);
         });
     }
 
@@ -85,7 +85,7 @@ public final class AiStartedCall {
      * @param calls the calls
      */
     public void forget(@Nonnull AiOpenCalls calls) {
-        module.openCalls().forget(calls);
+        module.forget(calls);
     }
 
     /**

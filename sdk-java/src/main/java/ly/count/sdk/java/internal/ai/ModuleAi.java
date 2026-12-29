@@ -65,10 +65,13 @@ public class ModuleAi extends ModuleBase {
     private final AtomicInteger period = new AtomicInteger();
     // how many of them began on this thread
     private final ThreadLocal<Integer> periodsBegunHere = ThreadLocal.withInitial(() -> 0);
-    // held while an adapter starts or records a call and while the open calls end, but not while a callback of the app runs
-    private final Object lock = new Object();
+    // held while an adapter starts or records a call and while the open calls end, but not while a callback of the app runs. It
+    // is one for all instances, because an adapter can hold calls of an SDK that stopped beside the ones of the running one
+    private static final Object LOCK = new Object();
     // the prompt callbacks that this thread calls once it left the locks, null outside of callAppAfter
-    private final ThreadLocal<List<Runnable>> owedCallbacks = new ThreadLocal<>();
+    private static final ThreadLocal<List<Runnable>> OWED_CALLBACKS = new ThreadLocal<>();
+    // set for good when the SDK stops
+    private volatile boolean ended = false;
     volatile Ai aiInterface = null;
     private volatile InternalConfig sdkConfig = null;
     // set once at init and read by whichever app thread records, so they are volatile for that thread to see them
@@ -141,9 +144,13 @@ public class ModuleAi extends ModuleBase {
      * The period a call that starts now belongs to. The call is recorded only when it ends in the same one: a new period
      * begins when the consent for events is removed, when the SDK changes to another user and when it stops.
      *
-     * @return the period, or {@link #NO_CONSENT} while the consent for events is not given, which backend mode does not need
+     * @return the period, or {@link #NO_CONSENT} while the consent for events is not given, which backend mode does not need,
+     *     and once the SDK stopped
      */
     int currentPeriod() {
+        if (ended) {
+            return NO_CONSENT;
+        }
         // read before the consent, so that a removal on another thread is seen in one of the two
         int current = period.get();
         SDKCore core = sdkConfig.sdk;
@@ -181,13 +188,27 @@ public class ModuleAi extends ModuleBase {
     }
 
     /**
-     * The calls of the adapters that are not recorded yet.
+     * Keeps calls until they are recorded. The ones that come after the SDK stopped end at once, as nothing else ends them. The
+     * caller holds the lock.
      *
-     * @return the list
+     * @param calls the calls
+     * @param readByApp the object the app reads the answer from, {@code null} for none
      */
-    @Nonnull
-    AiOpenCallList openCalls() {
-        return openCalls;
+    void keep(@Nonnull AiOpenCalls calls, @Nullable Object readByApp) {
+        if (ended) {
+            finish(calls, false);
+        } else {
+            openCalls.keep(calls, readByApp);
+        }
+    }
+
+    /**
+     * Forgets calls that are recorded.
+     *
+     * @param calls the calls
+     */
+    void forget(@Nonnull AiOpenCalls calls) {
+        openCalls.forget(calls);
     }
 
     /**
@@ -199,7 +220,7 @@ public class ModuleAi extends ModuleBase {
      */
     public void inOnePiece(@Nonnull Runnable step) {
         callAppAfter(() -> {
-            synchronized (lock) {
+            synchronized (LOCK) {
                 step.run();
             }
         });
@@ -212,16 +233,16 @@ public class ModuleAi extends ModuleBase {
      * @param step the step
      */
     public void callAppAfter(@Nonnull Runnable step) {
-        if (owedCallbacks.get() != null) {
+        if (OWED_CALLBACKS.get() != null) {
             step.run();
             return;
         }
         List<Runnable> callbacks = new ArrayList<>();
-        owedCallbacks.set(callbacks);
+        OWED_CALLBACKS.set(callbacks);
         try {
             step.run();
         } finally {
-            owedCallbacks.remove();
+            OWED_CALLBACKS.remove();
             callbacks.forEach(Runnable::run);
         }
     }
@@ -256,6 +277,21 @@ public class ModuleAi extends ModuleBase {
         inOnePiece(() -> {
             beginPeriod();
             finishCalls();
+        });
+    }
+
+    /**
+     * Drops the calls that are still open: all of them when the data is cleared, else the ones that started while the SDK stopped.
+     * An adapter learns that way that they are over, so what goes on after the next initialization starts anew.
+     *
+     * @param config configuration of the SDK that stops
+     * @param clear whether the data is cleared
+     */
+    @Override
+    public void stop(InternalConfig config, boolean clear) {
+        inOnePiece(() -> {
+            ended = true;
+            dropOpen();
         });
     }
 
@@ -667,7 +703,7 @@ public class ModuleAi extends ModuleBase {
      */
     private boolean record(@Nonnull List<AiEvent> aiEvents, @Nonnull Call call) {
         SDKCore core = sdkConfig.sdk;
-        if (core == null || core.module(ModuleAi.class) != this) {
+        if (ended || core == null) {
             L.d(TAG + call.method + ", the SDK was stopped before the call ended, the call is not recorded");
             return false;
         }
@@ -824,7 +860,7 @@ public class ModuleAi extends ModuleBase {
         if (promptCallback == null) {
             return;
         }
-        List<Runnable> owed = owedCallbacks.get();
+        List<Runnable> owed = OWED_CALLBACKS.get();
         if (owed != null) {
             owed.add(() -> callPromptCallback(info, method));
         } else {
