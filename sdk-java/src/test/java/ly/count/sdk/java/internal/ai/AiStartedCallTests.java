@@ -226,6 +226,35 @@ public class AiStartedCallTests {
     }
 
     /**
+     * The app drops an answer while a change of the user is on its way, and the timer finds it. The call is recorded for the
+     * user who made it, by the change or by the timer.
+     */
+    @Test(timeout = 30_000)
+    public void anAnswerDroppedDuringAChangeOfTheUser_isRecorded() throws InterruptedException {
+        Countly.instance().init(config().setCustomDeviceId("user-1"));
+        Object[] answer = { new Object() };
+        List<OpenCall> calls = new CopyOnWriteArrayList<>();
+        // the first call that the change ends
+        start().keep(dropped -> {
+            answer[0] = null;
+            onAnotherThread(() -> {
+                while (calls.get(0).dropped.isEmpty()) {
+                    System.gc();
+                    AiTestAccess.tick();
+                }
+            }, 2000);
+        }, null);
+        calls.add(new OpenCall(start(), "m1"));
+        calls.get(0).start.keep(calls.get(0), answer[0]);
+
+        Countly.instance().deviceId().changeWithoutMerge("user-2");
+        waitForTheOthers();
+
+        Assert.assertEquals(Collections.singletonList("user-1 m1 incomplete"), sent());
+        Assert.assertEquals(Collections.emptyList(), recorded());
+    }
+
+    /**
      * The library sends the request after the adapter told the SDK about the call. A user change before that comes before the
      * call, which belongs to the next user then.
      */

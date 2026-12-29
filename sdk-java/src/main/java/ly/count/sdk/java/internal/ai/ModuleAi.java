@@ -220,9 +220,7 @@ public class ModuleAi extends ModuleBase {
      */
     @Override
     protected void onTimer() {
-        for (AiOpenCalls calls = openCalls.takeDropped(); calls != null; calls = openCalls.takeDropped()) {
-            finish(calls, true);
-        }
+        inOnePiece(this::finishDropped);
     }
 
     /**
@@ -250,10 +248,10 @@ public class ModuleAi extends ModuleBase {
     }
 
     /**
-     * Ends the calls that are still open.
+     * Ends the calls that are still open. The caller holds the lock.
      */
     private void finishCalls() {
-        onTimer();
+        finishDropped();
         for (int left = openCalls.size(); left > 0; left--) {
             AiOpenCalls calls = openCalls.takeOldest();
             if (calls != null) {
@@ -263,14 +261,24 @@ public class ModuleAi extends ModuleBase {
     }
 
     /**
-     * Has open calls recorded. One that fails keeps no other back.
+     * Ends the calls whose answer the app dropped. The caller holds the lock from before they leave the list, so a change of the
+     * user on another thread finds them there or recorded.
+     */
+    private void finishDropped() {
+        for (AiOpenCalls calls = openCalls.takeDropped(); calls != null; calls = openCalls.takeDropped()) {
+            finish(calls, true);
+        }
+    }
+
+    /**
+     * Has open calls recorded. One that fails keeps no other back. The caller holds the lock.
      *
      * @param calls the calls
      * @param dropped whether the app dropped their answer
      */
     private void finish(@Nonnull AiOpenCalls calls, boolean dropped) {
         try {
-            inOnePiece(() -> calls.finishOpen(dropped));
+            calls.finishOpen(dropped);
         } catch (Throwable e) {
             L.e(TAG + "finish, an open call can't be recorded, [" + e + "]");
         }
