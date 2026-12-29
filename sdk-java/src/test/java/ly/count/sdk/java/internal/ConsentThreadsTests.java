@@ -160,7 +160,8 @@ public class ConsentThreadsTests {
     }
 
     /**
-     * The consent changes while the SDK is stopping and has let go of its modules already. The call is ignored.
+     * The consent changes while the SDK is stopping and has let go of its modules already. The call is ignored: nothing is thrown
+     * into the app, and no request is stored.
      */
     @Test(timeout = 60_000)
     public void aChangeOfTheConsentInTheMiddleOfAStop_isIgnored() {
@@ -179,13 +180,35 @@ public class ConsentThreadsTests {
             });
             Countly.instance().init(TestUtils.getConfigEvents(1000).enableFeatures(Config.Feature.Sessions).setRequiresConsent(true).setLogListener(interruption));
             Countly.onConsent(Config.Feature.Events);
+            int stored = TestUtils.getCurrentRQ().length;
             interruption.armed.set(true);
 
             Countly.instance().stop();
             interruption.waitForItsEnd(20_000);
 
             Assert.assertNull(String.valueOf(thrown.get()), thrown.get());
+            Assert.assertEquals(stored, TestUtils.getTestSDirectory().listFiles((dir, name) -> name.startsWith("[CLY]_request_")).length);
         }
+    }
+
+    /**
+     * What fails during a change of the consent reaches the app as long as the SDK does not stop.
+     */
+    @Test(timeout = 60_000)
+    public void anErrorDuringAChangeOfTheConsent_reachesTheApp() {
+        SDKCore.testDummyModule = new ModuleBase() {
+            @Override
+            protected void dropOpen() {
+                throw new IllegalStateException("broken");
+            }
+        };
+        Countly.instance().init(TestUtils.getConfigEvents(1000).setRequiresConsent(true));
+        Countly.onConsent(Config.Feature.Events);
+
+        IllegalStateException thrown = Assert.assertThrows(IllegalStateException.class, () -> Countly.onConsentRemoval(Config.Feature.Events));
+
+        Assert.assertEquals("broken", thrown.getMessage());
+        Assert.assertTrue(Countly.isInitialized());
     }
 
     /**
