@@ -103,6 +103,35 @@ public class ConsentThreadsTests {
     }
 
     /**
+     * A change of the consent waits for another thread, and the SDK stops meanwhile. There is nothing to change then, and nothing
+     * is thrown into the app.
+     */
+    @Test(timeout = 60_000)
+    public void aChangeOfTheConsentThatWaitsWhileTheSdkStops_isIgnored() throws InterruptedException {
+        Runnable gives = () -> Countly.onConsent(Config.Feature.Sessions);
+        Runnable removes = () -> Countly.onConsentRemoval(Config.Feature.Events);
+        for (Runnable change : Arrays.asList(gives, removes)) {
+            TestUtils.createCleanTestState();
+            Countly.instance().init(TestUtils.getConfigEvents(1000).enableFeatures(Config.Feature.Sessions).setRequiresConsent(true));
+            Countly.onConsent(Config.Feature.Events);
+            AtomicReference<Throwable> thrown = new AtomicReference<>();
+            Thread other = new Thread(change);
+            other.setUncaughtExceptionHandler((thread, error) -> thrown.set(error));
+
+            synchronized (Countly.instance()) {
+                other.start();
+                AiTestAccess.waitUntilDoneOrStuck(other);
+                Assert.assertTrue(other.isAlive());
+                Countly.instance().stop();
+            }
+            other.join();
+
+            Assert.assertNull(thrown.get());
+            Assert.assertFalse(Countly.isInitialized());
+        }
+    }
+
+    /**
      * Starts the SDK with the consent for features.
      *
      * @param interruption what another thread does at a line of the log

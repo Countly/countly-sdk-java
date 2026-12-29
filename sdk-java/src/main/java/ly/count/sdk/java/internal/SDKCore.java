@@ -357,6 +357,10 @@ public class SDKCore {
 
         //a removal on another thread is over then, so it takes nothing away that starts with the new consent
         synchronized (Countly.instance()) {
+            if (config == null) {
+                L.d("[SDKCore] onConsent, the SDK was stopped meanwhile, ignoring the call");
+                return;
+            }
             if (tempConsent.get() == TempConsent.OFF) {
                 addConsent(consent);
             } else if (namesEveryFeature("onConsent", consent)) {
@@ -423,6 +427,10 @@ public class SDKCore {
         }
 
         synchronized (Countly.instance()) {
+            if (this.config == null) {
+                L.d("[SDKCore] onConsentRemoval, the SDK was stopped meanwhile, ignoring the call");
+                return;
+            }
             if (tempConsent.get() == TempConsent.OFF) {
                 removeConsent(config, noConsent, true);
             } else if (namesEveryFeature("onConsentRemoval", noConsent)) {
