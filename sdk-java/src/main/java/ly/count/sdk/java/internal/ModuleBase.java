@@ -170,7 +170,8 @@ public abstract class ModuleBase {
 
     /**
      * Called when nothing can be recorded for the current user later: before the SDK stops and keeps its data, and before
-     * the device ID changes to another user. Record what is still open.
+     * the device ID changes to another user. Record what is still open. It is called twice for a device ID change, first
+     * without a lock of the SDK, so that callbacks of the app can run.
      */
     protected void finishOpen() {
     }

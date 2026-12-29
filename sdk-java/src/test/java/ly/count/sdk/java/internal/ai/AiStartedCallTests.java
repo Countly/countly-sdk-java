@@ -184,6 +184,29 @@ public class AiStartedCallTests {
     }
 
     /**
+     * A device ID that brings no other user keeps a call open: the current one, none, and the first one of the app.
+     */
+    @Test
+    public void aDeviceIdThatBringsNoOtherUser_keepsACallOpen() {
+        for (Config config : new Config[] { config().setCustomDeviceId("user-1"), generatedIdConfig() }) {
+            AiTestAccess.cleanState();
+            Countly.instance().init(config);
+            OpenCall open = new OpenCall(start(), "m1");
+
+            Countly.instance().deviceId().setID("user-1");
+            for (String id : new String[] { "user-1", "", null }) {
+                Countly.instance().deviceId().changeWithoutMerge(id);
+                Countly.instance().deviceId().setID(id);
+            }
+
+            Assert.assertEquals("user-1", Countly.instance().deviceId().getID());
+            Assert.assertNotNull(open.end());
+            Assert.assertEquals(Collections.emptyList(), open.dropped);
+            Assert.assertEquals(Collections.singletonList("m1 success"), recorded());
+        }
+    }
+
+    /**
      * Another thread can change the user at any moment of a record. The change comes before the record or after it, so the
      * events of the call stay together, and with the user who made it.
      */
@@ -368,6 +391,73 @@ public class AiStartedCallTests {
         Assert.assertEquals(Collections.singletonList(true), recordedInTime);
         Assert.assertEquals(Arrays.asList("user-1 m1 incomplete", "user-1 m2 success"), sent());
         Assert.assertEquals("user-2", Countly.instance().deviceId().getID());
+    }
+
+    /**
+     * A change of the user and a stop run the prompt callback for the calls that they end. It still finds the user whose call it
+     * is, and it can wait for another thread that uses the SDK or stops it too.
+     */
+    @Test(timeout = 60_000)
+    public void aThreadThatUsesTheSdkWhileThePromptCallbackRuns_doesNotHang() throws InterruptedException {
+        Runnable stop = () -> Countly.instance().stop();
+        List<Runnable> endings = Arrays.asList(
+            () -> Countly.instance().deviceId().changeWithoutMerge("user-2"),
+            () -> Countly.instance().logout(),
+            stop);
+        for (Runnable ending : endings) {
+            AiTestAccess.cleanState();
+            List<String> seen = new CopyOnWriteArrayList<>();
+            // without a device ID of the app, so that a logout brings another user
+            Config config = generatedIdConfig();
+            config.ai.setPromptCallback(info -> {
+                String user = Countly.instance().deviceId().getID();
+                Thread other = onAnotherThread(ending == stop ? stop : () -> Countly.instance().deviceId().getID(), 5000);
+                seen.add(user + (other.isAlive() ? " waits" : " is done"));
+            });
+            Countly.instance().init(config);
+            String user = Countly.instance().deviceId().getID();
+            new OpenCall(start(), "m1");
+
+            ending.run();
+            waitForTheOthers();
+
+            Assert.assertEquals(Collections.singletonList(user + " is done"), seen);
+            if (ending == stop) {
+                Assert.assertEquals(Collections.singletonList("m1 incomplete"), recorded());
+            } else {
+                Assert.assertEquals(Collections.singletonList(user + " m1 incomplete"), sent());
+            }
+        }
+    }
+
+    /**
+     * A call that the prompt callback of a user change starts belongs to the user whom the SDK still has then. The change ends
+     * it too, and its own callback runs after the change.
+     */
+    @Test
+    public void aCallThatStartsInThePromptCallbackOfAUserChange_belongsToTheUserWhoIsStillThere() {
+        List<Runnable> changes = Arrays.asList(
+            () -> Countly.instance().deviceId().changeWithoutMerge("user-2"),
+            () -> Countly.instance().deviceId().setID("user-2"));
+        for (Runnable change : changes) {
+            AiTestAccess.cleanState();
+            List<String> told = new ArrayList<>();
+            Config config = config().setCustomDeviceId("user-1");
+            config.ai.setPromptCallback(info -> {
+                told.add(Countly.instance().deviceId().getID() + " " + info.getModel());
+                if (info.getModel().equals("m1")) {
+                    new OpenCall(start(), "m2");
+                }
+            });
+            Countly.instance().init(config);
+            new OpenCall(start(), "m1");
+
+            change.run();
+
+            Assert.assertEquals(Arrays.asList("user-1 m1", "user-2 m2"), told);
+            Assert.assertEquals(Arrays.asList("user-1 m1 incomplete", "user-1 m2 incomplete"), sent());
+            Assert.assertEquals(Collections.emptyList(), recorded());
+        }
     }
 
     /**
@@ -649,6 +739,26 @@ public class AiStartedCallTests {
     }
 
     /**
+     * The app can stop the SDK in the prompt callback of a user change. There is no user to change then.
+     */
+    @Test(timeout = 30_000)
+    public void aStopFromThePromptCallbackOfAUserChange_works() {
+        for (boolean clear : new boolean[] { false, true }) {
+            Config config = config().setCustomDeviceId("user-1");
+            config.ai.setPromptCallback(info -> Countly.stop(clear));
+            Countly.instance().init(config);
+            new OpenCall(start(), "m1");
+
+            Countly.instance().deviceId().changeWithoutMerge("user-2");
+
+            Assert.assertFalse(Countly.isInitialized());
+            Assert.assertEquals(clear ? Collections.emptyList() : Collections.singletonList("m1 incomplete"), recorded());
+            Countly.instance().init(config());
+            Countly.instance().halt();
+        }
+    }
+
+    /**
      * The app can change the user in its prompt callback, also while a change records the open calls: the last change
      * decides.
      */
@@ -815,6 +925,16 @@ public class AiStartedCallTests {
     private static Config backendConfig() {
         return new Config(AiTestAccess.SERVER_URL, AiTestAccess.SERVER_APP_KEY, AiTestAccess.storage()).enableBackendMode().disableHealthCheck()
             .disableSdkBehaviorSettingsUpdates().enableFeatures(Config.Feature.Events).setEventQueueSizeToSend(1000);
+    }
+
+    /**
+     * The configuration of an app that gives no device ID.
+     *
+     * @return the configuration
+     */
+    private static Config generatedIdConfig() {
+        return new Config(AiTestAccess.SERVER_URL, AiTestAccess.SERVER_APP_KEY, AiTestAccess.storage()).disableHealthCheck().disableSdkBehaviorSettingsUpdates()
+            .enableFeatures(Config.Feature.Events).setEventQueueSizeToSend(1000);
     }
 
     /**

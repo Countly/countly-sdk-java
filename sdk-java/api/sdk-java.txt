@@ -1796,6 +1796,7 @@ package ly.count.sdk.java.internal.ai {
 
   public class ModuleAi extends ly.count.sdk.java.internal.ModuleBase {
     ctor public ModuleAi();
+    method public void callAppAfter(Runnable);
     method public void inOnePiece(Runnable);
   }
 

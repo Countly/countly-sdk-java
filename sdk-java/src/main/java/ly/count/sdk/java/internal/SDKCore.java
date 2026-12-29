@@ -206,30 +206,44 @@ public class SDKCore {
      * @deprecated use {@link #halt()} instead
      */
     public void stop(final boolean clear) {
+        // an interrupt from before the stop would cut its first wait short
+        boolean interrupted = Thread.interrupted();
+        if (!clear) {
+            // without the lock and while the SDK still works, because this runs callbacks of the app
+            interrupted |= runStopStep("record what is still open", this::finishOpen);
+        }
         synchronized (lockStop) {
-            if (instance == null || config == null) {
-                return;
-            }
-            // an interrupt from before the stop would cut its first wait short
-            boolean interrupted = Thread.interrupted();
-            if (!clear) {
-                interrupted |= runStopStep("record what is still open", this::finishOpen);
-            }
-            // a callback of the app can have stopped the SDK in that step
-            if (config != null) {
+            // a callback of the app or another thread can have stopped the SDK meanwhile
+            if (instance != null && config != null) {
                 interrupted |= stopRunning(clear);
             }
-            if (interrupted) {
-                Thread.currentThread().interrupt();
-            }
+        }
+        if (interrupted) {
+            Thread.currentThread().interrupt();
         }
     }
 
     /**
-     * Has every module record what is still open, because nothing can be recorded for the current user later.
+     * Has every module record what is still open, because nothing can be recorded for the current user later. Callbacks of the
+     * app can run in it, see {@link #callAppAfter(Runnable)}.
      */
     void finishOpen() {
         modules.forEach((feature, module) -> module.finishOpen());
+    }
+
+    /**
+     * Runs a step that holds a lock of the SDK. The callbacks of the app that it leads to run after it, because they could wait
+     * for another thread that needs the lock.
+     *
+     * @param step the step
+     */
+    void callAppAfter(@Nonnull Runnable step) {
+        ModuleAi ai = module(ModuleAi.class);
+        if (ai == null) {
+            step.run();
+        } else {
+            ai.callAppAfter(step);
+        }
     }
 
     /**

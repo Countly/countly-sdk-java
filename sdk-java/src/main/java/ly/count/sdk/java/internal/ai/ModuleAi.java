@@ -67,7 +67,7 @@ public class ModuleAi extends ModuleBase {
     private final ThreadLocal<Integer> periodsBegunHere = ThreadLocal.withInitial(() -> 0);
     // held while an adapter starts or records a call and while the open calls end, but not while a callback of the app runs
     private final Object lock = new Object();
-    // the prompt callbacks that this thread calls once it left the lock, null outside of inOnePiece
+    // the prompt callbacks that this thread calls once it left the locks, null outside of callAppAfter
     private final ThreadLocal<List<Runnable>> owedCallbacks = new ThreadLocal<>();
     volatile Ai aiInterface = null;
     private volatile InternalConfig sdkConfig = null;
@@ -198,6 +198,20 @@ public class ModuleAi extends ModuleBase {
      * @param step the step, which must not run code of the app
      */
     public void inOnePiece(@Nonnull Runnable step) {
+        callAppAfter(() -> {
+            synchronized (lock) {
+                step.run();
+            }
+        });
+    }
+
+    /**
+     * Runs a step that holds a lock of the SDK. The prompt callbacks of what it records run after it, because they are code of
+     * the app and could wait for another thread that needs the lock.
+     *
+     * @param step the step
+     */
+    public void callAppAfter(@Nonnull Runnable step) {
         if (owedCallbacks.get() != null) {
             step.run();
             return;
@@ -205,9 +219,7 @@ public class ModuleAi extends ModuleBase {
         List<Runnable> callbacks = new ArrayList<>();
         owedCallbacks.set(callbacks);
         try {
-            synchronized (lock) {
-                step.run();
-            }
+            step.run();
         } finally {
             owedCallbacks.remove();
             callbacks.forEach(Runnable::run);

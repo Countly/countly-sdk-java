@@ -3,6 +3,7 @@ package ly.count.sdk.java.internal;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import javax.annotation.Nonnull;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
 
@@ -118,9 +119,7 @@ public class ModuleDeviceIdCore extends ModuleBase {
      * @param id device id to change to
      */
     public void login(String id) {
-        synchronized (Countly.instance()) {
-            changeDeviceIdInternal(id, DeviceIdType.DEVELOPER_SUPPLIED, true);
-        }
+        changeWithLock(() -> changeDeviceIdInternal(id, DeviceIdType.DEVELOPER_SUPPLIED, true));
     }
 
     /**
@@ -129,10 +128,48 @@ public class ModuleDeviceIdCore extends ModuleBase {
      * - send corresponding request to server.
      */
     public void logout() {
-        synchronized (Countly.instance()) {
-            Config.DID did = acquireId();
-            changeDeviceIdInternal(did.id, DeviceIdType.fromInt(did.strategy, L), false);
+        Config.DID did = acquireId();
+        finishOpenBeforeChange(did.id);
+        changeWithLock(() -> changeDeviceIdInternal(did.id, DeviceIdType.fromInt(did.strategy, L), false));
+    }
+
+    /**
+     * Records what is open before the device ID changes to another user, without the lock that the change holds: a callback of the
+     * app that runs for it can wait for another thread, and it finds the user that the record belongs to. What starts from then
+     * until the change is recorded in the change.
+     *
+     * @param id the new device ID, with which nothing happens here when the change will ignore it
+     */
+    private void finishOpenBeforeChange(String id) {
+        if (internalConfig.isBackendModeEnabled() || Utils.isEmptyOrNull(id)) {
+            return;
         }
+        boolean isAnotherUser;
+        synchronized (Countly.instance()) {
+            isAnotherUser = !id.equals(getIDInternal());
+        }
+        if (isAnotherUser) {
+            internalConfig.sdk.finishOpen();
+        }
+    }
+
+    /**
+     * Runs a change of the device ID under the lock of the SDK, unless the SDK was stopped since the call of the app began. The
+     * callbacks of the app that the change leads to run after it, without the lock and for the new device ID.
+     *
+     * @param change the change
+     */
+    private void changeWithLock(@Nonnull Runnable change) {
+        SDKCore core = internalConfig.sdk;
+        core.callAppAfter(() -> {
+            synchronized (Countly.instance()) {
+                if (core.config() == null) {
+                    L.d("[ModuleDeviceIdCore] changeWithLock, the SDK was stopped before the device ID changed, ignoring the call");
+                    return;
+                }
+                change.run();
+            }
+        });
     }
 
     /**
@@ -321,9 +358,10 @@ public class ModuleDeviceIdCore extends ModuleBase {
                 }
                 return;
             }
-            synchronized (Countly.instance()) {
-                setIDInternal(newDeviceID);
+            if (getType() == DeviceIdType.DEVELOPER_SUPPLIED) {
+                finishOpenBeforeChange(newDeviceID);
             }
+            changeWithLock(() -> setIDInternal(newDeviceID));
         }
 
         /**
@@ -357,9 +395,7 @@ public class ModuleDeviceIdCore extends ModuleBase {
                 }
                 return;
             }
-            synchronized (Countly.instance()) {
-                changeDeviceIdInternal(id, DeviceIdType.DEVELOPER_SUPPLIED, true);
-            }
+            changeWithLock(() -> changeDeviceIdInternal(id, DeviceIdType.DEVELOPER_SUPPLIED, true));
         }
 
         /**
@@ -376,9 +412,8 @@ public class ModuleDeviceIdCore extends ModuleBase {
                 }
                 return;
             }
-            synchronized (Countly.instance()) {
-                changeDeviceIdInternal(id, DeviceIdType.DEVELOPER_SUPPLIED, false);
-            }
+            finishOpenBeforeChange(id);
+            changeWithLock(() -> changeDeviceIdInternal(id, DeviceIdType.DEVELOPER_SUPPLIED, false));
         }
     }
 }
