@@ -67,8 +67,18 @@ public class ModuleBackendMode extends ModuleBase {
         }
     }
 
+    /**
+     * The number of entries in a segmentation, which the log names instead of its content.
+     *
+     * @param segmentation the segmentation, can be null
+     * @return the number
+     */
+    private static int numberOfEntries(Map<String, Object> segmentation) {
+        return segmentation == null ? 0 : segmentation.size();
+    }
+
     private void recordEventInternal(String deviceID, String key, int count, Double sum, Double dur, Map<String, Object> segmentation, Long timestamp) {
-        L.d(String.format("recordEventInternal: deviceID = %s, key = %s,, count = %d, sum = %f, dur = %f, segmentation = %s, timestamp = %d", deviceID, key, count, sum, dur, segmentation, timestamp));
+        L.d(String.format("recordEventInternal: deviceID = %s, key = %s,, count = %d, sum = %f, dur = %f, segmentation entries = %d, timestamp = %d", deviceID, key, count, sum, dur, numberOfEntries(segmentation), timestamp));
 
         final long recordedAt = validTimestamp(timestamp);
 
@@ -451,7 +461,7 @@ public class ModuleBackendMode extends ModuleBase {
                 return;
             }
 
-            L.i(String.format(":recordView: deviceID = %s, key = %s, segmentation = %s, timestamp = %d", deviceID, name, segmentation, timestamp));
+            L.i(String.format(":recordView: deviceID = %s, key = %s, segmentation entries = %d, timestamp = %d", deviceID, name, numberOfEntries(segmentation), timestamp));
 
             if (deviceID == null || deviceID.isEmpty()) {
                 L.e("[BackendMode] recordView: DeviceID can not be null or empty.");
@@ -485,7 +495,7 @@ public class ModuleBackendMode extends ModuleBase {
                 return;
             }
 
-            L.i(String.format("recordEvent: deviceID = %s, key = %s, count = %d, sum = %f, dur = %f, segmentation = %s, timestamp = %d", deviceID, key, count, sum, dur, segmentation, timestamp));
+            L.i(String.format("recordEvent: deviceID = %s, key = %s, count = %d, sum = %f, dur = %f, segmentation entries = %d, timestamp = %d", deviceID, key, count, sum, dur, numberOfEntries(segmentation), timestamp));
 
             if (deviceID == null || deviceID.isEmpty()) {
                 L.e("[BackendMode] recordEvent: DeviceID can not be null or empty.");

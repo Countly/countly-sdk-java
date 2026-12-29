@@ -37,6 +37,22 @@ public class BackendModeQueueTests {
     }
 
     /**
+     * No line of the log quotes the segmentation of an event or a view.
+     */
+    @Test
+    public void theLog_quotesNoSegmentation() {
+        List<String> lines = new ArrayList<>();
+        Countly.instance().init(TestUtils.getBaseConfig().enableBackendMode().setLogListener((message, level) -> lines.add(message)));
+        Map<String, Object> segmentation = Collections.singletonMap("mail", "secret");
+
+        Countly.instance().backendMode().recordEvent("user-1", "signup", 1, null, null, segmentation, null);
+        Countly.instance().backendMode().recordView("user-1", "welcome", segmentation, null);
+
+        Assert.assertTrue(lines.stream().anyMatch(line -> line.contains("signup") && line.contains("segmentation entries = 1")));
+        Assert.assertTrue(lines.stream().noneMatch(line -> line.contains("secret")));
+    }
+
+    /**
      * An event recorded on another thread while the events of its device are moved into a request is not lost, whether
      * the timer moves them, a full queue or the end of a session.
      */
