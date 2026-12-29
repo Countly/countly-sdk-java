@@ -13,6 +13,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.LockSupport;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
 import ly.count.sdk.java.internal.AiTestAccess;
@@ -267,6 +268,85 @@ public class AiStartedCallTests {
 
         Assert.assertEquals(Collections.singletonList("user-1 m1 success"), sent());
         Assert.assertEquals(Collections.emptyList(), open.dropped);
+    }
+
+    /**
+     * The same for the tools that a framework runs: all of them belong to the user who was there when the record began.
+     */
+    @Test(timeout = 30_000)
+    public void aChangeOfTheUserWhileToolCallsAreRecorded_waitsForAllOfThem() throws InterruptedException {
+        Config config = config().setCustomDeviceId("user-1");
+        config.ai.setObservabilityLevel(1);
+        Countly.instance().init(atTheLine(config, "[ModuleEvents] recordAiEvents, Recording event", () -> Countly.instance().deviceId().changeWithoutMerge("user-2")));
+        AiStartedCall started = start();
+
+        started.recordToolCalls(new AiToolRun(started.runId(), Arrays.asList(new AiToolCall("first"), new AiToolCall("second"))));
+        waitForTheOthers();
+
+        Assert.assertEquals(Arrays.asList("user-1 null unknown", "user-1 null unknown"), sent());
+        Assert.assertEquals(Collections.emptyList(), recorded());
+    }
+
+    /**
+     * A change of the user can be the first to find that the app dropped an answer. The adapter is told that it did.
+     */
+    @Test(timeout = 30_000)
+    public void aDroppedAnswerThatAChangeOfTheUserFinds_endsAsDropped() {
+        Countly.instance().init(config().setCustomDeviceId("user-1"));
+        Object[] answer = { new Object() };
+        OpenCall open = new OpenCall(start(), "m1");
+        open.start.keep(open, answer[0]);
+        WeakReference<Object> readByApp = new WeakReference<>(answer[0]);
+        answer[0] = null;
+        while (readByApp.get() != null) {
+            System.gc();
+        }
+        // the collector tells the SDK a moment after the object is gone
+        LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(300));
+
+        Countly.instance().deviceId().changeWithoutMerge("user-2");
+
+        Assert.assertEquals(Collections.singletonList(true), open.dropped);
+        Assert.assertEquals(Collections.singletonList("user-1 m1 incomplete"), sent());
+    }
+
+    /**
+     * The prompt callback of the app can record a call too, which has a prompt callback of its own.
+     */
+    @Test(timeout = 30_000)
+    public void aPromptCallbackThatRecordsACall_isCalledForThatOneToo() {
+        List<String> told = new ArrayList<>();
+        Config config = config();
+        config.ai.setPromptCallback(info -> {
+            told.add(info.getModel());
+            if (told.size() < 3) {
+                start().recordInteraction(call("m" + (told.size() + 1)));
+            }
+        });
+        Countly.instance().init(config);
+
+        start().recordInteraction(call("m1"));
+
+        Assert.assertEquals(Arrays.asList("m1", "m2", "m3"), told);
+    }
+
+    /**
+     * A step of an adapter fails after it recorded a call. The app is still told about that one.
+     */
+    @Test(timeout = 30_000)
+    public void aStepThatFailsAfterARecord_stillRunsThePromptCallback() {
+        List<String> told = new ArrayList<>();
+        Config config = config();
+        config.ai.setPromptCallback(info -> told.add(info.getModel()));
+        Countly.instance().init(config);
+        AiStartedCall started = start();
+
+        Assert.assertThrows(IllegalStateException.class, () -> started.inOnePiece(() -> {
+            started.recordInteraction(call("m1"));
+            throw new IllegalStateException("the step fails");
+        }));
+
+        Assert.assertEquals(Collections.singletonList("m1"), told);
     }
 
     /**
