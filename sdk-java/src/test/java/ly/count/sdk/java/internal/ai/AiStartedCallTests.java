@@ -276,6 +276,33 @@ public class AiStartedCallTests {
     }
 
     /**
+     * The same while the run ID provider of the app runs: the call goes to the next user. It is not recorded when the other
+     * thread takes the consent away.
+     */
+    @Test(timeout = 30_000)
+    public void aChangeOnAnotherThreadWhileTheRunIdProviderRuns_doesNotLoseTheCall() throws InterruptedException {
+        for (boolean takesTheConsent : new boolean[] { false, true }) {
+            AiTestAccess.cleanState();
+            Config config = config().setCustomDeviceId("user-1").setRequiresConsent(takesTheConsent);
+            config.ai.setRunIdProvider(() -> {
+                onAnotherThread(takesTheConsent ? () -> Countly.onConsentRemoval(Config.Feature.Events) : () -> Countly.instance().deviceId().changeWithoutMerge("user-2"), 5000);
+                return "run-1";
+            });
+            Countly.instance().init(config);
+            if (takesTheConsent) {
+                Countly.onConsent(Config.Feature.Events);
+            }
+
+            AiPromptInfo info = Countly.instance().ai().recordInteraction(call("m1"));
+            waitForTheOthers();
+
+            Assert.assertEquals(takesTheConsent, info == null);
+            Assert.assertEquals(takesTheConsent ? Collections.emptyList() : Collections.singletonList("m1 unknown"), recorded());
+            Assert.assertEquals(Collections.emptyList(), sent());
+        }
+    }
+
+    /**
      * What the user allows begins with the yes, also for a call that the app records itself: one that it tells before that is
      * not recorded, although the consent is there when its events are ready.
      */

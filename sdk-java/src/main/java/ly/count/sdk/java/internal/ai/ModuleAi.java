@@ -63,6 +63,8 @@ public class ModuleAi extends ModuleBase {
     private final AiOpenCallList openCalls = new AiOpenCallList();
     // grows when a call that started before can't be recorded any more
     private final AtomicInteger period = new AtomicInteger();
+    // how many of them began on this thread
+    private final ThreadLocal<Integer> periodsBegunHere = ThreadLocal.withInitial(() -> 0);
     // held while an adapter starts or records a call and while the open calls end, but not while a callback of the app runs
     private final Object lock = new Object();
     // the prompt callbacks that this thread calls once it left the lock, null outside of inOnePiece
@@ -149,6 +151,25 @@ public class ModuleAi extends ModuleBase {
     }
 
     /**
+     * The period of a call that the app records itself. The call is over when the app tells it, so a change of the user or of
+     * the consent on another thread does not end it: it goes to the user of the moment it is queued in. Only a provider of the
+     * app, which runs inside the call and on its thread, can still end it.
+     *
+     * @return the period, or {@link #NO_CONSENT} while the consent for events is not given
+     */
+    private int currentPeriodOfThisThread() {
+        return currentPeriod() == NO_CONSENT ? NO_CONSENT : periodsBegunHere.get();
+    }
+
+    /**
+     * Begins a period: no call that started before can be recorded any more.
+     */
+    private void beginPeriod() {
+        period.incrementAndGet();
+        periodsBegunHere.set(periodsBegunHere.get() + 1);
+    }
+
+    /**
      * The module that takes the events outside backend mode.
      *
      * @param core the running SDK
@@ -212,7 +233,7 @@ public class ModuleAi extends ModuleBase {
     protected void finishOpen() {
         inOnePiece(() -> {
             finishCalls();
-            period.incrementAndGet();
+            beginPeriod();
         });
     }
 
@@ -223,7 +244,7 @@ public class ModuleAi extends ModuleBase {
     @Override
     protected void dropOpen() {
         inOnePiece(() -> {
-            period.incrementAndGet();
+            beginPeriod();
             finishCalls();
         });
     }
@@ -262,7 +283,7 @@ public class ModuleAi extends ModuleBase {
      * @param method the public method or the adapter, for the log
      * @param adapter the name of the adapter, "manual" for the app's own calls
      * @param adapterVersion the version of the adapter artifact, {@code null} for the core's
-     * @param startedIn the period the generation started in, from {@link #currentPeriod()}
+     * @param startedIn the period the generation started in, as {@link #call} needs it
      * @return its IDs, {@code null} when nothing was recorded
      */
     @Nullable
@@ -294,7 +315,7 @@ public class ModuleAi extends ModuleBase {
      * @param method the public method or the adapter, for the log
      * @param adapter the name of the adapter, "manual" for the app's own calls
      * @param adapterVersion the version of the adapter artifact, {@code null} for the core's
-     * @param startedIn the period the run started in, from {@link #currentPeriod()}
+     * @param startedIn the period the run started in, as {@link #call} needs it
      */
     void recordToolCalls(@Nullable AiToolRun run, @Nonnull String method, @Nonnull String adapter, @Nullable String adapterVersion, int startedIn) {
         if (run == null) {
@@ -338,7 +359,7 @@ public class ModuleAi extends ModuleBase {
         if (runId == null) {
             runId = promptId;
         }
-        Call call = call(method, adapter, adapterVersion, currentPeriod(), feedback.deviceId, null, runId, feedback.threadId);
+        Call call = call(method, adapter, adapterVersion, currentPeriodOfThisThread(), feedback.deviceId, null, runId, feedback.threadId);
         Map<String, Object> fields = envelope(call);
         fields.put("prompt_id", promptId);
         fields.put("parent_event_key", runId.equals(promptId) ? RUN : INTERACTION);
@@ -654,14 +675,14 @@ public class ModuleAi extends ModuleBase {
     }
 
     /**
-     * What every event of one record call shares. A call that the app records itself is over when the app tells it, so a user
-     * change on another thread does not end it: it goes to the user of the moment it is recorded in. Only a provider of the
-     * app, which runs inside the call, can still end it.
+     * What every event of one record call shares. The provider of the device ID runs first: it is code of the app, which can
+     * change the consent or the user.
      *
      * @param method the public method or the adapter
      * @param adapter the name of the adapter
      * @param adapterVersion the version of the adapter artifact, {@code null} for the core's
-     * @param startedIn the period the call started in, from {@link #currentPeriod()}
+     * @param startedIn the period the call started in, from {@link #currentPeriodOfThisThread()} for the app's own calls and
+     *     from {@link #currentPeriod()} for the ones of an adapter
      * @param deviceId the device ID the call gave
      * @param endedAt the end time the call gave
      * @param runId the run ID
@@ -672,7 +693,8 @@ public class ModuleAi extends ModuleBase {
     private Call call(@Nonnull String method, @Nonnull String adapter, @Nullable String adapterVersion, int startedIn, @Nullable String deviceId, @Nullable Long endedAt,
         @Nonnull String runId, @Nullable String threadId) {
         String device = device(deviceId, method);
-        boolean goesOn = startedIn != NO_CONSENT && startedIn == currentPeriod();
+        int now = MANUAL.equals(adapter) ? currentPeriodOfThisThread() : currentPeriod();
+        boolean goesOn = startedIn != NO_CONSENT && startedIn == now;
         return new Call(method, adapter, adapterVersion, goesOn, device, timestamp(endedAt, method), runId, text(threadId, method, true));
     }
 
@@ -1234,7 +1256,7 @@ public class ModuleAi extends ModuleBase {
             }
             try {
                 L.i("[Ai] recordInteraction, interaction:[" + interaction + "]");
-                return ModuleAi.this.recordInteraction(interaction, "recordInteraction", MANUAL, null, currentPeriod());
+                return ModuleAi.this.recordInteraction(interaction, "recordInteraction", MANUAL, null, currentPeriodOfThisThread());
             } catch (RuntimeException e) {
                 L.e("[Ai] recordInteraction, an unexpected error was caught: " + e);
                 return null;
@@ -1257,7 +1279,7 @@ public class ModuleAi extends ModuleBase {
             }
             try {
                 L.i("[Ai] recordToolCalls, run:[" + run + "]");
-                ModuleAi.this.recordToolCalls(run, "recordToolCalls", MANUAL, null, currentPeriod());
+                ModuleAi.this.recordToolCalls(run, "recordToolCalls", MANUAL, null, currentPeriodOfThisThread());
             } catch (RuntimeException e) {
                 L.e("[Ai] recordToolCalls, an unexpected error was caught: " + e);
             }
