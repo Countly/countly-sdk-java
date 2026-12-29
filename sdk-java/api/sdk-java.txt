@@ -798,7 +798,7 @@ package ly.count.sdk.java.internal {
   public class ModuleBackendMode extends ly.count.sdk.java.internal.ModuleBase {
     ctor public ModuleBackendMode();
     method public void disableModule();
-    method public void recordAiEvent(String!, String!, Map<String!,Object!>!, long);
+    method public boolean recordAiEvents(String, List<ly.count.sdk.java.internal.ai.AiEvent!>, long);
     method public void recordExceptionInternal(String!, String!, String!, Map<String!,Object!>!, Map<String!,String!>!, Long!);
     method protected Map<String!,Object!>! removeInvalidDataFromSegments(Map<String!,Object!>!);
     field protected boolean disabledModule;

@@ -2,11 +2,16 @@ package ly.count.sdk.java.internal;
 
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import javax.annotation.Nonnull;
+import ly.count.sdk.java.internal.ai.AiEvent;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -67,36 +72,47 @@ public class ModuleBackendMode extends ModuleBase {
 
         final long recordedAt = validTimestamp(timestamp);
 
-        queueEvent(deviceID, buildEventJSONObject(key, count, sum, dur, removeInvalidDataFromSegments(segmentation), recordedAt));
+        queueEvents(deviceID, Collections.singletonList(buildEventJSONObject(key, count, sum, dur, removeInvalidDataFromSegments(segmentation), recordedAt)));
     }
 
     /**
-     * Adds an event to the queue of its device ID, and moves every queue into requests when they hold enough events.
+     * Adds events to the queue of their device ID as one piece, and moves every queue into requests when they hold enough
+     * events with all of them in it.
      *
      * @param deviceID the device ID
-     * @param event the event
+     * @param events the events
+     * @return {@code false} when the SDK sent its queues for the last time since the call began, and the events are ignored
      */
-    private synchronized void queueEvent(String deviceID, JSONObject event) {
-        eventQueues.computeIfAbsent(deviceID, id -> new JSONArray()).put(event);
-        ++eventQSize;
+    private synchronized boolean queueEvents(@Nonnull String deviceID, @Nonnull List<JSONObject> events) {
+        if (comesTooLate("[BackendMode] queueEvents")) {
+            return false;
+        }
+        JSONArray queue = eventQueues.computeIfAbsent(deviceID, id -> new JSONArray());
+        events.forEach(queue::put);
+        eventQSize += events.size();
 
         if (eventQSize >= internalConfig.getConfigurationProvider().getEventQueueSizeThreshold()) {
             addEventsToRequestQ();
         }
+        return true;
     }
 
     /**
-     * Adds an event of the AI module to the queue of its device ID, with its segmentation as given, nested JSON
+     * Records the events of one call of the AI module, all or none of them, with their segmentation as given, nested JSON
      * objects included.
      *
-     * @param deviceID the device ID the event goes under
-     * @param key the event key
-     * @param segmentation the segmentation
-     * @param timestamp the time of the event in milliseconds
+     * @param deviceID the device ID the events go under
+     * @param aiEvents the events, in their order
+     * @param timestamp the time of the events in milliseconds
+     * @return {@code true} when the events were queued
      */
-    public void recordAiEvent(String deviceID, String key, Map<String, Object> segmentation, long timestamp) {
-        L.d("[BackendMode] recordAiEvent: deviceID = " + deviceID + ", key = " + key);
-        queueEvent(deviceID, buildEventJSONObject(key, 1, null, null, segmentation, timestamp));
+    public boolean recordAiEvents(@Nonnull String deviceID, @Nonnull List<AiEvent> aiEvents, long timestamp) {
+        List<JSONObject> events = new ArrayList<>(aiEvents.size());
+        for (AiEvent event : aiEvents) {
+            L.d("[BackendMode] recordAiEvents: deviceID = " + deviceID + ", key = " + event.key());
+            events.add(buildEventJSONObject(event.key(), 1, null, null, event.segmentation(), timestamp));
+        }
+        return queueEvents(deviceID, events);
     }
 
     private void sessionBeginInternal(String deviceID, Map<String, String> metrics, Map<String, String> location, Long timestamp) {
@@ -363,6 +379,15 @@ public class ModuleBackendMode extends ModuleBase {
 
         eventQSize = 0;
         eventQueues.clear();
+    }
+
+    /**
+     * Moves the last queued events into requests, because the SDK stops. What is recorded later is ignored, as nothing would
+     * send it: so a call that another thread records meanwhile is sent whole or not at all.
+     */
+    synchronized void addLastEventsToRequestQ() {
+        addEventsToRequestQ();
+        setStopped();
     }
 
     private void addRequestToRequestQ(Request request) {

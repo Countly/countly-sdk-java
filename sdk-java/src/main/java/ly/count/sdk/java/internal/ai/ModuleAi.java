@@ -639,10 +639,7 @@ public class ModuleAi extends ModuleBase {
             if (backendMode == null) {
                 return false;
             }
-            for (AiEvent event : aiEvents) {
-                backendMode.recordAiEvent(call.deviceId, event.key(), event.segmentation(), call.timestamp);
-            }
-            return true;
+            return backendMode.recordAiEvents(call.deviceId, aiEvents, call.timestamp);
         }
         ModuleEvents events = eventsModule(core);
         if (events == null) {

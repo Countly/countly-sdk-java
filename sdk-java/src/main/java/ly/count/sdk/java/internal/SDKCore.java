@@ -297,7 +297,7 @@ public class SDKCore {
         ModuleBackendMode backendMode = module(ModuleBackendMode.class);
         if (backendMode != null && networking instanceof DefaultNetworking) {
             int timeoutSeconds = Math.max(config.getNetworkConnectionTimeout(), config.getNetworkReadTimeout());
-            ((DefaultNetworking) networking).sendLastRequests(config, backendMode::addEventsToRequestQ, timeoutSeconds * 1000L);
+            ((DefaultNetworking) networking).sendLastRequests(config, backendMode::addLastEventsToRequestQ, timeoutSeconds * 1000L);
         }
     }
 
