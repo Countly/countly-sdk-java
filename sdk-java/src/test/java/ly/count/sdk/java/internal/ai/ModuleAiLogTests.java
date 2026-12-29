@@ -102,6 +102,38 @@ public class ModuleAiLogTests {
     }
 
     /**
+     * Backend mode has queues of its own. No line about them quotes a text, also when the request queue is full and drops the
+     * oldest request. Only the lines about a request that is being sent show it as it is.
+     */
+    @Test
+    public void backendMode_quotesNoTextOfAQueuedEvent() {
+        List<String> quoting = new CopyOnWriteArrayList<>();
+        List<String> drops = new CopyOnWriteArrayList<>();
+        Config config = new Config("http://127.0.0.1:1", AiTestAccess.SERVER_APP_KEY, AiTestAccess.storage()).enableBackendMode().disableHealthCheck()
+            .disableSdkBehaviorSettingsUpdates().enableFeatures(Config.Feature.Events).setEventQueueSizeToSend(1).setRequestQueueMaxSize(1);
+        config.setLogListener((message, level) -> {
+            if (message.contains("request queue is full")) {
+                drops.add(message);
+            }
+            // a request holds its values URL encoded
+            String decoded = message.replace('+', ' ').replace("%20", " ");
+            if (TEXTS.stream().anyMatch(decoded::contains) && !message.startsWith("[Networking]") && !message.startsWith("[network]")) {
+                quoting.add(message);
+            }
+        });
+        config.ai.setObservabilityLevel(2);
+        Countly.instance().init(config);
+
+        for (int i = 0; i < 2; i++) {
+            Assert.assertNotNull(ai().recordInteraction(interactionWithTexts()));
+            ai().recordFeedback(new AiFeedback("run-2", AiRating.THUMBS_DOWN).setComment("comment text"));
+        }
+
+        Assert.assertEquals(Collections.emptyList(), quoting);
+        Assert.assertFalse(drops.isEmpty());
+    }
+
+    /**
      * The options are logged when the SDK starts, and code of the app only as given or not.
      */
     @Test

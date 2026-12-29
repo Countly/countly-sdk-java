@@ -317,7 +317,8 @@ public class ModuleBackendMode extends ModuleBase {
         jsonObject.put("hour", hour);
         jsonObject.put("timestamp", timestamp);
 
-        L.d(String.format("buildEventJSONObject: jsonObject = %s", jsonObject));
+        // without what is in it: an event can hold what a user wrote
+        L.d("[BackendMode] buildEventJSONObject: key = " + key + ", timestamp = " + timestamp);
 
         return jsonObject;
     }
@@ -396,7 +397,7 @@ public class ModuleBackendMode extends ModuleBase {
         synchronized (core.lockBRQStorage) {
             L.d("[BackendMode] addRequestToRequestQ");
             if (internalConfig.getConfigurationProvider().getRequestQueueMaxSize() == core.requestQueueMemory.size()) {
-                L.d("[BackendMode] addRequestToRequestQ: In Memory request queue is full, dropping oldest request: " + request.params.toString());
+                L.d("[BackendMode] addRequestToRequestQ: In Memory request queue is full, dropping the oldest request");
                 core.requestQueueMemory.remove();
             }
 

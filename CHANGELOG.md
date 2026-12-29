@@ -61,7 +61,7 @@
 * Mitigated an issue where "getQueueSize" of backend mode threw an exception into the app after the SDK had stopped.
 * Mitigated an issue where SDK log gathering could send the remaining log lines late, or lose the oldest ones, when a batch was sent at the moment the next one was prepared.
 * Mitigated an issue where an event that another thread recorded while the SDK was stopping could replace the events that were stored after the next initialization.
-* Mitigated an issue where debug logs showed the content of every stored event. Only the number of events is logged now.
+* Mitigated an issue where debug logs showed the content of every stored event, and in backend mode the content of every recorded one.
 * Mitigated an issue where events of the previous user could be sent for the new one, when the timer ticked or another thread recorded an event during a device ID change without merge.
 * Mitigated an issue where no more events were recorded when one thread gave the "Events" consent while another one removed it.
 
