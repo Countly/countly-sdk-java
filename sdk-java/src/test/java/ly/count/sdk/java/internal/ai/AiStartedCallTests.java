@@ -99,6 +99,27 @@ public class AiStartedCallTests {
     }
 
     /**
+     * A blank device ID names nobody, so the call goes to the user of its start. The provider is not asked again: the thread that
+     * ends the call can serve another user by then.
+     */
+    @Test
+    public void aBlankDeviceId_namesNobody() {
+        for (String blank : new String[] { "", " " }) {
+            Config config = backendConfig();
+            config.ai.setObservabilityLevel(1).ai.setDeviceIdProvider(() -> "user-" + asked.incrementAndGet());
+            Countly.instance().init(config);
+
+            AiStartedCall started = AiAdapterCalls.start("openai", "9.9.9", "given-user", "given-run");
+            started.recordInteraction(call("m1").setDeviceId(blank));
+            started.recordToolCalls(new AiToolRun("given-run", Collections.singletonList(new AiToolCall("lookup"))).setDeviceId(blank));
+
+            Assert.assertEquals(0, asked.get());
+            Assert.assertEquals(Collections.singletonMap("given-user", Arrays.asList(INTERACTION, "[CLY]_llm_tool_used")), AiTestAccess.backendEventKeys());
+            Countly.instance().halt();
+        }
+    }
+
+    /**
      * Without an ID of the app every started call is a run of its own, and in client mode it has no device ID.
      */
     @Test

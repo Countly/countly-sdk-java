@@ -100,14 +100,14 @@ public final class AiStartedCall {
     }
 
     /**
-     * Records a model call for the user and the run of its start, unless it names its own.
+     * Records a model call for the user and the run of its start, unless it names its own. A blank device ID names nobody.
      *
      * @param interaction the model call
      * @return the IDs of the recorded generation, {@code null} when nothing was recorded
      */
     @Nullable
     public AiPromptInfo recordInteraction(@Nonnull AiInteraction interaction) {
-        interaction.deviceId = interaction.deviceId != null ? interaction.deviceId : deviceId;
+        interaction.deviceId = deviceId(interaction.deviceId);
         interaction.runId = interaction.runId != null ? interaction.runId : runId;
         AiPromptInfo[] info = new AiPromptInfo[1];
         try {
@@ -119,16 +119,28 @@ public final class AiStartedCall {
     }
 
     /**
-     * Records tool calls that no model asked for, for the user of their start, unless they name their own.
+     * Records tool calls that no model asked for, for the user of their start, unless they name their own. A blank device ID
+     * names nobody.
      *
      * @param run the run and its tool calls
      */
     public void recordToolCalls(@Nonnull AiToolRun run) {
-        run.deviceId = run.deviceId != null ? run.deviceId : deviceId;
+        run.deviceId = deviceId(run.deviceId);
         try {
             inOnePiece(() -> module.recordToolCalls(run, adapter, adapter, adapterVersion, startedIn));
         } catch (RuntimeException e) {
             AiAdapterCalls.logError(adapter, e);
         }
+    }
+
+    /**
+     * Whose a call is. The device ID provider of the app is asked only at the start, on the thread of the app.
+     *
+     * @param given the device ID that the call names, {@code null} or blank for none
+     * @return that one, else the one of the start
+     */
+    @Nullable
+    private String deviceId(@Nullable String given) {
+        return given == null || given.trim().isEmpty() ? deviceId : given;
     }
 }
