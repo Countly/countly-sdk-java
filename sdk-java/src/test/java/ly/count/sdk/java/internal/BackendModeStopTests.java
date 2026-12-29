@@ -166,14 +166,19 @@ public class BackendModeStopTests {
     public void stop_endsAfterOneRequestTimeout() throws Exception {
         endless = true;
         Countly.instance().init(config().setNetworkConnectTimeout(1).setNetworkReadTimeout(1));
+        // the timeout of the request begins before the stop does
+        long sentNs = System.nanoTime();
         Countly.instance().backendM().sessionBegin("user-1", null, null, null);
         Assert.assertTrue(arrived.await(10, TimeUnit.SECONDS));
 
         long startNs = System.nanoTime();
         Countly.instance().stop();
-        long tookMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNs);
+        long endNs = System.nanoTime();
+        long waitedMs = TimeUnit.NANOSECONDS.toMillis(endNs - sentNs);
+        long tookMs = TimeUnit.NANOSECONDS.toMillis(endNs - startNs);
 
-        Assert.assertTrue("the stop took " + tookMs + " ms", tookMs >= 1000 && tookMs < 5000);
+        Assert.assertTrue("the request had " + waitedMs + " ms", waitedMs >= 1000);
+        Assert.assertTrue("the stop took " + tookMs + " ms", tookMs < 5000);
         Assert.assertFalse(Countly.isInitialized());
         Assert.assertEquals(1, goOn.getCount());
     }
