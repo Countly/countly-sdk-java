@@ -19,6 +19,10 @@ The model calls of one AI service invocation share its run ID and are recorded w
 A service that a tool, a guardrail or a retriever of another service calls belongs to the run of that one.
 A model called on its own is recorded when it answers.
 
+When the SDK stops or its user changes while an invocation runs, its calls until then are recorded for the user who made them, and an open one as `incomplete`.
+When the consent for events is removed, what the invocation holds until then is not recorded.
+The invocation goes on in both cases: what it calls later belongs to the user of that time, with the same run ID.
+
 In backend mode, name the user of each invocation, and the conversation if there is one:
 
 ```java
