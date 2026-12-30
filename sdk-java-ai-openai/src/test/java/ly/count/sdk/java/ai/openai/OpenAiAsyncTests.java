@@ -166,7 +166,11 @@ public class OpenAiAsyncTests {
         given.whenComplete((completion, error) -> await(stopped));
         Thread library = new Thread(() -> answer.complete(completion()));
         library.start();
-        Assert.assertEquals(Optional.of("chatcmpl-1"), given.join().id());
+        while (!given.isDone()) {
+            Thread.yield();
+        }
+        // not join(), which can run the callback above on this thread
+        Assert.assertEquals(Optional.of("chatcmpl-1"), given.getNow(null).id());
 
         Countly.instance().stop();
         stopped.countDown();
