@@ -8,9 +8,11 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
+import ly.count.sdk.java.internal.ai.AiAdapterCalls;
 import ly.count.sdk.java.internal.ai.ModuleAi;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -19,6 +21,8 @@ import org.json.JSONObject;
  * Starts the Countly SDK for an adapter test in a storage folder of its own, and reads the AI events it queued.
  */
 public final class AiTestSdk {
+
+    private static final List<Thread> OTHERS = new CopyOnWriteArrayList<>();
 
     private AiTestSdk() {
     }
@@ -136,6 +140,80 @@ public final class AiTestSdk {
             }
         }
         return found;
+    }
+
+    /**
+     * The segmentation of the events with a key that are stored for a user, in order. A change of the user puts the events of
+     * the user before into the request queue.
+     *
+     * @param deviceId the device ID of the user
+     * @param key the event key
+     * @return the segmentation of each
+     */
+    public static List<Map<String, Object>> eventsOf(String deviceId, String key) {
+        List<Map<String, Object>> found = new ArrayList<>();
+        InternalConfig config = SDKCore.instance.config;
+        for (Long id : Storage.list(config, Request.getStoragePrefix())) {
+            Params params = Storage.read(config, new Request(id)).params;
+            JSONArray events = new JSONArray(params.has("events") ? params.get("events") : "[]");
+            for (int i = 0; i < events.length(); i++) {
+                if (deviceId.equals(params.get("device_id")) && key.equals(events.getJSONObject(i).getString("key"))) {
+                    found.add(events.getJSONObject(i).getJSONObject("segmentation").toMap());
+                }
+            }
+        }
+        if (deviceId.equals(Countly.instance().deviceId().getID())) {
+            found.addAll(events(key));
+        }
+        return found;
+    }
+
+    /**
+     * Has another thread do something in the middle of a test, and goes on when it is done or waits for the step that the SDK
+     * does now.
+     *
+     * @param work what the other thread does
+     */
+    public static void meanwhile(Runnable work) {
+        Thread other = new Thread(work);
+        OTHERS.add(other);
+        other.start();
+        while (other.isAlive() && !waitsForTheSdk(other)) {
+            Thread.yield();
+        }
+    }
+
+    /**
+     * Waits until the other threads of a test are done.
+     *
+     * @throws InterruptedException when the test is interrupted
+     */
+    public static void waitForTheOthers() throws InterruptedException {
+        for (Thread other : OTHERS) {
+            other.join();
+        }
+        OTHERS.clear();
+    }
+
+    /**
+     * Has another thread do something as soon as the SDK ends the calls that are open, which it does before the user changes.
+     * Call this before the calls start: the SDK begins with the oldest one.
+     *
+     * @param work what the other thread does
+     */
+    public static void whenTheOpenCallsEnd(Runnable work) {
+        AiAdapterCalls.start("test", "1", null, null).keep(dropped -> meanwhile(work), null);
+    }
+
+    /**
+     * Whether a thread waits for a step that the SDK does on another one.
+     *
+     * @param other the thread
+     * @return {@code true} while it does
+     */
+    private static boolean waitsForTheSdk(Thread other) {
+        StackTraceElement[] stack = other.getStackTrace();
+        return other.getState() == Thread.State.BLOCKED && stack.length > 0 && stack[0].getMethodName().contains("inOnePiece");
     }
 
     /**

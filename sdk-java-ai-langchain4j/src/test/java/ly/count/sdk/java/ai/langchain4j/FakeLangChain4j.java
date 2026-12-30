@@ -246,8 +246,31 @@ final class FakeLangChain4j {
      * @return the values of each event, one space apart
      */
     static List<String> rows(String key, String... names) {
+        return rows(AiTestSdk.events(key), names);
+    }
+
+    /**
+     * Some fields of the events of one kind that are recorded for a user.
+     *
+     * @param deviceId the device ID of the user
+     * @param key the event key
+     * @param names the fields
+     * @return the values of each event, one space apart
+     */
+    static List<String> rowsOf(String deviceId, String key, String... names) {
+        return rows(AiTestSdk.eventsOf(deviceId, key), names);
+    }
+
+    /**
+     * Some fields of events.
+     *
+     * @param events the segmentation of each event
+     * @param names the fields
+     * @return the values of each event, one space apart
+     */
+    private static List<String> rows(List<Map<String, Object>> events, String... names) {
         List<String> rows = new ArrayList<>();
-        for (Map<String, Object> event : AiTestSdk.events(key)) {
+        for (Map<String, Object> event : events) {
             rows.add(row(event, names));
         }
         return rows;

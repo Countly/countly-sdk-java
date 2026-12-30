@@ -37,7 +37,7 @@ public class LangChain4jGuardTests {
     public void setUp() throws IOException {
         AiTestSdk.start(config -> {
             config.setLogListener((message, level) -> {
-                if (message.contains("a part of a call is not recorded")) {
+                if (message.contains("a part of a call is not recorded") || message.contains("the prompt callback threw")) {
                     warnings.add(message);
                 }
             });
@@ -107,10 +107,10 @@ public class LangChain4jGuardTests {
     }
 
     /**
-     * One call of a run whose recording fails keeps none of the others back.
+     * A prompt callback that fails for one call of a run keeps none of the others back.
      */
     @Test
-    public void aCallThatFailsToBeRecorded_keepsNoOtherBack() {
+    public void aPromptCallbackThatFails_keepsNoOtherCallBack() {
         InvocationContext run = library.started(FakeLangChain4j.invocation());
         library.call(run).answered(FakeLangChain4j.answer("one"));
         library.call(run).answered(FakeLangChain4j.answer("two"));

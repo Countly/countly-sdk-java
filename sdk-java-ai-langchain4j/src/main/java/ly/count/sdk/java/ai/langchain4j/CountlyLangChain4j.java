@@ -119,7 +119,7 @@ public class CountlyLangChain4j implements ChatModelListener {
             }
             ModelCall call = new ModelCall(invocation, context.chatRequest(), context.modelProvider(), baseUrl, device, thread);
             attributes.put(key, call);
-            runs.begin(call, attributes);
+            runs.begin(call, id, attributes);
         });
     }
 
@@ -185,11 +185,12 @@ public class CountlyLangChain4j implements ChatModelListener {
             if (!Tool.isNamed(request)) {
                 return;
             }
-            Invocation known = runs.find(event.invocationContext().invocationId());
+            UUID id = event.invocationContext().invocationId();
+            Invocation known = runs.find(id);
             Invocation invocation = known != null ? known : begin(event.invocationContext(), false);
             if (invocation != null) {
                 AiToolStatus status = statusOf(event);
-                runs.end(new Tool(invocation, request), status, status == AiToolStatus.ERROR ? Failures.textOf(event.resultContents()) : null);
+                runs.end(invocation, id, request, status, status == AiToolStatus.ERROR ? Failures.textOf(event.resultContents()) : null);
             }
         });
     }
@@ -225,7 +226,7 @@ public class CountlyLangChain4j implements ChatModelListener {
      *
      * @param device the device ID that was given for it, {@code null} for none
      * @param runId the ID of its run, {@code null} for a new one
-     * @return the start, {@code null} while the SDK does not run
+     * @return the start, {@code null} while the SDK does not run or has no consent for events
      */
     private static AiStartedCall start(String device, String runId) {
         return AiAdapterCalls.start(ADAPTER, VERSION, device, runId);

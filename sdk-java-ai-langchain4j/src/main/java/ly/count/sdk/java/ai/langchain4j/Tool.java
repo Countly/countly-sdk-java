@@ -82,6 +82,16 @@ final class Tool {
     }
 
     /**
+     * What tells the tool call apart after its request was sent: its call ID. Without one it is the name of the tool in its
+     * invocation, because the app can change the arguments before the tool runs.
+     *
+     * @return the key
+     */
+    String key() {
+        return id != null ? id : invocation.id + " " + name;
+    }
+
+    /**
      * Whether another tool is part of the same invocation.
      *
      * @param other the other tool

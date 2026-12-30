@@ -19,6 +19,7 @@ import ly.count.sdk.java.internal.TimeUtils;
 import ly.count.sdk.java.internal.ai.AiAdapterCalls;
 import ly.count.sdk.java.internal.ai.AiInteraction;
 import ly.count.sdk.java.internal.ai.AiOpenCalls;
+import ly.count.sdk.java.internal.ai.AiPromptInfo;
 import ly.count.sdk.java.internal.ai.AiRequestConfig;
 import ly.count.sdk.java.internal.ai.AiStatus;
 import ly.count.sdk.java.internal.ai.AiToolCall;
@@ -43,7 +44,8 @@ final class ModelCall implements AiOpenCalls {
         PROVIDERS.put("OTHER", null);
     }
 
-    final Invocation invocation;
+    // set again by Runs when the call starts, and not after that
+    Invocation invocation;
     final List<Tool> tools = new ArrayList<>();
     final AiInteraction interaction;
     private final ModelProvider library;
@@ -74,8 +76,8 @@ final class ModelCall implements AiOpenCalls {
     }
 
     /**
-     * Records the call when its end can't be told any more: the SDK stops, its user changes, or the app cancelled the call,
-     * which the library tells no listener.
+     * Ends the call when its end can't be told any more: the SDK stops, its user changes, the consent for events is removed, or
+     * the app cancelled the call, which the library tells no listener. It is recorded, unless the consent was removed.
      *
      * @param dropped whether the library gave the call up, some time ago
      */
@@ -146,13 +148,17 @@ final class ModelCall implements AiOpenCalls {
 
     /**
      * Records the call, with the tools it asked for and what is known of their outcomes.
+     *
+     * @return {@code false} when it is not recorded, as when the consent for events was removed since its start
      */
-    void record() {
+    boolean record() {
         List<AiToolCall> calls = new ArrayList<>();
         for (Tool tool : tools) {
             calls.add(tool.call);
         }
-        CountlyLangChain4j.guard(() -> invocation.start.recordInteraction(interaction.setTools(calls)));
+        AiPromptInfo[] recorded = new AiPromptInfo[1];
+        CountlyLangChain4j.guard(() -> recorded[0] = invocation.start.recordInteraction(interaction.setTools(calls)));
+        return recorded[0] != null;
     }
 
     /**

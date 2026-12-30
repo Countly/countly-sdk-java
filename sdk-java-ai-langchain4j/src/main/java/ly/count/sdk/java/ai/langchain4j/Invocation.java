@@ -49,7 +49,8 @@ final class Invocation implements AiOpenCalls {
      * Whether another start of the invocation says nothing new.
      *
      * @param ends whether its end will be told after that start
-     * @return {@code false} when it was recorded because the SDK stopped, or when its end is told only now
+     * @return {@code false} when what was open of it has been ended before, as when the SDK stopped, or when its end is told
+     * only now
      */
     boolean covers(boolean ends) {
         return !over && (this.ends || !ends);
@@ -78,7 +79,8 @@ final class Invocation implements AiOpenCalls {
     }
 
     /**
-     * Records what is open of the invocation: the SDK stops, its user changes, or its end is never told.
+     * Ends what is open of the invocation: the SDK stops, its user changes, the consent for events is removed, or its end is
+     * never told. It is recorded, unless the consent was removed.
      *
      * @param dropped whether nothing refers to the invocation any more, so that its end is never told
      */

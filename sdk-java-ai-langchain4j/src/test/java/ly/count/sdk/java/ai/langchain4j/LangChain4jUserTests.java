@@ -177,6 +177,26 @@ public class LangChain4jUserTests {
     }
 
     /**
+     * A blank user of a single model call is none: the call belongs to the user of its run, and nobody is asked again.
+     *
+     * @throws IOException when the SDK can't start
+     */
+    @Test
+    public void aCallWithABlankUser_belongsToTheUserOfItsRun() throws IOException {
+        startWithUsers();
+        CountlyLangChain4j countly = new CountlyLangChain4j();
+        FakeLangChain4j library = new FakeLangChain4j(countly);
+        ChatModel model = library.model(() -> FakeLangChain4j.answer("one"));
+        InvocationContext run = library.started(FakeLangChain4j.invocation("countly_device_id", "ada"));
+
+        model.chat(request(), ChatRequestOptions.builder().invocationId(run.invocationId()).addListenerAttribute("countly_device_id", " ").build());
+        library.completed(run);
+
+        Assert.assertEquals(Collections.singletonList("ada 1"), recorded());
+        Assert.assertEquals(Collections.emptyList(), asked);
+    }
+
+    /**
      * What starts while the SDK does not run is not recorded later: nobody settled whose it is.
      *
      * @throws IOException when the SDK can't start
