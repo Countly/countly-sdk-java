@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
@@ -459,6 +460,7 @@ public class ModuleAiTests {
     /**
      * While the server names no value size limit, the texts of an AI event are cut to 256 characters, as in the other
      * Countly SDKs: the error of a provider can hold a whole page. A limit of the server replaces that, a higher one too.
+     * The names in the provider metadata are cut to 128 characters in the same way.
      */
     @Test
     public void withoutALimitOfTheServer_theTextsOfAnAiEventAreCutTo256Characters() {
@@ -473,7 +475,7 @@ public class ModuleAiTests {
             }
             init(config);
 
-            ai().recordInteraction(sampleInteraction().setError(text).setAgentName(text).setTextOutput("The answer.")
+            ai().recordInteraction(sampleInteraction().setError(text).setAgentName(text).setTextOutput("The answer.").setProviderMetadata(map(text, text))
                 .setTools(Collections.singletonList(new AiToolCall(text).setError(text).setArguments(map("query", text)))));
             ai().recordFeedback(new AiFeedback("run-1", AiRating.THUMBS_DOWN).setComment(text));
 
@@ -486,7 +488,97 @@ public class ModuleAiTests {
             Assert.assertEquals(cut, byKey(events, TOOL_USED).get(0).get("error"));
             Assert.assertEquals(text, byKey(events, PARAM).get(0).get("param_value"));
             Assert.assertEquals(cut, byKey(events, FEEDBACK).get(0).get("comment"));
+            Assert.assertEquals(map(text.substring(0, limit > 0 ? 100 : 128), cut), ((JSONObject) byKey(events, INTERACTION).get(0).get("provider_metadata")).toMap());
         }
+    }
+
+    /**
+     * Provider metadata has the limits of a segmentation at every depth: names and texts are cut to them.
+     */
+    @Test
+    public void theNamesAndTextsOfTheProviderMetadata_areCut() {
+        Config config = config().setMaxKeyLength(4).setMaxValueSize(6);
+        config.ai.setEnvironment("test");
+        init(config);
+        Map<String, Object> metadata = map(
+            "short", "whole",
+            "text", "longer than six",
+            "list", Arrays.asList("first text", 7, map("nested", "second text")),
+            "map", map("inner", map("deepest", "third text")));
+
+        Assert.assertNotNull(ai().recordInteraction(new AiInteraction().setModel("gpt-4o").setProviderMetadata(metadata)));
+
+        assertMetadata("{\"shor\":\"whole\",\"text\":\"longer\",\"list\":[\"first \",7,{\"nest\":\"second\"}],\"map\":{\"inne\":{\"deep\":\"third \"}}}");
+        Assert.assertEquals(4, logCode("w201"));
+        Assert.assertEquals(4, logCode("w202"));
+    }
+
+    /**
+     * Provider metadata holds no more values than a segmentation, nested ones included. A list that is too long is left out
+     * whole and takes no place from the values beside it.
+     */
+    @Test
+    public void aListThatIsTooLongForTheProviderMetadata_isLeftOut() {
+        init(config());
+        Map<String, Object> metadata = map("openai", map("logprobs", Collections.nCopies(100_000, 0.5), "service_tier", "default"), "region", "eu");
+
+        Assert.assertNotNull(ai().recordInteraction(new AiInteraction().setProvider("OpenAI.Local").setProviderMetadata(metadata)));
+
+        assertMetadata("{\"openai\":{\"service_tier\":\"default\"},\"region\":\"eu\",\"provider_id\":\"OpenAI.Local\"}");
+        Assert.assertEquals(1, logCode("w203"));
+    }
+
+    /**
+     * Each value of the provider metadata takes one of the places a segmentation has, a list or a map one more than its
+     * content. The places go to the entries in the order of their names, and one warning tells that some are left out.
+     */
+    @Test
+    public void thePlacesOfTheProviderMetadata_goByTheOrderOfTheNames() {
+        Map<String, Object> given = map("d", null, "c", map("x", 1, "y", 2), "b", Arrays.asList(1, Collections.singletonList(2)), "a", 1);
+        Map<Integer, String> expected = new LinkedHashMap<>();
+        expected.put(1, "{\"a\":1}");
+        expected.put(4, "{\"a\":1,\"c\":{\"x\":1,\"y\":2}}");
+        expected.put(5, "{\"a\":1,\"b\":[1,[2]]}");
+        expected.put(6, "{\"a\":1,\"b\":[1,[2]],\"c\":{}}");
+        expected.put(7, "{\"a\":1,\"b\":[1,[2]],\"c\":{\"x\":1}}");
+        expected.put(8, "{\"a\":1,\"b\":[1,[2]],\"c\":{\"x\":1,\"y\":2}}");
+        expected.put(9, "{\"a\":1,\"b\":[1,[2]],\"c\":{\"x\":1,\"y\":2},\"d\":null}");
+
+        for (Map.Entry<Integer, String> places : expected.entrySet()) {
+            Countly.instance().halt();
+            init(config().setMaxSegmentationValues(places.getKey()));
+
+            Assert.assertNotNull(ai().recordInteraction(new AiInteraction().setModel("gpt-4o").setProviderMetadata(given)));
+
+            assertMetadata(places.getValue());
+            Assert.assertEquals(places.getKey() < 9 ? 1 : 0, logCode("w203"));
+        }
+    }
+
+    /**
+     * The names decide who gets a place, also when the map of the app or of the JSON library has another order.
+     */
+    @Test
+    public void theFirstNameInTheAlphabet_getsTheLastPlaceOfTheProviderMetadata() {
+        init(config().setMaxSegmentationValues(1));
+
+        ai().recordInteraction(new AiInteraction().setModel("gpt-4o").setProviderMetadata(map("zone", 1, "usage", 1, "model", 1)));
+
+        assertMetadata("{\"model\":1}");
+    }
+
+    /**
+     * A number that is too long to be read back is left out of the provider metadata, and nothing else is.
+     */
+    @Test
+    public void aNumberThatIsTooLongForTheProviderMetadata_isLeftOutAlone() {
+        init(config());
+        BigDecimal tooLong = new BigDecimal("0." + String.join("", Collections.nCopies(100, "1")));
+
+        ai().recordInteraction(new AiInteraction().setModel("gpt-4o").setProviderMetadata(map("score", tooLong, "nested", map("score", tooLong), "region", "eu")));
+
+        assertMetadata("{\"region\":\"eu\"}");
+        Assert.assertEquals(2, logCode("w206"));
     }
 
     /**
@@ -964,6 +1056,51 @@ public class ModuleAiTests {
         for (int i = 0; i < infos.size(); i++) {
             Assert.assertEquals(infos.get(i).getRunId(), runIds.get(i));
         }
+    }
+
+    /**
+     * The run ID provider is code of the app and runs inside the call: when it takes the consent away, the call is not
+     * recorded, also when it gives it again. The call of an adapter starts after the provider, so what that changes does
+     * not matter there.
+     */
+    @Test
+    public void aRunIdProviderThatRemovesTheConsent_endsTheCallThatAsksIt() {
+        AtomicInteger asked = new AtomicInteger();
+        Config config = config().setRequiresConsent(true);
+        config.ai.setRunIdProvider(() -> {
+            if (asked.incrementAndGet() < 3) {
+                Countly.onConsentRemoval(Config.Feature.Events);
+                Countly.onConsent(Config.Feature.Events);
+            }
+            return "turn-1";
+        });
+        init(config);
+        Countly.onConsent(Config.Feature.Events);
+
+        Assert.assertNull(ai().recordInteraction(new AiInteraction().setModel("removed")));
+        Assert.assertNotNull(AiAdapterCalls.start("openai", "9.9.9", null, null).recordInteraction(new AiInteraction().setModel("adapter")));
+        Assert.assertNotNull(ai().recordInteraction(new AiInteraction().setModel("direct")));
+
+        Assert.assertEquals(3, asked.get());
+        Assert.assertEquals(Arrays.asList("adapter", "direct"), values(byKey(aiEvents(), INTERACTION), "model"));
+    }
+
+    /**
+     * A call that is being recorded when the run ID provider changes the user is not recorded for the next one.
+     */
+    @Test
+    public void aRunIdProviderThatChangesTheUser_endsTheCallThatAsksIt() {
+        Config config = config().setCustomDeviceId("user-1");
+        config.ai.setRunIdProvider(() -> {
+            Countly.instance().deviceId().changeWithoutMerge("user-2");
+            return "turn-1";
+        });
+        init(config);
+
+        Assert.assertNull(ai().recordInteraction(new AiInteraction().setModel("first")));
+        Assert.assertNotNull(ai().recordInteraction(new AiInteraction().setModel("second")));
+
+        Assert.assertEquals(Collections.singletonList("second"), values(byKey(aiEvents(), INTERACTION), "model"));
     }
 
     /**
@@ -1468,6 +1605,17 @@ public class ModuleAiTests {
             }
         }
         throw new AssertionError("no request with events");
+    }
+
+    /**
+     * Asserts the provider metadata of the one call that was recorded, as it is sent.
+     *
+     * @param expected the JSON object
+     */
+    private static void assertMetadata(String expected) {
+        JSONArray events = new JSONArray(sentEvents());
+        Assert.assertEquals(1, events.length());
+        Assert.assertEquals(new JSONObject(expected).toMap(), events.getJSONObject(0).getJSONObject("segmentation").getJSONObject("provider_metadata").toMap());
     }
 
     /**

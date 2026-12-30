@@ -5,7 +5,7 @@ import java.util.List;
 /**
  * The tool calls of a run that called no model, such as a workflow step that ran tools only.
  */
-public class AiToolRun {
+public final class AiToolRun {
     final String runId;
     final List<AiToolCall> tools;
     String threadId;
@@ -90,5 +90,15 @@ public class AiToolRun {
     public AiToolRun setDeviceId(String deviceId) {
         this.deviceId = deviceId;
         return this;
+    }
+
+    /**
+     * Names what the run is, for the log, without the arguments of its tools.
+     *
+     * @return the text
+     */
+    @Override
+    public String toString() {
+        return "AiToolRun{runId=" + runId + ", threadId=" + threadId + ", deviceId=" + deviceId + ", toolCount=" + AiToolCall.countOf(tools) + "}";
     }
 }

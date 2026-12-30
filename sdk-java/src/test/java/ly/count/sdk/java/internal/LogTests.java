@@ -11,6 +11,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.annotation.Nonnull;
 import ly.count.sdk.java.internal.ConfigurationProvider.LogGatheringState;
 import org.json.JSONArray;
@@ -40,6 +41,8 @@ public class LogTests {
     private final AtomicLong nextRequestId = new AtomicLong(1);
     private final AtomicInteger queueAttempts = new AtomicInteger();
     private volatile boolean queueAccepts = true;
+    //runs once, right after the played request queue answered that it still holds a batch
+    private final AtomicReference<Runnable> afterStillQueued = new AtomicReference<>();
 
     /**
      * Plays the request queue: records each batch, or refuses it while {@link #queueAccepts} is off,
@@ -66,7 +69,12 @@ public class LogTests {
          */
         @Override
         public boolean isQueued(@Nonnull Long requestId) {
-            return waitingBatchIds.contains(requestId);
+            boolean queued = waitingBatchIds.contains(requestId);
+            Runnable then = queued ? afterStillQueued.getAndSet(null) : null;
+            if (then != null) {
+                then.run();
+            }
+            return queued;
         }
     };
 
@@ -355,6 +363,41 @@ public class LogTests {
     }
 
     /**
+     * A batch that is sent just after the logger read that it still waits does not leave the rest of
+     * the lines behind.
+     * <p>
+     * Verifies, with a queue that sends the batch right after that answer, that the next batch
+     * follows without another line or a flush, and that the delivery then goes on batch by batch.
+     */
+    @Test
+    public void batchSentRightAfterItWasReadAsWaiting_theNextBatchStillFollows() throws Exception {
+        Log log = new Log(OFF, null);
+        handOver(log, settings(LogGatheringState.GATHERING, "gather_race", "e", 10));
+        for (int i = 0; i < 30; i++) {
+            log.e("line " + i);
+        }
+        afterStillQueued.set(() -> sendOldestBatch(log));
+        log.onSdkInitFinished();
+        awaitDelivery(log);
+        Assert.assertNull(afterStillQueued.get());
+        Assert.assertEquals(2, queuedBatches.size());
+        Assert.assertEquals(1, waitingBatchIds.size());
+        Assert.assertEquals(10, log.heldLogLineCount());
+
+        sendQueuedBatches(log);
+        List<String> messages = new ArrayList<>();
+        for (JSONObject batch : queuedBatches) {
+            messages.addAll(messagesOf(batch));
+        }
+        List<String> expected = new ArrayList<>();
+        for (int i = 0; i < 30; i++) {
+            expected.add("line " + i);
+        }
+        Assert.assertEquals(expected, messages);
+        Assert.assertEquals(0, log.heldLogLineCount());
+    }
+
+    /**
      * One batch waits in the request queue at a time: until it is sent the lines stay in the
      * buffer, and each send lets the next batch go, a partial one included.
      * <p>
@@ -627,6 +670,16 @@ public class LogTests {
         Assert.assertTrue(log.isGatheringLogs());
         log.e("[Test] user B armed line");
         Assert.assertEquals(1, log.heldLogLineCount());
+    }
+
+    /**
+     * The lines of the AI classes say what a model call is about, so they need the consent for events, as its events do.
+     */
+    @Test
+    public void linesOfTheAiClasses_needTheEventsConsent() {
+        for (String line : new String[] { "[Ai] recordInteraction, interaction:[null]", "[ModuleAi] init, observabilityLevel:[0]", "[ConfigAi] setTags, a tag is ignored" }) {
+            Assert.assertEquals(line, CoreFeature.Events.getIndex(), Log.logLineConsentFeatures(line));
+        }
     }
 
     /**

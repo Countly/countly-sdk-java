@@ -206,30 +206,44 @@ public class SDKCore {
      * @deprecated use {@link #halt()} instead
      */
     public void stop(final boolean clear) {
+        // an interrupt from before the stop would cut its first wait short
+        boolean interrupted = Thread.interrupted();
+        if (!clear) {
+            // without the lock and while the SDK still works, because this runs callbacks of the app
+            interrupted |= runStopStep("record what is still open", this::finishOpen);
+        }
         synchronized (lockStop) {
-            if (instance == null || config == null) {
-                return;
-            }
-            // an interrupt from before the stop would cut its first wait short
-            boolean interrupted = Thread.interrupted();
-            if (!clear) {
-                interrupted |= runStopStep("record what is still open", this::finishOpen);
-            }
-            // a callback of the app can have stopped the SDK in that step
-            if (config != null) {
+            // a callback of the app or another thread can have stopped the SDK meanwhile
+            if (instance != null && config != null) {
                 interrupted |= stopRunning(clear);
             }
-            if (interrupted) {
-                Thread.currentThread().interrupt();
-            }
+        }
+        if (interrupted) {
+            Thread.currentThread().interrupt();
         }
     }
 
     /**
-     * Has every module record what is still open, because nothing can be recorded for the current user later.
+     * Has every module record what is still open, because nothing can be recorded for the current user later. Callbacks of the
+     * app can run in it, see {@link #callAppAfter(Runnable)}.
      */
     void finishOpen() {
         modules.forEach((feature, module) -> module.finishOpen());
+    }
+
+    /**
+     * Runs a step that holds a lock of the SDK. The callbacks of the app that it leads to run after it, because they could wait
+     * for another thread that needs the lock.
+     *
+     * @param step the step
+     */
+    void callAppAfter(@Nonnull Runnable step) {
+        ModuleAi ai = module(ModuleAi.class);
+        if (ai == null) {
+            step.run();
+        } else {
+            ai.callAppAfter(step);
+        }
     }
 
     /**
@@ -297,7 +311,7 @@ public class SDKCore {
         ModuleBackendMode backendMode = module(ModuleBackendMode.class);
         if (backendMode != null && networking instanceof DefaultNetworking) {
             int timeoutSeconds = Math.max(config.getNetworkConnectionTimeout(), config.getNetworkReadTimeout());
-            ((DefaultNetworking) networking).sendLastRequests(config, backendMode::addEventsToRequestQ, timeoutSeconds * 1000L);
+            ((DefaultNetworking) networking).sendLastRequests(config, backendMode::addLastEventsToRequestQ, timeoutSeconds * 1000L);
         }
     }
 
@@ -336,15 +350,42 @@ public class SDKCore {
      * @param consent consents to add
      */
     public void onConsent(final int consent) {
-        if (!config().requiresConsent()) {
-            L.e("[SDKModules] onConsent() shouldn't be called when Config.requiresConsent() is false");
+        changeConsentWithLock("onConsent", () -> {
+            if (tempConsent.get() == TempConsent.OFF) {
+                addConsent(consent);
+            } else if (namesEveryFeature("onConsent", consent)) {
+                onEveryConsentGiven();
+            }
+        });
+    }
+
+    /**
+     * Runs a change of the consent while no other one runs: a removal takes nothing away that starts with a consent that is given
+     * at the same time. A stop does not wait for a change, so what fails because the SDK stops meanwhile is ignored.
+     *
+     * @param call the call of the app, for the log
+     * @param change the change
+     */
+    private void changeConsentWithLock(@Nonnull String call, @Nonnull Runnable change) {
+        InternalConfig running = config;
+        if (running != null && !running.requiresConsent()) {
+            L.e("[SDKModules] " + call + "() shouldn't be called when Config.requiresConsent() is false");
             return;
         }
 
-        if (tempConsent.get() == TempConsent.OFF) {
-            addConsent(consent);
-        } else if (namesEveryFeature("onConsent", consent)) {
-            onEveryConsentGiven();
+        synchronized (Countly.instance()) {
+            if (stopping || config == null) {
+                L.d("[SDKCore] " + call + ", the SDK is stopping or was stopped meanwhile, ignoring the call");
+                return;
+            }
+            try {
+                change.run();
+            } catch (RuntimeException e) {
+                if (!stopping) {
+                    throw e;
+                }
+                L.d("[SDKCore] " + call + ", the SDK stopped during the call, [" + e + "]");
+            }
         }
     }
 
@@ -400,21 +441,18 @@ public class SDKCore {
      * @param noConsent consents to remove
      */
     public void onConsentRemoval(final InternalConfig config, int noConsent) {
-        if (!config().requiresConsent()) {
-            L.e("[SDKModules] onConsentRemoval() shouldn't be called when Config.requiresConsent() is false");
-            return;
-        }
-
-        if (tempConsent.get() == TempConsent.OFF) {
-            removeConsent(config, noConsent, true);
-        } else if (namesEveryFeature("onConsentRemoval", noConsent)) {
-            onEveryConsentRemoved();
-        }
+        changeConsentWithLock("onConsentRemoval", () -> {
+            if (tempConsent.get() == TempConsent.OFF) {
+                removeConsent(config, noConsent, true);
+            } else if (namesEveryFeature("onConsentRemoval", noConsent)) {
+                onEveryConsentRemoved();
+            }
+        });
     }
 
     /**
-     * Removes the consent for features: ends the views and the session, erases the location and stops the features, each when it
-     * is among them.
+     * Removes the consent for features: ends the views and the session, erases the location, stops the features and drops what
+     * is open that would become an event, each when it is among them.
      *
      * @param config configuration of the running SDK
      * @param noConsent consents to remove
@@ -447,9 +485,16 @@ public class SDKCore {
             if (existing != null) {
                 //first, so nothing that waits for the lock of the module gets into what it empties
                 existing.setStopped();
+                if (existing instanceof ModuleEvents) {
+                    //what another thread recorded since the queue was sent had the consent too
+                    ((ModuleEvents) existing).checkEventQueueToSend(true);
+                }
                 existing.stop(config, true);
                 modules.remove(feature.getIndex());
             }
+        }
+        if ((noConsent & CoreFeature.Events.getIndex()) != 0 && !config.isBackendModeEnabled()) {
+            modules.forEach((feature, module) -> module.dropOpen());
         }
     }
 

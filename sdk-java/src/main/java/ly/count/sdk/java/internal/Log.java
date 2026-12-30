@@ -67,7 +67,7 @@ public class Log {
 
     static {
         Map<String, Integer> consent = new HashMap<>();
-        mapLogLineConsent(consent, CoreFeature.Events, "ModuleEvents", "Events", "EventImpl", "EventQueue", "TimedEvents", "ModuleAi", "Ai");
+        mapLogLineConsent(consent, CoreFeature.Events, "ModuleEvents", "Events", "EventImpl", "EventQueue", "TimedEvents", "ModuleAi", "Ai", "ConfigAi");
         mapLogLineConsent(consent, CoreFeature.Sessions, "ModuleSessions", "SessionImpl");
         mapLogLineConsent(consent, CoreFeature.Views, "ModuleViews", "Views", "ViewImpl", "View");
         mapLogLineConsent(consent, CoreFeature.CrashReporting, "ModuleCrash", "Crashes", "CrashImpl");
@@ -1040,16 +1040,16 @@ public class Log {
                 return;
             }
             if (oneBatchAtATime) {
-                boolean linesLeft = hasLinesToDeliver(budget > 0);
-                if (linesLeft) {
-                    //asked for before the look at the queue, as the waiting batch can be sent right after it
-                    logDeliveryAwaitsSentBatch.set(true);
-                }
                 if (forgetLogBatchesNoLongerQueued(queue) > 0) {
-                    if (linesLeft) {
-                        d("[Log] deliverHeldLogBatches, a log batch is still waiting in the request queue, delivering the rest once it is sent");
+                    if (!hasLinesToDeliver(budget > 0)) {
+                        return;
                     }
-                    return;
+                    logDeliveryAwaitsSentBatch.set(true);
+                    //a batch sent before this mark was set resumes nothing, so the queue is asked once more
+                    if (forgetLogBatchesNoLongerQueued(queue) > 0) {
+                        d("[Log] deliverHeldLogBatches, a log batch is still waiting in the request queue, delivering the rest once it is sent");
+                        return;
+                    }
                 }
                 //no batch waits any more, as when the queue dropped it unsent, so a resume asked for earlier is moot
                 logDeliveryAwaitsSentBatch.set(false);

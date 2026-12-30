@@ -51,12 +51,17 @@ final class AiJson {
      * {@link JSONObject}, an array as a {@link JSONArray} and an empty value as {@link JSONObject#NULL}.
      *
      * @param value the value
-     * @return the copy, {@code null} when JSON cannot hold the value
+     * @return the copy, {@code null} when JSON cannot hold the value, or holds it as text that is not read back, like a
+     *     fraction with more than 100 digits
      */
     @Nullable
     static Object copy(@Nullable Object value) {
         String text = write(value);
-        return text == null ? null : jsonValue(parse(text));
+        try {
+            return text == null ? null : jsonValue(parse(text));
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 
     /**
@@ -82,6 +87,26 @@ final class AiJson {
             return array;
         }
         return value == null ? JSONObject.NULL : value;
+    }
+
+    /**
+     * Counts what a value is made of.
+     *
+     * @param value a value from {@link #copy(Object)}
+     * @return how many values that is, itself and nested ones included, so 1 for a value that holds no others
+     */
+    static int countOfValues(@Nullable Object value) {
+        int count = 1;
+        if (value instanceof JSONArray) {
+            for (Object item : (JSONArray) value) {
+                count += countOfValues(item);
+            }
+        } else if (value instanceof JSONObject) {
+            for (String name : ((JSONObject) value).keySet()) {
+                count += countOfValues(((JSONObject) value).get(name));
+            }
+        }
+        return count;
     }
 
     /**

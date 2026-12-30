@@ -23,7 +23,9 @@ import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
 import ly.count.sdk.java.internal.ai.AiAdapterCalls;
 import ly.count.sdk.java.internal.ai.AiInteraction;
+import ly.count.sdk.java.internal.ai.AiPromptInfo;
 import ly.count.sdk.java.internal.ai.AiStartedCall;
+import ly.count.sdk.java.internal.ai.AiToolCall;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.After;
@@ -109,6 +111,39 @@ public class BackendModeStopTests {
     }
 
     /**
+     * Another thread stops the SDK while the app records a model call with two tools. The server gets all three events or none,
+     * and the app gets the IDs of the call only when they were sent.
+     */
+    @Test(timeout = 60_000)
+    public void stop_sendsAModelCallThatIsBeingRecordedWholeOrNotAtAll() throws InterruptedException {
+        for (int event = 1; event <= 3; event++) {
+            received.clear();
+            AtomicInteger eventsLeft = new AtomicInteger(event);
+            Thread stop = new Thread(() -> Countly.instance().stop());
+            Config config = config().setLogListener((message, level) -> {
+                if (message.startsWith("[BackendMode] recordAiEvent") && eventsLeft.decrementAndGet() == 0) {
+                    stop.start();
+                    try {
+                        stop.join(5000);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+            });
+            config.ai.setObservabilityLevel(1);
+            Countly.instance().init(config);
+
+            AiPromptInfo info = Countly.instance().ai().recordInteraction(new AiInteraction().setDeviceId("user-1")
+                .setTools(Arrays.asList(new AiToolCall("first"), new AiToolCall("second"))));
+            stop.join();
+
+            List<String> whole = Collections.singletonList("user-1 [CLY]_llm_interaction,[CLY]_llm_tool_used,[CLY]_llm_tool_used");
+            Assert.assertEquals("event " + event, info == null ? Collections.emptyList() : whole, received);
+            Assert.assertFalse(Countly.isInitialized());
+        }
+    }
+
+    /**
      * The queue is only in memory, so a stop tries again after an earlier failure.
      */
     @Test(timeout = 60_000)
@@ -166,14 +201,19 @@ public class BackendModeStopTests {
     public void stop_endsAfterOneRequestTimeout() throws Exception {
         endless = true;
         Countly.instance().init(config().setNetworkConnectTimeout(1).setNetworkReadTimeout(1));
+        // the timeout of the request begins before the stop does
+        long sentNs = System.nanoTime();
         Countly.instance().backendM().sessionBegin("user-1", null, null, null);
         Assert.assertTrue(arrived.await(10, TimeUnit.SECONDS));
 
         long startNs = System.nanoTime();
         Countly.instance().stop();
-        long tookMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNs);
+        long endNs = System.nanoTime();
+        long waitedMs = TimeUnit.NANOSECONDS.toMillis(endNs - sentNs);
+        long tookMs = TimeUnit.NANOSECONDS.toMillis(endNs - startNs);
 
-        Assert.assertTrue("the stop took " + tookMs + " ms", tookMs >= 1000 && tookMs < 5000);
+        Assert.assertTrue("the request had " + waitedMs + " ms", waitedMs >= 1000);
+        Assert.assertTrue("the stop took " + tookMs + " ms", tookMs < 5000);
         Assert.assertFalse(Countly.isInitialized());
         Assert.assertEquals(1, goOn.getCount());
     }

@@ -12,6 +12,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
+import ly.count.sdk.java.internal.ai.AiEvent;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.After;
@@ -63,22 +64,61 @@ public class ModuleEventsTests {
     }
 
     /**
-     * The events of an AI call are stored once the call is complete, and by a stop that comes before that.
+     * The events of an AI call are stored at once and are there after the next start.
      */
     @Test
-    public void recordAiEvent_isStoredByTheEndOfItsCallAndByAStop() {
+    public void recordAiEvents_storesTheEventsOfACall() {
         init(TestUtils.getConfigEvents(1000));
-        Assert.assertTrue(moduleEvents.recordAiEvent("[CLY]_llm_interaction", TestUtils.map("run_id", "run-1"), 1_700_000_000_000L));
-        Assert.assertEquals(0, TestUtils.getCurrentEQ().size());
-        moduleEvents.storeEvents();
-        Assert.assertEquals(1, TestUtils.getCurrentEQ().size());
 
-        Assert.assertTrue(moduleEvents.recordAiEvent("[CLY]_llm_tool_used", TestUtils.map("run_id", "run-1"), 1_700_000_000_000L));
-        Countly.instance().stop();
+        Assert.assertTrue(moduleEvents.recordAiEvents(aiCall(), 1_700_000_000_000L));
         Assert.assertEquals(Arrays.asList("[CLY]_llm_interaction", "[CLY]_llm_tool_used"), TestUtils.keysInEQ());
 
+        Countly.instance().stop();
         init(TestUtils.getConfigEvents(1000));
         Assert.assertEquals(2, moduleEvents.eventQueue.eqSize());
+    }
+
+    /**
+     * The events of an AI call go into one request, also when the first one fills the queue.
+     */
+    @Test
+    public void recordAiEvents_sendsTheEventsOfACallTogether() {
+        init(TestUtils.getConfigEvents(2));
+        Countly.instance().events().recordEvent("first");
+
+        Assert.assertTrue(moduleEvents.recordAiEvents(aiCall(), 1_700_000_000_000L));
+
+        Assert.assertEquals(Collections.emptyList(), TestUtils.keysInEQ());
+        Assert.assertEquals(1, TestUtils.getCurrentRQ().length);
+        Assert.assertEquals(3, new JSONArray(TestUtils.getCurrentRQ()[0].get("events")).length());
+    }
+
+    /**
+     * What another thread records at the moment the SDK stops can reach the module after that. It is ignored, and the queue that
+     * the next start stored stays as it is.
+     */
+    @Test
+    public void anEventThatComesAfterAStop_leavesTheStoredQueueAlone() {
+        init(TestUtils.getConfigEvents(1000));
+        ModuleEvents stopped = moduleEvents;
+        Countly.instance().events().recordEvent("before");
+        Countly.instance().stop();
+        init(TestUtils.getConfigEvents(1000));
+        Countly.instance().events().recordEvent("after");
+
+        Assert.assertFalse(stopped.recordAiEvents(aiCall(), 1_700_000_000_000L));
+        stopped.recordEventInternal("late", 1, null, null, null, null);
+
+        Assert.assertEquals(Arrays.asList("before", "after"), TestUtils.keysInEQ());
+    }
+
+    /**
+     * A model call that used a tool.
+     *
+     * @return its events
+     */
+    private static List<AiEvent> aiCall() {
+        return Arrays.asList(new AiEvent("[CLY]_llm_interaction", TestUtils.map("run_id", "run-1")), new AiEvent("[CLY]_llm_tool_used", TestUtils.map("run_id", "run-1")));
     }
 
     /**

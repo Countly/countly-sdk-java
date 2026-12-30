@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.Map;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
+import ly.count.sdk.java.internal.ai.AiInteraction;
+import ly.count.sdk.java.internal.ai.AiToolCall;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.After;
@@ -32,6 +34,22 @@ public class BackendModeQueueTests {
     @After
     public void stop() {
         Countly.instance().halt();
+    }
+
+    /**
+     * No line of the log quotes the segmentation of an event or a view.
+     */
+    @Test
+    public void theLog_quotesNoSegmentation() {
+        List<String> lines = new ArrayList<>();
+        Countly.instance().init(TestUtils.getBaseConfig().enableBackendMode().setLogListener((message, level) -> lines.add(message)));
+        Map<String, Object> segmentation = Collections.singletonMap("mail", "secret");
+
+        Countly.instance().backendMode().recordEvent("user-1", "signup", 1, null, null, segmentation, null);
+        Countly.instance().backendMode().recordView("user-1", "welcome", segmentation, null);
+
+        Assert.assertTrue(lines.stream().anyMatch(line -> line.contains("signup") && line.contains("segmentation entries = 1")));
+        Assert.assertTrue(lines.stream().noneMatch(line -> line.contains("secret")));
     }
 
     /**
@@ -68,6 +86,22 @@ public class BackendModeQueueTests {
             Assert.assertEquals(Collections.singletonMap("user-1", expected), keysInRequests());
             Assert.assertEquals(0, SDKCore.instance.module(ModuleBackendMode.class).eventQSize);
         }
+    }
+
+    /**
+     * The events of one model call leave in one request, also when the queue is full before the last of them.
+     */
+    @Test
+    public void theEventsOfOneModelCall_leaveTogether() {
+        Config config = TestUtils.getBaseConfig().enableBackendMode().setEventQueueSizeToSend(2);
+        config.ai.setObservabilityLevel(1);
+        Countly.instance().init(config);
+
+        Countly.instance().ai().recordInteraction(new AiInteraction().setDeviceId("user-1").setTools(Arrays.asList(new AiToolCall("first"), new AiToolCall("second"))));
+
+        Assert.assertEquals(Collections.singletonMap("user-1", Arrays.asList("[CLY]_llm_interaction", "[CLY]_llm_tool_used", "[CLY]_llm_tool_used")), keysInRequests());
+        Assert.assertEquals(1, SDKCore.instance.requestQueueMemory.size());
+        Assert.assertEquals(0, SDKCore.instance.module(ModuleBackendMode.class).eventQSize);
     }
 
     /**

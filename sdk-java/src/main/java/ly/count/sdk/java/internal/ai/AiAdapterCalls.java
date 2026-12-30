@@ -10,7 +10,8 @@ import ly.count.sdk.java.internal.SDKCore;
 
 /**
  * The entry of the Countly AI adapter artifacts (OpenAI, Anthropic, LangChain4j) into the SDK. Apps record through
- * {@code Countly.instance().ai()} instead. Calls made while the SDK does not run are not recorded.
+ * {@code Countly.instance().ai()} instead. Calls made while the SDK does not run or does not have the consent for events
+ * are not recorded.
  */
 public final class AiAdapterCalls {
 
@@ -25,12 +26,27 @@ public final class AiAdapterCalls {
      * @param adapterVersion the version of the adapter artifact, sent as sdk_version
      * @param deviceId the device ID the app gave for the call, {@code null} for none
      * @param runId the run ID the app or the library gave, {@code null} for none
-     * @return the started call, {@code null} while the SDK does not run
+     * @return the started call, {@code null} while the SDK does not run or does not have the consent for events
      */
     @Nullable
     public static AiStartedCall start(@Nonnull String adapter, @Nonnull String adapterVersion, @Nullable String deviceId, @Nullable String runId) {
         ModuleAi module = runningModule();
         return module == null ? null : module.start(adapter, adapterVersion, deviceId, runId);
+    }
+
+    /**
+     * Runs a step that is one piece for the SDK, see {@link AiStartedCall#inOnePiece(Runnable)}, for an adapter that has to
+     * look what is open before it starts a call. While the SDK does not run, the step runs all the same.
+     *
+     * @param step the step, which must not run code of the app
+     */
+    public static void inOnePiece(@Nonnull Runnable step) {
+        ModuleAi module = runningModule();
+        if (module == null) {
+            step.run();
+        } else {
+            module.inOnePiece(step);
+        }
     }
 
     /**

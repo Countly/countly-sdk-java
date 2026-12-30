@@ -5,7 +5,7 @@ package ly.count.sdk.java.internal.ai;
  * with its run ID. Only a thumbs up and a thumbs down count in the satisfaction that AI Analytics shows, not a label of
  * its own.
  */
-public class AiFeedback {
+public final class AiFeedback {
     final String promptId;
     final String rating;
     String runId;
@@ -161,5 +161,16 @@ public class AiFeedback {
     public AiFeedback setDeviceId(String deviceId) {
         this.deviceId = deviceId;
         return this;
+    }
+
+    /**
+     * Names what the rating is, for the log, without the comment, which a user wrote.
+     *
+     * @return the text
+     */
+    @Override
+    public String toString() {
+        return "AiFeedback{promptId=" + promptId + ", runId=" + runId + ", rating=" + rating + ", score=" + score + ", category=" + category
+            + ", threadId=" + threadId + ", deviceId=" + deviceId + ", commentProvided=" + (comment != null) + "}";
     }
 }

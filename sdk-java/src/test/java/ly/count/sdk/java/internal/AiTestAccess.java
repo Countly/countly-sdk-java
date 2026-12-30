@@ -1,12 +1,16 @@
 package ly.count.sdk.java.internal;
 
 import java.io.File;
+import java.lang.management.ManagementFactory;
+import java.lang.management.ThreadInfo;
+import java.lang.management.ThreadMXBean;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.internal.ai.ModuleAi;
 import org.json.JSONArray;
@@ -84,12 +88,14 @@ public final class AiTestAccess {
     }
 
     /**
-     * The storage folder of the tests.
+     * The storage folder of the tests, created when no test made it before.
      *
      * @return the folder
      */
     public static File storage() {
-        return TestUtils.getTestSDirectory();
+        File folder = TestUtils.getTestSDirectory();
+        TestUtils.checkSdkStorageRootDirectoryExist(folder);
+        return folder;
     }
 
     /**
@@ -128,6 +134,34 @@ public final class AiTestAccess {
      */
     public static void sendEvents() {
         SDKCore.instance.module(ModuleEvents.class).checkEventQueueToSend(true);
+    }
+
+    /**
+     * Waits until a thread is done or can not go on without this one. A thread that the machine is slow to run is waited for.
+     *
+     * @param thread the thread, which was started
+     */
+    public static void waitUntilDoneOrStuck(Thread thread) {
+        ThreadMXBean threads = ManagementFactory.getThreadMXBean();
+        long giveUpAt = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+        ThreadInfo before = null;
+        while (System.nanoTime() < giveUpAt) {
+            ThreadInfo now = threads.getThreadInfo(thread.getId());
+            if (now == null) {
+                return;
+            }
+            boolean stands = now.getThreadState() == Thread.State.BLOCKED || now.getThreadState() == Thread.State.WAITING;
+            if (stands && before != null && before.getThreadState() == now.getThreadState() && before.getBlockedCount() == now.getBlockedCount()
+                && before.getWaitedCount() == now.getWaitedCount()) {
+                return;
+            }
+            before = now;
+            try {
+                thread.join(200);
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+        }
     }
 
     /**

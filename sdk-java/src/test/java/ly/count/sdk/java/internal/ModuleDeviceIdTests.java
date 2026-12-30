@@ -1,13 +1,23 @@
 package ly.count.sdk.java.internal;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
+import ly.count.sdk.java.internal.ai.AiAdapterCalls;
+import ly.count.sdk.java.internal.ai.AiInteraction;
+import ly.count.sdk.java.internal.ai.AiStartedCall;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
@@ -579,6 +589,197 @@ public class ModuleDeviceIdTests {
 
         Assert.assertEquals(2, callCount.get());
         validateDeviceIdWithoutMergeChange(3, TestUtils.DEVICE_ID, false); // there should be 1 began, 1 events request
+    }
+
+    /**
+     * "changeWithoutMerge" while the timer ticks, or events of another thread fill the event queue, right after the new ID is
+     * set or after the old events are sent
+     * the events from before that should be sent under the old ID, whoever sends them, and the ones that come later under the
+     * new one
+     */
+    @Test
+    public void changeWithoutMerge_whileAnotherThreadSendsTheEvents() {
+        String idIsSet = "[ModuleDeviceIdCore] deviceIdChanged";
+        checkEventsSentDuringTheChange(idIsSet, () -> SDKCore.instance.module(ModuleEvents.class).onTimer(), "old_user before", "new_user after", "new_user after");
+        checkEventsSentDuringTheChange(idIsSet, () -> Countly.instance().events().recordEvent("meanwhile"), "old_user before", "old_user meanwhile", "new_user after",
+            "new_user after");
+        checkEventsSentDuringTheChange("[ModuleContent] deviceIdChanged", () -> {
+            Countly.instance().events().recordEvent("meanwhile");
+            Countly.instance().events().recordEvent("meanwhile");
+        }, "old_user before", "new_user meanwhile", "new_user meanwhile", "new_user after", "new_user after");
+    }
+
+    /**
+     * "changeWithMerge" while events of another thread fill the event queue
+     * all events should be sent under the new ID, the server would make the old user again otherwise
+     */
+    @Test
+    public void changeWithMerge_whileAnotherThreadSendsTheEvents() {
+        checkEventsSentDuringTheChange("[ModuleDeviceIdCore] deviceIdChanged", () -> Countly.instance().events().recordEvent("meanwhile"),
+            () -> Countly.instance().deviceId().changeWithMerge("new_user"), "new_user before", "new_user meanwhile", "new_user after", "new_user after");
+    }
+
+    /**
+     * "changeWithoutMerge" that breaks in the middle, because the log listener of the app throws
+     * the next event should be sent under the new ID
+     */
+    @Test
+    public void changeWithoutMerge_thatFails_leavesNoOldOwnerOfTheQueue() {
+        AtomicBoolean fails = new AtomicBoolean(false);
+        Countly.instance().init(TestUtils.getConfigEvents(1).setCustomDeviceId("old_user").setLogListener((message, level) -> {
+            if (message.startsWith("[ModuleEvents] deviceIdChanged") && fails.compareAndSet(true, false)) {
+                throw new IllegalStateException("the listener fails");
+            }
+        }));
+        fails.set(true);
+        try {
+            Countly.instance().deviceId().changeWithoutMerge("new_user");
+        } catch (IllegalStateException e) {
+            Assert.assertEquals("the listener fails", e.getMessage());
+        }
+        Assert.assertFalse(fails.get());
+
+        Countly.instance().events().recordEvent("next");
+
+        Assert.assertEquals(Collections.singletonList("new_user next"), sentEvents());
+    }
+
+    /**
+     * A change of the device ID while another thread holds the lock of the SDK. Without merge the change ends the open calls first,
+     * and the other thread gets the lock after that
+     * the ID should stay the same until that thread lets go
+     */
+    @Test(timeout = 60_000)
+    public void aChange_waitsForTheLockOfTheSdk() throws InterruptedException {
+        for (boolean withMerge : new boolean[] { true, false }) {
+            TestUtils.createCleanTestState();
+            Thread changes = Thread.currentThread();
+            CountDownLatch holds = new CountDownLatch(1);
+            AtomicReference<String> id = new AtomicReference<>();
+            Thread holder = new Thread(() -> {
+                synchronized (Countly.instance()) {
+                    holds.countDown();
+                    AiTestAccess.waitUntilDoneOrStuck(changes);
+                    id.set(SDKCore.instance.config.getDeviceId().id);
+                }
+            });
+            Config config = TestUtils.getConfigEvents(1000).setCustomDeviceId("old_user");
+            config.ai.setPromptCallback(info -> startAndWaitFor(holder, holds));
+            Countly.instance().init(config);
+
+            if (withMerge) {
+                startAndWaitFor(holder, holds);
+                Countly.instance().deviceId().changeWithMerge("new_user");
+            } else {
+                AiStartedCall open = AiAdapterCalls.start("openai", "1.0.0", null, null);
+                open.keep(dropped -> open.recordInteraction(new AiInteraction()), null);
+                Countly.instance().deviceId().changeWithoutMerge("new_user");
+            }
+            holder.join();
+
+            Assert.assertEquals("old_user", id.get());
+            Assert.assertEquals("new_user", Countly.instance().deviceId().getID());
+        }
+    }
+
+    /**
+     * Starts a thread and waits until it got somewhere.
+     *
+     * @param thread the thread
+     * @param reached what it counts down there
+     */
+    private static void startAndWaitFor(Thread thread, CountDownLatch reached) {
+        thread.start();
+        try {
+            reached.await();
+        } catch (InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * Two threads change to the same user, and the one that is faster starts a model call for that user
+     * the other one should not end the call
+     */
+    @Test(timeout = 60_000)
+    public void changeWithoutMerge_onTwoThreads_leavesTheCallsOfTheNewUserOpen() throws InterruptedException {
+        AtomicReference<AiStartedCall> call = new AtomicReference<>();
+        AtomicBoolean armed = new AtomicBoolean(true);
+        Thread faster = new Thread(() -> {
+            Countly.instance().deviceId().changeWithoutMerge("new_user");
+            AiStartedCall started = AiAdapterCalls.start("openai", "1.0.0", null, null);
+            started.keep(dropped -> started.recordInteraction(new AiInteraction().setModel("ended by the change")), null);
+            call.set(started);
+        });
+        // its open work ends before the calls of the AI module
+        SDKCore.testDummyModule = new ModuleBase() {
+            @Override
+            protected void finishOpen() {
+                if (armed.compareAndSet(true, false)) {
+                    faster.start();
+                    AiTestAccess.waitUntilDoneOrStuck(faster);
+                }
+            }
+        };
+        Countly.instance().init(TestUtils.getConfigEvents(1000).setCustomDeviceId("old_user"));
+
+        Countly.instance().deviceId().changeWithoutMerge("new_user");
+        faster.join();
+        Assert.assertNotNull(call.get().recordInteraction(new AiInteraction().setModel("answered")));
+
+        Assert.assertEquals(1, TestUtils.getCurrentEQ().size());
+        Assert.assertEquals("answered", TestUtils.getCurrentEQ().get(0).segmentation.get("model"));
+    }
+
+    /**
+     * The same as {@link #checkEventsSentDuringTheChange(String, Runnable, Runnable, String...)} for a change without merge.
+     *
+     * @param line the line of the log at which the other thread runs
+     * @param meanwhile what the other thread does
+     * @param expected the events that should be sent, each with the device ID of its request
+     */
+    private static void checkEventsSentDuringTheChange(String line, Runnable meanwhile, String... expected) {
+        checkEventsSentDuringTheChange(line, meanwhile, () -> Countly.instance().deviceId().changeWithoutMerge("new_user"), expected);
+    }
+
+    /**
+     * Records an event for a user, has another thread do something in the middle of the change to the next one, and records two
+     * more events, which fill the queue.
+     *
+     * @param line the line of the log at which the other thread runs
+     * @param meanwhile what the other thread does
+     * @param change the change
+     * @param expected the events that should be sent, each with the device ID of its request
+     */
+    private static void checkEventsSentDuringTheChange(String line, Runnable meanwhile, Runnable change, String... expected) {
+        TestUtils.createCleanTestState();
+        TempConsentTestBase.Interruption interruption = new TempConsentTestBase.Interruption(line, meanwhile);
+        Countly.instance().init(TestUtils.getConfigEvents(2).enableFeatures(Config.Feature.Content).setCustomDeviceId("old_user").setLogListener(interruption));
+        Countly.instance().events().recordEvent("before");
+        interruption.armed.set(true);
+
+        change.run();
+        interruption.waitForItsEnd(20_000);
+        Assert.assertFalse(interruption.armed.get());
+        Countly.instance().events().recordEvent("after");
+        Countly.instance().events().recordEvent("after");
+
+        Assert.assertEquals(Arrays.asList(expected), sentEvents());
+    }
+
+    /**
+     * The events in the stored requests, in their order.
+     *
+     * @return the device ID of the request and the key of each
+     */
+    private static List<String> sentEvents() {
+        List<String> sent = new ArrayList<>();
+        for (Map<String, String> request : TestUtils.getCurrentRQ()) {
+            for (Object event : new JSONArray(request.getOrDefault("events", "[]"))) {
+                sent.add(request.get("device_id") + " " + ((JSONObject) event).getString("key"));
+            }
+        }
+        return sent;
     }
 
     /**

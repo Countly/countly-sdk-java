@@ -6,7 +6,7 @@ import java.util.Map;
 /**
  * One generation: one call to a model. Everything is optional; a value left unset was not measured and is not sent.
  */
-public class AiInteraction {
+public final class AiInteraction {
     String model;
     String modelRequested;
     String provider;
@@ -376,6 +376,11 @@ public class AiInteraction {
 
     /**
      * Sets other values the provider returned, sent as one JSON object. A value that JSON cannot hold is left out.
+     * <p>
+     * They are sent at every observability level, so leave out what your users write. They have the limits of a segmentation,
+     * nested values included. While neither the configuration nor the server sets others, names are cut to 128 characters and
+     * texts to 256, and 100 values fit, in the order of their names. The values after that are left out, and a list that does
+     * not fit as a whole is left out too.
      *
      * @param providerMetadata the values, {@code null} for none
      * @return this object, for chaining
@@ -394,5 +399,16 @@ public class AiInteraction {
     public AiInteraction setDeviceId(String deviceId) {
         this.deviceId = deviceId;
         return this;
+    }
+
+    /**
+     * Names what the call is, for the log, without its texts, which can quote a user, and without the arguments of its tools.
+     *
+     * @return the text
+     */
+    @Override
+    public String toString() {
+        return "AiInteraction{model=" + model + ", provider=" + provider + ", status=" + status + ", runId=" + runId + ", threadId=" + threadId
+            + ", deviceId=" + deviceId + ", latencyMs=" + latencyMs + ", usageProvided=" + (usage != null) + ", toolCount=" + AiToolCall.countOf(tools) + "}";
     }
 }
