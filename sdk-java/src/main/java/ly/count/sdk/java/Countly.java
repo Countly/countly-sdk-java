@@ -19,6 +19,7 @@ import ly.count.sdk.java.internal.ModuleRemoteConfig;
 import ly.count.sdk.java.internal.ModuleUserProfile;
 import ly.count.sdk.java.internal.ModuleViews;
 import ly.count.sdk.java.internal.SDKCore;
+import ly.count.sdk.java.internal.ai.ModuleAi;
 
 /**
  * Main Countly SDK API class.
@@ -48,9 +49,16 @@ public class Countly implements Usage {
             return INSTANCE.sdk == null;
         }
 
-        private static void empty() {
-            INSTANCE.L = null;
-            INSTANCE.sdk = null;
+        /**
+         * Lets the next init start, unless one started already after another thread stopped the same instance.
+         *
+         * @param stopped the core that was stopped
+         */
+        private static void empty(SDKCore stopped) {
+            if (INSTANCE.sdk == stopped) {
+                INSTANCE.L = null;
+                INSTANCE.sdk = null;
+            }
         }
     }
 
@@ -165,12 +173,17 @@ public class Countly implements Usage {
      * or {@link #stop()} to keep data
      */
     public static void stop(boolean clearData) {
-        if (isInitialized()) {
-            if (cly.L != null) {
-                cly.L.i("[Countly] Stopping SDK");
+        SDKCore running = cly.sdk;
+        Log logger = cly.L;
+        if (running != null) {
+            if (logger != null) {
+                logger.i("[Countly] Stopping SDK");
             }
-            cly.sdk.stop(clearData);
-            SingletonHolder.empty();
+            try {
+                running.stop(clearData);
+            } finally {
+                SingletonHolder.empty(running);
+            }
         }
         //todo fix in the future
         //if(cly.L != null) {
@@ -179,7 +192,10 @@ public class Countly implements Usage {
     }
 
     /**
-     * Stop Countly SDK. Stops all tasks.
+     * Stop Countly SDK. Stops all tasks. Model calls that an AI adapter observes and that are still open are recorded as
+     * incomplete.
+     * In backend mode it first sends what is queued, for at most one request timeout. The queues of backend mode are
+     * only in memory, so call it before the process ends: what is not sent by then is lost.
      */
     public void stop() {
         stop(false);
@@ -359,14 +375,7 @@ public class Countly implements Usage {
      * @param features features to turn on
      */
     public static void onConsent(Config.Feature... features) {
-        if (!isInitialized()) {
-            Log.recordLogCodeWhileNotInitialized("w101");
-        } else {
-            if (cly.L != null) {
-                cly.L.i("[Countly] onConsent: features = " + Arrays.toString(features));
-            }
-            cly.sdk.onConsent(consentFeatureIndexes("onConsent", features));
-        }
+        callIfInitialized("onConsent: features = " + Arrays.toString(features), sdk -> sdk.onConsent(consentFeatureIndexes("onConsent", features)));
     }
 
     /**
@@ -379,19 +388,20 @@ public class Countly implements Usage {
      */
     private static int consentFeatureIndexes(String call, Config.Feature... features) {
         int ftrs = 0;
+        Log logger = cly.L;
         if (features == null || features.length == 0) {
-            if (cly.L != null) {
-                cly.L.w("[Countly] " + call + ", no feature is given, the call does nothing");
-                cly.L.recordLogCode("w402");
+            if (logger != null) {
+                logger.w("[Countly] " + call + ", no feature is given, the call does nothing");
+                logger.recordLogCode("w402");
             }
             return ftrs;
         }
 
         for (Config.Feature f : features) {
             if (f == null) {
-                if (cly.L != null) {
-                    cly.L.w("[Countly] " + call + ", a 'null' feature is given, it is ignored");
-                    cly.L.recordLogCode("w402");
+                if (logger != null) {
+                    logger.w("[Countly] " + call + ", a 'null' feature is given, it is ignored");
+                    logger.recordLogCode("w402");
                 }
                 continue;
             }
@@ -408,14 +418,8 @@ public class Countly implements Usage {
      * @param features features to turn offf
      */
     public static void onConsentRemoval(Config.Feature... features) {
-        if (cly.L != null) {
-            cly.L.i("[Countly] onConsentRemoval: features = " + Arrays.toString(features));
-        }
-        if (!isInitialized()) {
-            Log.recordLogCodeWhileNotInitialized("w101");
-        } else {
-            cly.sdk.onConsentRemoval(cly.sdk.config, consentFeatureIndexes("onConsentRemoval", features));
-        }
+        callIfInitialized("onConsentRemoval: features = " + Arrays.toString(features),
+            sdk -> sdk.onConsentRemoval(sdk.config(), consentFeatureIndexes("onConsentRemoval", features)));
     }
 
     /**
@@ -425,7 +429,12 @@ public class Countly implements Usage {
      * Works only when {@link Config#setRequiresConsent(boolean)} is {@code true}.
      */
     public static void giveAllConsents() {
-        callIfInitialized("giveAllConsents", sdk -> sdk.onConsent(sdk.config().getFeatures1()));
+        callIfInitialized("giveAllConsents", sdk -> {
+            InternalConfig config = sdk.config();
+            if (config != null) {
+                sdk.onConsent(config.getFeatures1());
+            }
+        });
     }
 
     /**
@@ -530,14 +539,17 @@ public class Countly implements Usage {
      * @param call the call on the SDK
      */
     private static void callIfInitialized(String logLine, Consumer<SDKCore> call) {
-        if (!isInitialized()) {
+        //read once, another thread can stop the SDK at any moment
+        SDKCore running = cly.sdk;
+        Log logger = cly.L;
+        if (running == null) {
             Log.recordLogCodeWhileNotInitialized("w101");
             return;
         }
-        if (cly.L != null) {
-            cly.L.i("[Countly] " + logLine);
+        if (logger != null) {
+            logger.i("[Countly] " + logLine);
         }
-        call.accept(cly.sdk);
+        call.accept(running);
     }
 
     /**
@@ -570,6 +582,20 @@ public class Countly implements Usage {
             return SDKCore.dormantContent;
         }
         return sdk.content();
+    }
+
+    /**
+     * <code>Ai</code> interface to record model calls, tool calls and ratings of answers for AI Analytics. The events
+     * need the events consent, in backend mode the app checks the consent of its users. Options are on {@link Config#ai}.
+     *
+     * @return {@link ModuleAi.Ai} instance, never {@code null}: before init, one that ignores calls
+     */
+    public ModuleAi.Ai ai() {
+        if (!isInitialized()) {
+            Log.recordLogCodeWhileNotInitialized("w101");
+            return SDKCore.dormantAi;
+        }
+        return sdk.ai();
     }
 
     /**

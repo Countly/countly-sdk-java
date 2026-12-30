@@ -3,6 +3,8 @@ package ly.count.sdk.java.internal;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
@@ -919,6 +921,32 @@ public class ModuleViewsTests {
         Countly.instance().views().startView("A", TestUtils.map("floors", new int[] { 1, 2 }));
 
         validateView("A", 0.0, 0, 1, false, true, TestUtils.map("rooms", Arrays.asList("a", "b"), "floors", Arrays.asList(1, 2)), "idv1", "");
+    }
+
+    /**
+     * The map with the segmentation of a view belongs to the app. A null value in it, which a view can't have, costs only
+     * itself, and the map can be one that can't be changed, also when it has a key that the SDK sets itself.
+     */
+    @Test
+    public void aSegmentationThatCanNotBeChanged_losesOnlyWhatAViewCanNotHave() {
+        Map<String, Object> given = new HashMap<>(TestUtils.map("name", "mine", "level", 5, "list", new ArrayList<>()));
+        given.put("user", null);
+        Map<String, Object> segmentation = Collections.unmodifiableMap(given);
+
+        Countly.instance().init(TestUtils.getConfigViews(segmentation));
+        Countly.instance().views().startView("A", segmentation);
+        Countly.instance().views().addSegmentationToViewWithName("A", segmentation);
+        Countly.instance().views().stopViewWithName("A", segmentation);
+        Countly.instance().views().setGlobalViewSegmentation(segmentation);
+        Countly.instance().views().updateGlobalViewSegmentation(segmentation);
+        Countly.instance().views().startAutoStoppedView("B", segmentation);
+        Countly.instance().views().stopAllViews(segmentation);
+
+        validateView("A", 0.0, 0, 4, false, true, TestUtils.map("level", 5), "idv1", "");
+        validateView("A", 0.0, 1, 4, false, false, TestUtils.map("level", 5), "idv1", "");
+        validateView("B", 0.0, 2, 4, false, true, TestUtils.map("level", 5), "idv2", "idv1");
+        validateView("B", 0.0, 3, 4, false, false, TestUtils.map("level", 5), "idv2", "idv1");
+        Assert.assertEquals(4, given.size());
     }
 
     static void validateView(String viewName, Double viewDuration, int idx, int size, boolean start, boolean visit, Map<String, Object> customSegmentation, String id, String pvid) {

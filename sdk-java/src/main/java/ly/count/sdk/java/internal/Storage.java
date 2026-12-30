@@ -382,6 +382,9 @@ public class Storage {
                 }
             }).get();
         } catch (InterruptedException | ExecutionException e) {
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
             if (L != null) {
                 L.e("[Storage] Interrupted while waiting " + e);
             }

@@ -1,6 +1,7 @@
 package ly.count.sdk.java.internal;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -299,6 +300,25 @@ public class ConfigSurfaceTests {
         config.setDeviceIdStrategy(null);
         Assert.assertEquals(Config.DeviceIdStrategy.CUSTOM_ID, config.getDeviceIdStrategyEnum());
         Assert.assertEquals("kept_id", config.getCustomDeviceId());
+    }
+
+    /**
+     * A metric without a name or a value and a null platform are ignored. The setters throw nothing into the app, the other
+     * metrics are kept, and a view goes out with the default platform.
+     */
+    @Test
+    public void nullMetricsAndANullPlatform_areIgnored() {
+        Map<String, String> metrics = new HashMap<>();
+        metrics.put("_carrier", null);
+        metrics.put(null, "no name");
+        metrics.put("_device", "mine");
+        Config config = TestUtils.getConfigViews().setMetricOverride(null).setMetricOverride(metrics).setSdkPlatform(null);
+
+        Countly.instance().init(config);
+        Countly.instance().views().startView("A");
+
+        Assert.assertEquals(Collections.singletonMap("_device", "mine"), new InternalConfig(config).getMetricOverride());
+        ModuleViewsTests.validateView("A", 0.0, 0, 1, false, true, null, "idv1", "");
     }
 
     /**

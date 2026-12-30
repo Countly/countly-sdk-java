@@ -66,7 +66,7 @@ public abstract class ModuleBase {
      */
     @SuppressWarnings("unchecked")
     @Nullable
-    <M extends ModuleBase> M runningInstance(@Nonnull String call) {
+    protected <M extends ModuleBase> M runningInstance(@Nonnull String call) {
         SDKCore core = SDKCore.instance;
         ModuleBase running = core == null ? null : core.module(getClass());
         if (running == null && core != null && core.L != null) {
@@ -166,6 +166,20 @@ public abstract class ModuleBase {
      * Called when the sdk timer ticks.
      */
     protected void onTimer() {
+    }
+
+    /**
+     * Called when nothing can be recorded for the current user later: before the SDK stops and keeps its data, and before
+     * the device ID changes to another user. Record what is still open. It is called twice for a device ID change, first
+     * without a lock of the SDK, so that callbacks of the app can run.
+     */
+    protected void finishOpen() {
+    }
+
+    /**
+     * Called after the consent for events was removed. What is still open must not be recorded any more.
+     */
+    protected void dropOpen() {
     }
 
     /**

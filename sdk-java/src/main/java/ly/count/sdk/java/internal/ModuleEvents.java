@@ -1,9 +1,11 @@
 package ly.count.sdk.java.internal;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -12,6 +14,7 @@ import javax.annotation.Nullable;
 import ly.count.sdk.java.Countly;
 import ly.count.sdk.java.Session;
 import ly.count.sdk.java.View;
+import ly.count.sdk.java.internal.ai.AiEvent;
 
 public class ModuleEvents extends ModuleBase {
     /**
@@ -32,6 +35,11 @@ public class ModuleEvents extends ModuleBase {
      * change without merge; its sends wait, so those events go out in one request under that ID.
      */
     private volatile Thread threadEndingEventsOfThePreviousDeviceId = null;
+    /**
+     * The device ID that the queued events belong to while the device ID changes without merge, {@code null} when it is the
+     * current one. Guarded by this module.
+     */
+    private String deviceIdOfQueuedEvents = null;
 
     @Override
     public void init(InternalConfig config) {
@@ -83,23 +91,40 @@ public class ModuleEvents extends ModuleBase {
                 threadEndingEventsOfThePreviousDeviceId = null;
             }
 
-            addEventsToRequestQ(oldDeviceId);
+            synchronized (this) {
+                addEventsToRequestQ(oldDeviceId);
+                deviceIdOfQueuedEvents = null;
+            }
         }
+    }
+
+    /**
+     * Has the queued events sent under a device ID that is not the current one any more, whoever sends them: while the device ID
+     * changes, the timer or an event of another thread that fills the queue can come before {@link #deviceIdChanged}.
+     *
+     * @param deviceId the device ID, {@code null} for the current one
+     */
+    synchronized void setDeviceIdOfQueuedEvents(@Nullable String deviceId) {
+        deviceIdOfQueuedEvents = deviceId;
     }
 
     @Override
     public void stop(InternalConfig config, final boolean clear) {
         super.stop(config, clear);
+        //first, as the storage belongs to the next start then: an event that comes later must not write this queue again
+        setStopped();
         if (clear) {
             eventQueue.clear();
             timedEvents.clear();
+        } else {
+            eventQueue.store();
         }
     }
 
     /**
      * Moves every queued event into one request.
      *
-     * @param deviceId the device ID the events belong to, {@code null} for the current one
+     * @param deviceId the device ID the events belong to, {@code null} for the one they are recorded under
      */
     synchronized void addEventsToRequestQ(@Nullable String deviceId) {
         L.d("[ModuleEvents] addEventsToRequestQ");
@@ -132,14 +157,15 @@ public class ModuleEvents extends ModuleBase {
     }
 
     /**
-     * @param deviceId the device ID the events belong to, {@code null} for the current one
+     * @param deviceId the device ID the events belong to, {@code null} for the one they are recorded under
      * @return a request with every queued event
      */
     @Nonnull
     private Request eventsRequest(@Nullable String deviceId) {
         Request request = new Request();
-        if (deviceId != null) {
-            request.params.add("device_id", deviceId);
+        String owner = deviceId != null ? deviceId : deviceIdOfQueuedEvents;
+        if (owner != null) {
+            request.params.add("device_id", owner);
         }
         request.params.arr("events").put(eventQueue.getEQ()).add();
         request.own(ModuleEvents.class);
@@ -202,6 +228,8 @@ public class ModuleEvents extends ModuleBase {
             }
 
             eventSegmentation = filteredCustomEventSegmentation(key, segmentation, configProvider);
+        } else if (segmentation != null) {
+            eventSegmentation = new HashMap<>(segmentation);
         }
 
         L.d("[ModuleEvents] recordEventInternal, Recording event with key: [" + key + "] and provided event ID of:[" + eventIdOverride + "] and segmentation with:[" + (eventSegmentation == null ? "null" : eventSegmentation.size()) + "] keys");
@@ -243,6 +271,44 @@ public class ModuleEvents extends ModuleBase {
 
         addEventToQueue(new EventImpl(keyToSend, isCountInvalid ? 1 : count, validSum, validDuration, eventSegmentation, L, eventId, pvid, cvid, previousEventIdToSend));
         notifyContentTrigger(key, eventId, eventSegmentation);
+    }
+
+    /**
+     * Records the events of one call of the AI module, all or none of them, with their own segmentation and time. The
+     * server's tracking switch applies; the custom event settings, the event filters and the segmentation limits do not, and
+     * the chain of previous custom event IDs is not moved.
+     *
+     * @param aiEvents the events, in their order
+     * @param timestamp the time of the events in milliseconds
+     * @return {@code true} when the events were queued
+     */
+    public boolean recordAiEvents(@Nonnull List<AiEvent> aiEvents, long timestamp) {
+        if (!internalConfig.getConfigurationProvider().getTrackingEnabled()) {
+            L.w("[ModuleEvents] recordAiEvents, tracking is disabled by the SDK behavior settings, [" + aiEvents.size() + "] events will not be recorded");
+            L.recordLogCode("w505", HealthCheckCounter.AREA_EVENTS);
+            return false;
+        }
+
+        ModuleUserProfile.saveIfSentAutomatically(internalConfig);
+
+        TimeUtils.Instant instant = TimeUtils.getCurrentInstant(timestamp);
+        String viewId = internalConfig.viewIdProvider.getCurrentViewId();
+        List<EventImpl> events = new ArrayList<>(aiEvents.size());
+        for (AiEvent aiEvent : aiEvents) {
+            L.d("[ModuleEvents] recordAiEvents, Recording event with key: [" + aiEvent.key() + "] and segmentation with:[" + aiEvent.segmentation().size() + "] keys");
+            EventImpl event = new EventImpl(aiEvent.key(), 1, null, null, aiEvent.segmentation(), L, idGenerator.generateId(), null, viewId, null);
+            event.timestamp = instant.timestamp;
+            event.hour = instant.hour;
+            event.dow = instant.dow;
+            events.add(event);
+        }
+        if (!addEventsToQueue(events)) {
+            return false;
+        }
+        for (EventImpl event : events) {
+            notifyContentTrigger(event.key, event.id, event.segmentation);
+        }
+        return true;
     }
 
     /**
@@ -289,6 +355,7 @@ public class ModuleEvents extends ModuleBase {
             return number;
         }
         L.w("[ModuleEvents] recordEventInternal, the " + name + " [" + number + "] is not a finite number, it is left out");
+        L.recordLogCode("w750", HealthCheckCounter.AREA_EVENTS);
         return null;
     }
 
@@ -325,6 +392,23 @@ public class ModuleEvents extends ModuleBase {
         }
         eventQueue.addEvent(event);
         checkEventQueueToSend(false);
+    }
+
+    /**
+     * Adds events to the event queue as one piece: they are stored with one write, and the queue is sent when it is full with
+     * all of them in it.
+     *
+     * @param events the events
+     * @return {@code false} when the module stopped since the call began, and the events are ignored
+     */
+    private synchronized boolean addEventsToQueue(@Nonnull List<EventImpl> events) {
+        if (comesTooLate("[ModuleEvents] addEventsToQueue")) {
+            return false;
+        }
+        events.forEach(eventQueue::addUnstored);
+        checkEventQueueToSend(false);
+        eventQueue.store();
+        return true;
     }
 
     /**

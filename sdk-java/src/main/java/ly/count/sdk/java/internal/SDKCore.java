@@ -19,6 +19,7 @@ import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
+import ly.count.sdk.java.internal.ai.ModuleAi;
 import org.json.JSONObject;
 
 public class SDKCore {
@@ -42,6 +43,7 @@ public class SDKCore {
     protected Queue<Request> requestQueueMemory = null;
     protected final Object lockBRQStorage = new Object();
     private final Object lockTimer = new Object();
+    private final Object lockStop = new Object();
     //guarded by lockTimer for writes
     volatile CountlyTimer countlyTimer;
     private ModuleConfiguration moduleConfiguration;
@@ -107,6 +109,7 @@ public class SDKCore {
     public static final ModuleRemoteConfig.RemoteConfig dormantRemoteConfig = new ModuleRemoteConfig().new RemoteConfig();
     public static final ModuleUserProfile.UserProfile dormantUserProfile = new ModuleUserProfile().new UserProfile();
     public static final ModuleLocation.Location dormantLocation = new ModuleLocation().new Location();
+    public static final ModuleAi.Ai dormantAi = new ModuleAi().new Ai();
 
     /**
      * The remote config download callbacks, those of the configuration and those registered through
@@ -120,6 +123,11 @@ public class SDKCore {
      * when the consent is given, or given again, draws with it.
      */
     volatile ContentDisplay contentDisplay = null;
+
+    /**
+     * The key of the AI module among the modules: it belongs to no feature, and it starts before the health check.
+     */
+    static final int AI_MODULE_KEY = Integer.MAX_VALUE - 1;
 
     // sorted by feature index, and safe to iterate while a consent change adds or removes a module
     protected final Map<Integer, ModuleBase> modules;
@@ -191,21 +199,126 @@ public class SDKCore {
     }
 
     /**
-     * Stop sdk core
+     * Stop sdk core. In backend mode what is queued is sent first, unless all data is cleared. A step that fails or is
+     * interrupted does not keep the next ones from running, and the interrupt is still set afterwards.
      *
      * @param clear if true, clear all data
      * @deprecated use {@link #halt()} instead
      */
     public void stop(final boolean clear) {
-        if (instance == null) {
-            return;
+        // an interrupt from before the stop would cut its first wait short
+        boolean interrupted = Thread.interrupted();
+        if (!clear) {
+            // without the lock and while the SDK still works, because this runs callbacks of the app
+            interrupted |= runStopStep("record what is still open", this::finishOpen);
+        }
+        synchronized (lockStop) {
+            // a callback of the app or another thread can have stopped the SDK meanwhile
+            if (instance != null && config != null) {
+                interrupted |= stopRunning(clear);
+            }
+        }
+        if (interrupted) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /**
+     * Has every module record what is still open, because nothing can be recorded for the current user later. Callbacks of the
+     * app can run in it, see {@link #callAppAfter(Runnable)}.
+     */
+    void finishOpen() {
+        modules.forEach((feature, module) -> module.finishOpen());
+    }
+
+    /**
+     * Runs a step that holds a lock of the SDK. The callbacks of the app that it leads to run after it, because they could wait
+     * for another thread that needs the lock.
+     *
+     * @param step the step
+     */
+    void callAppAfter(@Nonnull Runnable step) {
+        ModuleAi ai = module(ModuleAi.class);
+        if (ai == null) {
+            step.run();
+        } else {
+            ai.callAppAfter(step);
+        }
+    }
+
+    /**
+     * Runs the steps that stop the SDK.
+     *
+     * @param clear whether to clear all data
+     * @return whether the thread was interrupted meanwhile; the interrupt is taken back
+     */
+    private boolean stopRunning(boolean clear) {
+        boolean interrupted = false;
+        if (!clear && config.isBackendModeEnabled()) {
+            interrupted = runStopStep("send the queues of backend mode", this::sendBackendModeQueues);
         }
         stopping = true;
 
         if (networking != null) {
-            networking.stop(config);
+            interrupted |= runStopStep("stop networking", () -> networking.stop(config));
+        }
+        interrupted |= runStopStep("stop the timer", this::stopTimer);
+
+        L.i("[SDKCore] Stopping Countly SDK" + (clear ? " and clearing all data" : ""));
+
+        for (ModuleBase module : modules.values()) {
+            interrupted |= runStopStep("stop " + module.getClass(), () -> {
+                module.stop(config, clear);
+                module.setActive(false);
+            });
         }
 
+        modules.clear();
+        moduleMappings.clear();
+        L.setHealthCheckCounter(null);
+        healthCheckCounter = null;
+        interrupted |= runStopStep("end the log gathering", () -> L.endLogGathering(!clear));
+        interrupted |= runStopStep("stop the storage", () -> sdkStorage.stop(config, clear));//from original super class
+
+        user = null;
+        moduleConfiguration = null;
+        config = null;
+        instance = null;
+        return interrupted;
+    }
+
+    /**
+     * Runs one step of a stop. A failure is logged, so the next step runs too.
+     *
+     * @param name what the step does, for the log
+     * @param step the step
+     * @return whether the thread was interrupted during the step; the interrupt is taken back, so it ends only this step
+     */
+    private boolean runStopStep(@Nonnull String name, @Nonnull Runnable step) {
+        try {
+            step.run();
+        } catch (Throwable e) {
+            L.e("[SDKCore] stop, failed to " + name + ", [" + e + "]");
+        }
+        return Thread.interrupted();
+    }
+
+    /**
+     * Sends what the queues of backend mode hold, for at most one request timeout. They are only in memory, so what is
+     * not sent is lost.
+     */
+    private void sendBackendModeQueues() {
+        ModuleBackendMode backendMode = module(ModuleBackendMode.class);
+        if (backendMode != null && networking instanceof DefaultNetworking) {
+            int timeoutSeconds = Math.max(config.getNetworkConnectionTimeout(), config.getNetworkReadTimeout());
+            ((DefaultNetworking) networking).sendLastRequests(config, backendMode::addLastEventsToRequestQ, timeoutSeconds * 1000L);
+        }
+    }
+
+    /**
+     * Stops the global timer and waits for a tick that runs.
+     */
+    private void stopTimer() {
         CountlyTimer timerToStop;
         synchronized (lockTimer) {
             timerToStop = countlyTimer;
@@ -214,29 +327,6 @@ public class SDKCore {
         if (timerToStop != null) {
             timerToStop.stopTimer();
         }
-
-        L.i("[SDKCore] Stopping Countly SDK" + (clear ? " and clearing all data" : ""));
-
-        modules.forEach((feature, module) -> {
-            try {
-                module.stop(config, clear);
-                module.setActive(false);
-            } catch (Throwable e) {
-                L.e("[SDKCore] Exception while stopping " + module.getClass() + " " + e);
-            }
-        });
-
-        modules.clear();
-        moduleMappings.clear();
-        L.setHealthCheckCounter(null);
-        healthCheckCounter = null;
-        L.endLogGathering(!clear);
-        sdkStorage.stop(config, clear);//from original super class
-
-        user = null;
-        moduleConfiguration = null;
-        config = null;
-        instance = null;
     }
 
     /**
@@ -260,15 +350,42 @@ public class SDKCore {
      * @param consent consents to add
      */
     public void onConsent(final int consent) {
-        if (!config().requiresConsent()) {
-            L.e("[SDKModules] onConsent() shouldn't be called when Config.requiresConsent() is false");
+        changeConsentWithLock("onConsent", () -> {
+            if (tempConsent.get() == TempConsent.OFF) {
+                addConsent(consent);
+            } else if (namesEveryFeature("onConsent", consent)) {
+                onEveryConsentGiven();
+            }
+        });
+    }
+
+    /**
+     * Runs a change of the consent while no other one runs: a removal takes nothing away that starts with a consent that is given
+     * at the same time. A stop does not wait for a change, so what fails because the SDK stops meanwhile is ignored.
+     *
+     * @param call the call of the app, for the log
+     * @param change the change
+     */
+    private void changeConsentWithLock(@Nonnull String call, @Nonnull Runnable change) {
+        InternalConfig running = config;
+        if (running != null && !running.requiresConsent()) {
+            L.e("[SDKModules] " + call + "() shouldn't be called when Config.requiresConsent() is false");
             return;
         }
 
-        if (tempConsent.get() == TempConsent.OFF) {
-            addConsent(consent);
-        } else if (namesEveryFeature("onConsent", consent)) {
-            onEveryConsentGiven();
+        synchronized (Countly.instance()) {
+            if (stopping || config == null) {
+                L.d("[SDKCore] " + call + ", the SDK is stopping or was stopped meanwhile, ignoring the call");
+                return;
+            }
+            try {
+                change.run();
+            } catch (RuntimeException e) {
+                if (!stopping) {
+                    throw e;
+                }
+                L.d("[SDKCore] " + call + ", the SDK stopped during the call, [" + e + "]");
+            }
         }
     }
 
@@ -324,21 +441,18 @@ public class SDKCore {
      * @param noConsent consents to remove
      */
     public void onConsentRemoval(final InternalConfig config, int noConsent) {
-        if (!config().requiresConsent()) {
-            L.e("[SDKModules] onConsentRemoval() shouldn't be called when Config.requiresConsent() is false");
-            return;
-        }
-
-        if (tempConsent.get() == TempConsent.OFF) {
-            removeConsent(config, noConsent, true);
-        } else if (namesEveryFeature("onConsentRemoval", noConsent)) {
-            onEveryConsentRemoved();
-        }
+        changeConsentWithLock("onConsentRemoval", () -> {
+            if (tempConsent.get() == TempConsent.OFF) {
+                removeConsent(config, noConsent, true);
+            } else if (namesEveryFeature("onConsentRemoval", noConsent)) {
+                onEveryConsentRemoved();
+            }
+        });
     }
 
     /**
-     * Removes the consent for features: ends the views and the session, erases the location and stops the features, each when it
-     * is among them.
+     * Removes the consent for features: ends the views and the session, erases the location, stops the features and drops what
+     * is open that would become an event, each when it is among them.
      *
      * @param config configuration of the running SDK
      * @param noConsent consents to remove
@@ -371,9 +485,16 @@ public class SDKCore {
             if (existing != null) {
                 //first, so nothing that waits for the lock of the module gets into what it empties
                 existing.setStopped();
+                if (existing instanceof ModuleEvents) {
+                    //what another thread recorded since the queue was sent had the consent too
+                    ((ModuleEvents) existing).checkEventQueueToSend(true);
+                }
                 existing.stop(config, true);
                 modules.remove(feature.getIndex());
             }
+        }
+        if ((noConsent & CoreFeature.Events.getIndex()) != 0 && !config.isBackendModeEnabled()) {
+            modules.forEach((feature, module) -> module.dropOpen());
         }
     }
 
@@ -798,6 +919,9 @@ public class SDKCore {
         }
         modules.put(CoreFeature.BackendMode.getIndex(), new ModuleBackendMode());
 
+        // AI observability records through the events module or backend mode, so it has no consent of its own
+        modules.put(AI_MODULE_KEY, new ModuleAi());
+
         //last, so the health check sent at the end of init counts what the other modules logged while starting
         if (healthCheckCounter != null) {
             modules.put(Integer.MAX_VALUE, new ModuleHealthCheck());
@@ -997,7 +1121,7 @@ public class SDKCore {
                 networking.init(config, new IStorageForRequestQueue() {
                     @Override
                     public Request getNextRequest() {
-                        synchronized (SDKCore.instance.lockBRQStorage) {
+                        synchronized (lockBRQStorage) {
                             if (requestQueueMemory.isEmpty()) {
                                 return null;
                             }
@@ -1008,14 +1132,14 @@ public class SDKCore {
 
                     @Override
                     public Boolean removeRequest(Request request) {
-                        synchronized (SDKCore.instance.lockBRQStorage) {
+                        synchronized (lockBRQStorage) {
                             return requestQueueMemory.remove(request);
                         }
                     }
 
                     @Override
                     public Integer remaningRequests() {
-                        synchronized (SDKCore.instance.lockBRQStorage) {
+                        synchronized (lockBRQStorage) {
                             return requestQueueMemory.size() - 1;
                         }
                     }
@@ -1776,6 +1900,16 @@ public class SDKCore {
      */
     public ModuleLocation.Location location() {
         return runningInterface(CoreFeature.Location, ModuleLocation.class, module -> module.locationInterface, dormantLocation);
+    }
+
+    /**
+     * The AI observability interface: the running module's, or one that ignores calls until the SDK runs. Its events
+     * need the events consent, which each call checks.
+     *
+     * @return the interface, never {@code null}
+     */
+    public ModuleAi.Ai ai() {
+        return runningInterface(null, ModuleAi.class, module -> module.new Ai(), dormantAi);
     }
 
     /**

@@ -34,6 +34,8 @@ public class ModuleUserProfile extends ModuleBase {
     UserProfile userProfileInterface;
     private final Map<String, Object> sets;
     private final List<OpParams> ops;
+    // guards the pending changes, "sets", "ops" and "isSynced", which the app's threads change and the timer saves
+    private final Object lockChanges = new Object();
 
     private static class OpParams {
         final String key;
@@ -249,20 +251,25 @@ public class ModuleUserProfile extends ModuleBase {
 
     /**
      * Applies the pending modifications to the custom properties of the changes, with their keys cut
-     * to the key length limit and their string values cut to the value size limit.
+     * to the key length limit and their string values cut to the value size limit. A modification whose
+     * result is not a finite number is left out.
      *
      * @param changes the changes to send
      * @param limits the SDK behavior settings in effect
-     * @throws JSONException if a modification cannot be written
      */
-    private void applyOps(final JSONObject changes, @Nonnull ConfigurationProvider limits) throws JSONException {
+    private void applyOps(final JSONObject changes, @Nonnull ConfigurationProvider limits) {
         if (!ops.isEmpty() && !changes.has(CUSTOM_KEY)) {
             changes.put(CUSTOM_KEY, new JSONObject());
         }
         for (OpParams opParam : ops) {
             String key = UtilsInternalLimits.truncateKey(opParam.key, limits.getMaxKeyLength(), L, "[ModuleUserProfile] applyOps");
             Object value = UtilsInternalLimits.truncateIfString(opParam.value, limits.getMaxValueSize(), L, "[ModuleUserProfile] applyOps");
-            opParam.op.valueTransformer.apply(changes.getJSONObject(CUSTOM_KEY), key, value);
+            try {
+                opParam.op.valueTransformer.apply(changes.getJSONObject(CUSTOM_KEY), key, value);
+            } catch (JSONException e) {
+                L.w("[ModuleUserProfile] applyOps, a modification of the key [" + key + "] can't be sent, it is left out: " + e);
+                L.recordLogCode("w750");
+            }
         }
     }
 
@@ -283,21 +290,24 @@ public class ModuleUserProfile extends ModuleBase {
     }
 
     /**
-     * Returns &user_details= prefixed url to add to request data when making request to server
+     * Returns &user_details= prefixed url to add to request data when making request to server. The changes it holds
+     * are taken: none is pending afterwards, so one that is made from here on goes into the next request.
      *
      * @return a String user_details url part with provided user data
      */
     private Params prepareRequestParamsForUserProfile() {
-
-        if (isSynced) {
-            L.d("[ModuleUserProfile] prepareRequestParamsForUserProfile, nothing to save returning");
-            return new Params();
-        }
-
-        isSynced = true;
         Params params = new Params();
         final JSONObject json = new JSONObject();
-        perform(json, params);
+        synchronized (lockChanges) {
+            if (isSynced) {
+                L.d("[ModuleUserProfile] prepareRequestParamsForUserProfile, nothing to save returning");
+                return params;
+            }
+
+            isSynced = true;
+            perform(json, params);
+            clearInternal();
+        }
 
         if (!json.isEmpty() || params.has(PICTURE_BYTES) || params.has(PredefinedUserPropertyKeys.PICTURE_PATH)) {
             params.add("user_details", json.toString());
@@ -308,20 +318,21 @@ public class ModuleUserProfile extends ModuleBase {
 
     /**
      * Atomic modifications on custom user property.
-     * If value null, call will be ignored
+     * If the key or the value is null, call will be ignored
      *
      * @param key String with property name to modify
      * @param value String value to use in modification
      * @param mod String with modification command
      */
     private void modifyCustomData(String key, Object value, Op mod) {
-        if (value == null) {
-            L.w("[ModuleUserProfile] modifyCustomData, value is null, thus nothing to modify");
+        if (key == null || value == null) {
+            L.w("[ModuleUserProfile] modifyCustomData, the key or the value is null, thus nothing to modify");
             return;
         }
 
         if (Utils.isNotFinite(value)) {
             L.w("[ModuleUserProfile] modifyCustomData, the value [" + value + "] of key [" + key + "] is not a finite number, ignoring the modification");
+            L.recordLogCode("w750");
             return;
         }
 
@@ -330,12 +341,32 @@ public class ModuleUserProfile extends ModuleBase {
             return;
         }
 
-        if (sets.containsKey(key) || ops.stream().anyMatch(op -> op.key.equals(key) && op.op != mod)) {
-            savePendingChangesFirst();
+        synchronized (lockChanges) {
+            if (sets.containsKey(key) || ops.stream().anyMatch(op -> op.key.equals(key) && op.op != mod)) {
+                savePendingChangesFirst();
+            }
+            ops.add(new OpParams(key, sendableValue(key, value), mod));
+            applyCacheLimitToModifications();
+            isSynced = false;
         }
-        ops.add(new OpParams(key, value, mod));
-        applyCacheLimitToModifications();
-        isSynced = false;
+    }
+
+    /**
+     * The value of a property as it can be sent: without the numbers that are not finite and the entries without a key inside
+     * of it, which JSON cannot hold. An array is copied, so that a later change of the given one has no effect.
+     *
+     * @param key the key of the property, for the log
+     * @param value the value, which is no such number itself
+     * @return the value to send
+     */
+    @Nullable
+    private Object sendableValue(@Nonnull String key, @Nullable Object value) {
+        if (!Utils.fitsJson(value)) {
+            L.w("[ModuleUserProfile] the value of key [" + key + "] has a number that is not finite or an entry without a key, which is left out");
+            L.recordLogCode("w750");
+        }
+        Object sendable = Utils.fitForJson(value);
+        return sendable instanceof Object[] ? ((Object[]) sendable).clone() : sendable;
     }
 
     /**
@@ -363,6 +394,11 @@ public class ModuleUserProfile extends ModuleBase {
         Map<String, Object> accepted = new LinkedHashMap<>();
         for (Map.Entry<String, Object> entry : data.entrySet()) {
             String key = entry.getKey();
+            if (key == null) {
+                L.w("[ModuleUserProfile] setPropertiesInternal, a property without a key can't be set, it is left out");
+                L.recordLogCode("w700");
+                continue;
+            }
             if (!isPredefinedKey(key) && !UtilsListingFilters.applyUserPropertyFilter(key, configProvider)) {
                 L.w("[ModuleUserProfile] setPropertiesInternal, key [" + key + "] is filtered out by the user property filter of the SDK behavior settings, it will not be set");
                 continue;
@@ -370,21 +406,24 @@ public class ModuleUserProfile extends ModuleBase {
             Object value = entry.getValue();
             if (Utils.isNotFinite(value)) {
                 L.w("[ModuleUserProfile] setPropertiesInternal, the value [" + value + "] of key [" + key + "] is not a finite number, it will not be set");
+                L.recordLogCode("w750");
                 continue;
             }
-            accepted.put(key, value instanceof Object[] ? Arrays.stream((Object[]) value).filter(item -> !Utils.isNotFinite(item)).toArray() : value);
+            accepted.put(key, sendableValue(key, value));
         }
 
         if (accepted.isEmpty()) {
             return;
         }
 
-        if (ops.stream().anyMatch(op -> accepted.containsKey(op.key))) {
-            savePendingChangesFirst();
+        synchronized (lockChanges) {
+            if (ops.stream().anyMatch(op -> accepted.containsKey(op.key))) {
+                savePendingChangesFirst();
+            }
+            sets.putAll(accepted);
+            applyCacheLimitToCustomProperties();
+            isSynced = false;
         }
-        sets.putAll(accepted);
-        applyCacheLimitToCustomProperties();
-        isSynced = false;
     }
 
     /**
@@ -501,7 +540,6 @@ public class ModuleUserProfile extends ModuleBase {
             ModuleRequests.pushAsync(internalConfig, request, false,
                 stored -> ModuleRequests.notifyContentTrigger(internalConfig, stored, ContentTriggers.Trigger.userProperties(sentPropertyNames(generatedParams))));
         }
-        clearInternal();
     }
 
     /**
@@ -541,9 +579,11 @@ public class ModuleUserProfile extends ModuleBase {
     protected void clearInternal() {
         L.d("[ModuleUserProfile] clearInternal");
 
-        sets.clear();
-        ops.clear();
-        isSynced = true;
+        synchronized (lockChanges) {
+            sets.clear();
+            ops.clear();
+            isSynced = true;
+        }
     }
 
     @Override

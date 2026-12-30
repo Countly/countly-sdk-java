@@ -48,6 +48,10 @@ class EventImpl implements Event, JSONable {
     protected static final String PV_ID_KEY = "pvid";
     protected static final String CV_ID_KEY = "cvid";
     protected static final String PE_ID_KEY = "peid";
+    /**
+     * The start of the keys of the AI events; only their stored form holds a nested object, the provider metadata.
+     */
+    static final String AI_EVENT_KEY_PREFIX = "[CLY]_llm_";
 
     public interface EventRecorder {
         void recordEvent(Event event);
@@ -376,7 +380,7 @@ class EventImpl implements Event, JSONable {
                         if (segmKeyValue instanceof JSONArray) {
                             segmKeyValue = ((JSONArray) segmKeyValue).toList();
                         }
-                        if (Utils.isValidDataType(segmKeyValue) || segmKeyValue instanceof List) {
+                        if (Utils.isValidDataType(segmKeyValue) || segmKeyValue instanceof List || segmKeyValue instanceof JSONObject && event.key.startsWith(AI_EVENT_KEY_PREFIX)) {
                             segmentation.put(key, segmKeyValue);
                         } else {
                             L.w("[EventImpl] fromJSON: Invalid data type for segmentation key: " + key + " value: " + segmKeyValue);

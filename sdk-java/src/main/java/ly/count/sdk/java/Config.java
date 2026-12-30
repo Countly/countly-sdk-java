@@ -19,6 +19,7 @@ import ly.count.sdk.java.internal.LogCallback;
 import ly.count.sdk.java.internal.ModuleBase;
 import ly.count.sdk.java.internal.RCDownloadCallback;
 import ly.count.sdk.java.internal.Utils;
+import ly.count.sdk.java.internal.ai.ConfigAi;
 
 /**
  * Countly configuration object.
@@ -296,6 +297,12 @@ public class Config {
      * @apiNote This is an EXPERIMENTAL feature, and it can have breaking changes
      */
     public ConfigContent content = new ConfigContent(this);
+
+    /**
+     * Init time options of AI observability: the observability level, the text caps, labels, model prices and the
+     * providers and callback of the AI events.
+     */
+    public ConfigAi ai = new ConfigAi(this);
 
     protected String location = null;
     protected String ip = null;
@@ -599,6 +606,8 @@ public class Config {
     /**
      * Add a log callback that will duplicate all logs done by the SDK.
      * For each message you will receive the message string and it's targeted log level.
+     * The callback runs on the thread that logs, which can hold locks of the SDK: it must return quickly, and must neither call
+     * the SDK nor wait for a thread that does.
      *
      * @param logCallback
      * @return Returns the same config object for convenient linking
@@ -727,7 +736,8 @@ public class Config {
     }
 
     /**
-     * Enable SDK's backend mode.
+     * Enable SDK's backend mode. It keeps its queues only in memory: call {@link Countly#stop()} before the process ends,
+     * which sends what is queued, for at most one request timeout.
      *
      * @return {@code this} instance for method chaining
      */
@@ -1493,7 +1503,19 @@ public class Config {
      * @return {@code this} instance for method chaining
      */
     public Config setMetricOverride(Map<String, String> metricOverride) {
-        this.metricOverride.putAll(metricOverride);
+        if (metricOverride == null) {
+            if (configLog != null) {
+                configLog.e("[Config] Metric override cannot be null");
+            }
+            return this;
+        }
+        metricOverride.forEach((name, value) -> {
+            if (name != null && value != null) {
+                this.metricOverride.put(name, value);
+            } else if (configLog != null) {
+                configLog.e("[Config] Metric override [" + name + "] has no name or no value, it is ignored");
+            }
+        });
         return this;
     }
 
@@ -1505,7 +1527,13 @@ public class Config {
      * @return {@code this} instance for method chaining
      */
     public Config setSdkPlatform(String platform) {
-        this.sdkPlatform = platform;
+        if (platform == null) {
+            if (configLog != null) {
+                configLog.e("[Config] Sdk platform cannot be null");
+            }
+        } else {
+            this.sdkPlatform = platform;
+        }
         return this;
     }
 
@@ -1555,7 +1583,9 @@ public class Config {
      * @return {@code this} instance for method chaining
      */
     public Config remoteConfigRegisterGlobalCallback(RCDownloadCallback callback) {
-        remoteConfigGlobalCallbacks.add(callback);
+        if (callback != null) {
+            remoteConfigGlobalCallbacks.add(callback);
+        }
         return this;
     }
 

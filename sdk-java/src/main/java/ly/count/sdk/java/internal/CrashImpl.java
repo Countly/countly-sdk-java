@@ -139,10 +139,13 @@ public class CrashImpl implements Crash, Storable {
         if (segments != null && !segments.isEmpty()) {
             JSONObject custom = new JSONObject();
             segments.forEach((key, value) -> {
-                if (Utils.isNotFinite(value)) {
-                    L.w("[CrashImpl] addSegments, the value of [" + key + "] is not a finite number, it is left out");
-                } else {
-                    custom.put(key, JSONObject.wrap(value));
+                if (key == null || !Utils.fitsJson(value)) {
+                    L.w("[CrashImpl] addSegments, the value of [" + key + "] has no key, or it is or holds a number that is not finite, which is left out");
+                    L.recordLogCode("w206");
+                }
+                Object sendable = key == null ? null : Utils.fitForJson(value);
+                if (sendable != null) {
+                    custom.put(key, JSONObject.wrap(sendable));
                 }
             });
             return add("_custom", custom);
@@ -308,7 +311,7 @@ public class CrashImpl implements Crash, Storable {
     @Override
     public byte[] store(Log L) {
         try {
-            return data.toString().getBytes(Utils.UTF8);
+            return Utils.wholeCharacters(data.toString()).getBytes(Utils.UTF8);
         } catch (UnsupportedEncodingException e) {
             if (L != null) {
                 L.e("[CrashImpl UTF is not supported" + e);
