@@ -4,10 +4,12 @@ import com.anthropic.client.AnthropicClient;
 import com.anthropic.client.okhttp.AnthropicOkHttpClient;
 import com.anthropic.models.messages.MessageCreateParams;
 import java.io.IOException;
+import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Supplier;
 import ly.count.sdk.java.internal.AiTestSdk;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
@@ -94,6 +96,28 @@ final class FakeAnthropic {
      */
     AnthropicClient client() {
         return CountlyAnthropic.observe(library());
+    }
+
+    /**
+     * An observed client whose messages return an answer that a test makes, without a server.
+     *
+     * @param answer makes the answer of each call
+     * @return the client
+     */
+    static AnthropicClient clientReturning(Supplier<Object> answer) {
+        return CountlyAnthropic.observe((AnthropicClient) returning(AnthropicClient.class, answer));
+    }
+
+    /**
+     * A client or a service of the library, down to the model call.
+     *
+     * @param type its interface
+     * @param answer makes what the model call returns
+     * @return the object
+     */
+    private static Object returning(Class<?> type, Supplier<Object> answer) {
+        return Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] { type },
+            (proxy, method, args) -> method.getName().startsWith("create") ? answer.get() : returning(method.getReturnType(), answer));
     }
 
     /**
@@ -184,8 +208,30 @@ final class FakeAnthropic {
      * @return the values of each call, with a space between them
      */
     static List<String> calls(String... names) {
+        return calls(AiTestSdk.events(INTERACTION), names);
+    }
+
+    /**
+     * The calls that are recorded for a user in short: some fields of each, in order.
+     *
+     * @param deviceId the device ID of the user
+     * @param names the names of the fields
+     * @return the values of each call, with a space between them
+     */
+    static List<String> callsOf(String deviceId, String... names) {
+        return calls(AiTestSdk.eventsOf(deviceId, INTERACTION), names);
+    }
+
+    /**
+     * Recorded calls in short: some fields of each, in order.
+     *
+     * @param rows the segmentation of each call
+     * @param names the names of the fields
+     * @return the values of each call, with a space between them
+     */
+    private static List<String> calls(List<Map<String, Object>> rows, String... names) {
         List<String> calls = new ArrayList<>();
-        for (Map<String, Object> row : AiTestSdk.events(INTERACTION)) {
+        for (Map<String, Object> row : rows) {
             StringBuilder call = new StringBuilder();
             for (String name : names) {
                 call.append(call.length() == 0 ? "" : " ").append(row.get(name));

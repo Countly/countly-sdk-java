@@ -133,6 +133,26 @@ public class OpenAiAsyncTests {
     }
 
     /**
+     * The app can change the user in its own callback of an answer, which runs before the record of the call. The call is
+     * recorded once, with its answer, for the user who made it.
+     *
+     * @throws IOException when the SDK can't start
+     */
+    @Test
+    public void aChangeOfTheUserWhenTheAnswerArrives_comesAfterTheCall() throws IOException {
+        AiTestSdk.start(config -> config.setCustomDeviceId("alice").ai.setObservabilityLevel(2));
+        CompletableFuture<Object> answer = new CompletableFuture<>();
+        asyncReturning(() -> answer).chat().completions().create(FakeOpenAi.chat())
+            .whenComplete((completion, error) -> Countly.instance().deviceId().changeWithoutMerge("bob"));
+
+        answer.complete(completion());
+
+        Assert.assertEquals("bob", Countly.instance().deviceId().getID());
+        Assert.assertEquals(Collections.singletonList(CHAT_ROW), FakeOpenAi.callsOf("alice", "status", "model", "usage_input", "usage_output"));
+        Assert.assertEquals(Collections.emptyList(), FakeOpenAi.callsOf("bob", "status"));
+    }
+
+    /**
      * A stop right after the app got the answer still knows it, also when the library's thread did not come to the record
      * yet.
      *

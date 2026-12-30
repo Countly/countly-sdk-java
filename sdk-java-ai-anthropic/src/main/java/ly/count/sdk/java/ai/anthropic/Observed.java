@@ -35,7 +35,7 @@ final class Observed {
             close.run();
         } finally {
             if (left) {
-                call.record(null);
+                call.record();
             }
         }
     }

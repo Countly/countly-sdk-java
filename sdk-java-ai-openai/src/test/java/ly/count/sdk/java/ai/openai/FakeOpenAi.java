@@ -226,8 +226,30 @@ final class FakeOpenAi {
      * @return the values of each call, with a space between them
      */
     static List<String> calls(String... names) {
+        return calls(AiTestSdk.events(INTERACTION), names);
+    }
+
+    /**
+     * The calls that are recorded for a user in short: some fields of each, in order.
+     *
+     * @param deviceId the device ID of the user
+     * @param names the names of the fields
+     * @return the values of each call, with a space between them
+     */
+    static List<String> callsOf(String deviceId, String... names) {
+        return calls(AiTestSdk.eventsOf(deviceId, INTERACTION), names);
+    }
+
+    /**
+     * Recorded calls in short: some fields of each, in order.
+     *
+     * @param rows the segmentation of each call
+     * @param names the names of the fields
+     * @return the values of each call, with a space between them
+     */
+    private static List<String> calls(List<Map<String, Object>> rows, String... names) {
         List<String> calls = new ArrayList<>();
-        for (Map<String, Object> row : AiTestSdk.events(INTERACTION)) {
+        for (Map<String, Object> row : rows) {
             StringBuilder call = new StringBuilder();
             for (String name : names) {
                 call.append(call.length() == 0 ? "" : " ").append(row.get(name));

@@ -96,7 +96,7 @@ final class ReadAlong extends InputStream {
             body.close();
         } finally {
             if (left) {
-                call.record(null);
+                call.record();
             }
         }
     }

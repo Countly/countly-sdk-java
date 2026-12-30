@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import ly.count.sdk.java.Countly;
 import ly.count.sdk.java.internal.AiTestSdk;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.SocketPolicy;
@@ -79,6 +80,27 @@ public class AnthropicAsyncTests {
 
         awaitCalls(6);
         Assert.assertEquals(Collections.nCopies(6, ROW), FakeAnthropic.calls("status", "model", "usage_input", "usage_output"));
+    }
+
+    /**
+     * The app can change the user in its own callback of an answer, which runs before the record of the call. The call is
+     * recorded once, with its answer, for the user who made it.
+     *
+     * @throws IOException when the SDK can't start
+     */
+    @Test
+    public void aChangeOfTheUserWhenTheAnswerArrives_comesAfterTheCall() throws IOException {
+        AiTestSdk.start(config -> config.setCustomDeviceId("alice").ai.setObservabilityLevel(2));
+        CompletableFuture<Object> answer = new CompletableFuture<>();
+        FakeAnthropic.clientReturning(() -> answer).async().messages().create(FakeAnthropic.message())
+            .whenComplete((message, error) -> Countly.instance().deviceId().changeWithoutMerge("bob"));
+
+        api.answer(FakeAnthropic.MESSAGE);
+        answer.complete(api.library().messages().create(FakeAnthropic.message()));
+
+        Assert.assertEquals("bob", Countly.instance().deviceId().getID());
+        Assert.assertEquals(Collections.singletonList(ROW), FakeAnthropic.callsOf("alice", "status", "model", "usage_input", "usage_output"));
+        Assert.assertEquals(Collections.emptyList(), FakeAnthropic.callsOf("bob", "status"));
     }
 
     /**

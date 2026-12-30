@@ -15,9 +15,10 @@ import ly.count.sdk.java.internal.ai.AiStatus;
  * One call of the library: it times the call, collects the answer or the stream, and records it once. A failure while
  * recording only drops the record; the app always gets what the library returned or threw.
  * <p>
- * The app reads an answer on one thread while another one can stop the SDK or change the user. So the state is guarded by a
- * lock, and the lock is never held while the call is recorded: the prompt callback of the app runs then. The call must not
- * refer to the object that the app reads the answer from, or the SDK never learns that the app dropped it.
+ * The app reads an answer on one thread while another one can stop the SDK or change the user. So a lock guards the state, and
+ * the outcome is settled before the call is recorded: whichever thread comes first records it, with that outcome. The lock is
+ * never held then, because the SDK takes its own one first. The call must not refer to the object that the app reads the answer
+ * from, or the SDK never learns that the app dropped it.
  */
 abstract class ObservedCall implements AiOpenCalls {
 
@@ -36,6 +37,9 @@ abstract class ObservedCall implements AiOpenCalls {
     private boolean stated = false;
     private boolean over = false;
     private boolean done = false;
+    private Long endedAt = null;
+    // set within AiStartedCall.inOnePiece
+    private boolean recorded = false;
     private volatile CompletableFuture<?> future = null;
 
     /**
@@ -161,7 +165,7 @@ abstract class ObservedCall implements AiOpenCalls {
             }
         }
         if (last) {
-            record(null);
+            record();
         }
     }
 
@@ -188,7 +192,7 @@ abstract class ObservedCall implements AiOpenCalls {
             }
             settle(otherwise);
         }
-        record(null);
+        record();
     }
 
     /**
@@ -230,7 +234,7 @@ abstract class ObservedCall implements AiOpenCalls {
             }
             settle(AiStatus.INCOMPLETE);
         }
-        record(null);
+        record();
     }
 
     /**
@@ -250,20 +254,22 @@ abstract class ObservedCall implements AiOpenCalls {
     }
 
     /**
-     * Has the SDK record the call when it stops, when its user changes or when the app dropped the answer.
+     * Has the SDK record the call when it stops, when its user changes or when the app dropped the answer, and drop it when
+     * the consent for events is removed.
      *
      * @param readByApp the object the app reads the answer from, {@code null} while the library waits for the answer
      */
     final void keep(Object readByApp) {
-        start.keep(this, readByApp);
-        if (isDone()) {
-            start.forget(this);
-        }
+        start.inOnePiece(() -> {
+            if (!recorded) {
+                start.keep(this, readByApp);
+            }
+        });
     }
 
     /**
-     * Records a call that is still open, with what is known of it. The app did not read a dropped answer any more, so its
-     * call ended with the last item that was read.
+     * Ends a call that is not recorded yet, and records it with what is known of it unless the consent for events was removed.
+     * The app did not read a dropped answer any more, so its call ended with the last item that was read.
      *
      * @param dropped whether the app dropped the answer
      */
@@ -271,18 +277,19 @@ abstract class ObservedCall implements AiOpenCalls {
     public final void finishOpen(boolean dropped) {
         CompletableFuture<?> answer = future;
         if (answer != null && answer.isDone()) {
-            // the library's thread did not come to the record yet
+            // the library's thread did not come to the outcome yet
             follow(answer);
-            return;
         }
         synchronized (lock) {
-            if (done) {
-                return;
+            if (!done) {
+                settle(AiStatus.INCOMPLETE);
+                if (dropped) {
+                    ended = lastReadAt;
+                    endedAt = lastReadTime;
+                }
             }
-            settle(AiStatus.INCOMPLETE);
-            ended = dropped ? lastReadAt : ended;
         }
-        record(dropped ? lastReadTime : null);
+        record();
     }
 
     /**
@@ -297,18 +304,22 @@ abstract class ObservedCall implements AiOpenCalls {
     }
 
     /**
-     * Records a call that is settled. Nothing changes its state any more, so this needs no lock.
-     *
-     * @param endedAt when the call ended, {@code null} for now
+     * Records a call that is settled, unless another thread did. Nothing changes its state any more, so this needs no lock.
      */
-    final void record(Long endedAt) {
+    final void record() {
         try {
-            start.forget(this);
-            AiInteraction interaction = build(status, error);
-            if (interaction != null) {
-                interaction.setEndedAt(endedAt);
-                start.recordInteraction(interaction);
-            }
+            start.inOnePiece(() -> {
+                if (recorded) {
+                    return;
+                }
+                recorded = true;
+                start.forget(this);
+                AiInteraction interaction = build(status, error);
+                if (interaction != null) {
+                    interaction.setEndedAt(endedAt);
+                    start.recordInteraction(interaction);
+                }
+            });
         } catch (RuntimeException | LinkageError | StackOverflowError e) {
             AiAdapterCalls.warn(CountlyOpenAI.ADAPTER, "a call is not recorded: " + e);
         }
