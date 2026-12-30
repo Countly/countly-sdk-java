@@ -18,6 +18,10 @@ if (testJavaVersion > 17) {
     javaLauncher = javaToolchains.launcherFor {
       languageVersion = JavaLanguageVersion.of(testJavaVersion)
     }
+    // LangChain4j uses virtual threads as soon as Java has the method for them, which these two only allow as a preview.
+    if (testJavaVersion in [19, 20]) {
+      jvmArgs '--enable-preview'
+    }
   }
 }
 
