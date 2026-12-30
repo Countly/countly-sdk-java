@@ -24,6 +24,13 @@ if (findProperty('testJavaVersion')) {
   }
 }
 
+// The CI keeps no test report, so its log has to show why a test failed.
+tasks.withType(Test).configureEach {
+  testLogging {
+    exceptionFormat = 'full'
+  }
+}
+
 def openAiVersion = '5.10.0'
 
 dependencies {
