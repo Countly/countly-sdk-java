@@ -48,7 +48,7 @@ dependencies {
   testImplementation("dev.langchain4j:langchain4j-google-ai-gemini:${langchain4jVersion}") { transitive = false }
   testImplementation 'com.squareup.okhttp3:mockwebserver:4.12.0'
   testImplementation 'junit:junit:4.13.2'
-  testImplementation 'org.json:json:20260814'
+  testImplementation 'org.json:json:20261213'
 }
 
 // The version of this artifact, readable at run time to label the events it records.

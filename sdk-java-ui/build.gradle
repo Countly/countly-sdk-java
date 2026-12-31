@@ -65,7 +65,7 @@ dependencies {
   // core version that is already published.
   api 'ly.count.sdk:java:26.8.0'
 
-  implementation 'org.json:json:20260814'
+  implementation 'org.json:json:20261213'
 
   testImplementation 'junit:junit:4.13.2'
   testImplementation 'org.mockito:mockito-core:5.25.0'
