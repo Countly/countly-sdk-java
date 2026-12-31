@@ -9,6 +9,7 @@
 * Added "setRequestDropAgeHours" init config method to drop queued requests that are older than the given time.
 * Added "setUserProperties" init config method to send user properties at the end of initialization.
 * Added "recordMetrics" to "Countly" to send the device metrics without a session.
+* Added the artifacts "ly.count.sdk:java-ai-openai", "ly.count.sdk:java-ai-anthropic" and "ly.count.sdk:java-ai-langchain4j", which record the model calls of those libraries through "Countly.instance().ai()"
 * Added AI observability for AI Analytics through "Countly.instance().ai()". It needs the events consent and works in backend mode too, where each call can name its device ID:
   * "recordInteraction(AiInteraction)" records a model call, its usage, cost and tool calls, and returns its IDs as "AiPromptInfo"
   * "recordToolCalls(AiToolRun)" records the tool calls of a run that called no model

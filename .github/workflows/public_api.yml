@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       # Each module is paired with the changelog that records its breaking changes.
-      API_MODULES: ":sdk-java=CHANGELOG.md,:sdk-java-ui=sdk-java-ui/CHANGELOG.md"
+      API_MODULES: ":sdk-java=CHANGELOG.md,:sdk-java-ui=sdk-java-ui/CHANGELOG.md,:sdk-java-ai-openai=sdk-java-ai-openai/CHANGELOG.md,:sdk-java-ai-anthropic=sdk-java-ai-anthropic/CHANGELOG.md,:sdk-java-ai-langchain4j=sdk-java-ai-langchain4j/CHANGELOG.md"
     steps:
       - name: Checkout SDK code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -71,7 +71,8 @@ jobs:
               echo "::error::Could not compare the public API of $module with the base branch."
               exit 1
             fi
-            python3 .github/scripts/public_api.py --root-package ly.count.sdk.java --root-package ly.count.sdk.java.ui \
+            python3 .github/scripts/public_api.py --root-package ly.count.sdk.java --root-package ly.count.sdk.java.ui --root-package ly.count.sdk.java.ai.openai \
+              --root-package ly.count.sdk.java.ai.anthropic --root-package ly.count.sdk.java.ai.langchain4j \
               --signatures "$RUNNER_TEMP/api" --module-dir "${module#:}" "$RUNNER_TEMP/check.log" > "$RUNNER_TEMP/module.txt"
             if [ -s "$RUNNER_TEMP/module.txt" ]; then
               cat "$RUNNER_TEMP/module.txt" >> "$RUNNER_TEMP/breaking.txt"
@@ -85,7 +86,8 @@ jobs:
           done
           ./gradlew --init-script .github/scripts/public-api.init.gradle -DapiModules="$(IFS=,; echo "${modules[*]}")" \
             -DapiDir="$RUNNER_TEMP/api-head" "${modules[@]/%/:metalavaGenerateSignature}"
-          python3 .github/scripts/public_api.py --root-package ly.count.sdk.java --root-package ly.count.sdk.java.ui \
+          python3 .github/scripts/public_api.py --root-package ly.count.sdk.java --root-package ly.count.sdk.java.ui --root-package ly.count.sdk.java.ai.openai \
+            --root-package ly.count.sdk.java.ai.anthropic --root-package ly.count.sdk.java.ai.langchain4j \
             --signatures "$RUNNER_TEMP/api" --added "$RUNNER_TEMP/api-head" > "$RUNNER_TEMP/added.txt"
 
       - name: Report the public API changes
@@ -124,6 +126,9 @@ jobs:
         run: >
           bash .github/scripts/public_api_record.sh
           "$RUNNER_TEMP/api-head/sdk-java.txt=sdk-java/api/sdk-java.txt" "$RUNNER_TEMP/api-head/sdk-java-ui.txt=sdk-java-ui/api/sdk-java-ui.txt"
+          "$RUNNER_TEMP/api-head/sdk-java-ai-openai.txt=sdk-java-ai-openai/api/sdk-java-ai-openai.txt"
+          "$RUNNER_TEMP/api-head/sdk-java-ai-anthropic.txt=sdk-java-ai-anthropic/api/sdk-java-ai-anthropic.txt"
+          "$RUNNER_TEMP/api-head/sdk-java-ai-langchain4j.txt=sdk-java-ai-langchain4j/api/sdk-java-ai-langchain4j.txt"
 
       - name: Upload the new record
         if: ${{ !cancelled() && steps.record.outcome == 'failure' }}
