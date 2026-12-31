@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.CopyOnWriteArrayList;
 import ly.count.sdk.java.Config;
 import ly.count.sdk.java.Countly;
@@ -249,17 +250,14 @@ public class ModuleConfigurationFiltersTests {
     }
 
     /**
-     * {@code upcl} caps the pending custom properties and the keys with pending modifications apart.
+     * {@code upcl} saves the pending user property changes once there are that many, and drops none.
      * <p>
-     * Verifies that without the setting any number of custom properties is sent; that with it, a
-     * batch over the limit keeps its newest keys, predefined properties are neither counted nor
-     * dropped, updating a pending key does not count again, a new key drops the oldest one, and each
-     * drop warns; that modifications count distinct keys, so repeating one does not count, and going
-     * over the limit drops every modification of the oldest key; that the request carries exactly
-     * what was kept; and that a save starts the count again.
+     * Verifies that without the setting any number of changes waits for the save; that with it, properties
+     * set one by one are sent together when they reach the limit; that the ones after it wait for the next
+     * save; and that one call with more properties than the limit is sent as a whole.
      */
     @Test
-    public void userPropertyCacheLimit_capsPendingCustomSetsAndModifiedKeysApart_droppingTheOldestFirst() {
+    public void userPropertyCacheLimit_savesThePendingChangesWhenReached_andDropsNone() {
         server.respondWith(new ServerConfigBuilder().networking(false));
         init(configWithWarnings());
         Assert.assertEquals(ModuleConfiguration.NO_LIMIT, provider().getUserPropertyCacheLimit());
@@ -267,52 +265,61 @@ public class ModuleConfigurationFiltersTests {
         for (int i = 1; i <= 150; i++) {
             Countly.instance().userProfile().setProperty("bulk_" + i, i);
         }
+        Assert.assertEquals(0, TestUtils.getCurrentRQ().length);
         Countly.instance().userProfile().save();
         TestUtils.letTheClockCatchUp();
         Assert.assertEquals(150, userDetails(0).getJSONObject(ModuleUserProfile.CUSTOM_KEY).length());
 
-        push(new ServerConfigBuilder().userPropertyCacheLimit(3));
-        Map<String, Object> batch = new LinkedHashMap<>();
-        for (int i = 1; i <= 5; i++) {
-            batch.put("prop" + i, "value" + i);
+        push(new ServerConfigBuilder().userPropertyCacheLimit(5));
+        for (int i = 1; i <= 4; i++) {
+            Countly.instance().userProfile().setProperty("p" + i, i);
         }
-        batch.put(PredefinedUserPropertyKeys.NAME, "John");
-        batch.put(PredefinedUserPropertyKeys.EMAIL, "john@example.com");
-        batch.put(PredefinedUserPropertyKeys.USERNAME, "jdoe");
+        Assert.assertEquals(1, TestUtils.getCurrentRQ().length);
+        for (int i = 5; i <= 8; i++) {
+            Countly.instance().userProfile().setProperty("p" + i, i);
+        }
+        TestUtils.letTheClockCatchUp();
+        Assert.assertEquals(2, TestUtils.getCurrentRQ().length);
+        Assert.assertEquals("{\"custom\":{\"p1\":1,\"p2\":2,\"p3\":3,\"p4\":4,\"p5\":5}}", sorted(userDetails(1)));
+        Countly.instance().userProfile().save();
+        TestUtils.letTheClockCatchUp();
+        Assert.assertEquals("{\"custom\":{\"p6\":6,\"p7\":7,\"p8\":8}}", sorted(userDetails(2)));
+
+        Map<String, Object> batch = new LinkedHashMap<>();
+        for (int i = 1; i <= 7; i++) {
+            batch.put("b" + i, i);
+        }
         Countly.instance().userProfile().setProperties(batch);
-        Assert.assertEquals(1, warningsContaining("over the cache limit of [3]"));
-        Countly.instance().userProfile().setProperty("prop3", "updated");
-        Assert.assertEquals(1, warningsContaining("over the cache limit of [3]"));
-        Countly.instance().userProfile().setProperty("prop6", "value6");
-        Assert.assertEquals(2, warningsContaining("over the cache limit of [3]"));
+        TestUtils.letTheClockCatchUp();
+        Assert.assertEquals(batch.keySet(), userDetails(3).getJSONObject(ModuleUserProfile.CUSTOM_KEY).keySet());
+        Countly.instance().userProfile().save();
+        Assert.assertEquals(4, TestUtils.getCurrentRQ().length);
+        Assert.assertEquals(0, warningsContaining("cache limit"));
+    }
 
-        Countly.instance().userProfile().incrementBy("counter1", 1);
-        Countly.instance().userProfile().incrementBy("counter2", 2);
-        Countly.instance().userProfile().incrementBy("counter1", 10);
-        Countly.instance().userProfile().incrementBy("counter3", 3);
-        Assert.assertEquals(2, warningsContaining("over the cache limit of [3]"));
-        Countly.instance().userProfile().multiply("factor", 2);
+    /**
+     * {@code upcl} counts the properties with a pending change: predefined, custom and modified ones together.
+     * <p>
+     * Verifies that a property changed again counts once, that every kind counts, that all modifications
+     * are sent, and that the limit also saves when the automatic sending of user properties is turned off.
+     */
+    @Test
+    public void userPropertyCacheLimit_countsEveryPropertyWithAPendingChangeOnce() {
+        server.respondWith(new ServerConfigBuilder().networking(false).userPropertyCacheLimit(4));
+        init(configWithWarnings().disableAutoSendUserProperties());
+
+        Countly.instance().userProfile().setProperty("plan", "free");
+        Countly.instance().userProfile().setProperty("plan", "gold");
+        Countly.instance().userProfile().incrementBy("counter", 1);
+        Countly.instance().userProfile().incrementBy("counter", 10);
+        Countly.instance().userProfile().incrementBy("counter", 100);
+        Countly.instance().userProfile().setProperty(PredefinedUserPropertyKeys.NAME, "John");
+        Assert.assertEquals(0, TestUtils.getCurrentRQ().length);
         Countly.instance().userProfile().push("list", "x");
-        Assert.assertEquals(4, warningsContaining("over the cache limit of [3]"));
-        Countly.instance().userProfile().save();
         TestUtils.letTheClockCatchUp();
 
-        JSONObject details = userDetails(1);
-        Assert.assertEquals("John", details.getString(PredefinedUserPropertyKeys.NAME));
-        Assert.assertEquals("john@example.com", details.getString(PredefinedUserPropertyKeys.EMAIL));
-        Assert.assertEquals("jdoe", details.getString(PredefinedUserPropertyKeys.USERNAME));
-        JSONObject custom = details.getJSONObject(ModuleUserProfile.CUSTOM_KEY);
-        Assert.assertEquals(names("prop4", "prop5", "prop6", "counter3", "factor", "list"), custom.keySet());
-        Assert.assertEquals("value4", custom.getString("prop4"));
-        Assert.assertEquals(3, custom.getJSONObject("counter3").getInt("$inc"));
-        Assert.assertEquals(2.0, custom.getJSONObject("factor").getDouble("$mul"), 0.0);
-        Assert.assertEquals("x", custom.getJSONObject("list").getString("$push"));
-
-        Countly.instance().userProfile().setProperties(TestUtils.map("fresh1", "a", "fresh2", "b", "fresh3", "c"));
-        Countly.instance().userProfile().save();
-        TestUtils.letTheClockCatchUp();
-        Assert.assertEquals(3, userDetails(2).getJSONObject(ModuleUserProfile.CUSTOM_KEY).length());
-        Assert.assertEquals(4, warningsContaining("over the cache limit of [3]"));
+        Assert.assertEquals(1, TestUtils.getCurrentRQ().length);
+        Assert.assertEquals("{\"custom\":{\"counter\":{\"$inc\":111},\"list\":{\"$push\":\"x\"},\"plan\":\"gold\"},\"name\":\"John\"}", sorted(userDetails(0)));
     }
 
     // endregion
@@ -428,6 +435,22 @@ public class ModuleConfigurationFiltersTests {
         Map<String, String>[] requests = TestUtils.getCurrentRQ();
         Assert.assertTrue("no request at index " + requestIndex + " in " + Arrays.toString(requests), requests.length > requestIndex);
         return new JSONObject(requests[requestIndex].get("user_details"));
+    }
+
+    /**
+     * The text of user details, with the keys of the details and of the custom properties in order.
+     *
+     * @param details the user details
+     * @return the JSON text
+     */
+    private static String sorted(JSONObject details) {
+        StringBuilder text = new StringBuilder("{");
+        for (String key : new TreeSet<>(details.keySet())) {
+            Object value = details.get(key);
+            text.append(text.length() > 1 ? "," : "").append(JSONObject.quote(key)).append(':')
+                .append(value instanceof JSONObject ? sorted((JSONObject) value) : JSONObject.valueToString(value));
+        }
+        return text.append('}').toString();
     }
 
     /**

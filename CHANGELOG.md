@@ -28,6 +28,7 @@
 * Mitigated an issue where lists in the segmentation of events and views were removed. Their strings, numbers and booleans are now sent.
 * Mitigated an issue where a "NaN" or an infinite number in an event stopped the sending of all later events, and one in a user property or a crash threw an exception or lost the data.
 * Mitigated an issue where a web address given as the user property "picture" was ignored.
+* Mitigated an issue where user properties were lost when more of them were waiting than the user property cache limit of the SDK behavior settings. The SDK now saves them when the limit is reached.
 * Mitigated an issue where different changes of one user property before a save, such as "setProperty" and "increment", lost some of them, and "setOnce" kept its last value.
 * Mitigated an issue where events recorded before the end of a session were sent after it.
 * Mitigated an issue where only the first view after the initialization was marked as the first view of a session, also when no session was running.
