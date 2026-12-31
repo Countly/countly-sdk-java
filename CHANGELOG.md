@@ -61,6 +61,7 @@
 * Mitigated an issue where the deprecated "addCrashReport" swapped its fatal flag, so a crash given as fatal was sent as nonfatal and the other way round.
 * Mitigated an issue where "getQueueSize" of backend mode threw an exception into the app after the SDK had stopped.
 * Mitigated an issue where SDK log gathering could send the remaining log lines late, or lose the oldest ones, when a batch was sent at the moment the next one was prepared.
+* Mitigated an issue where an SDK behavior settings request that failed after the app key or the server URL had changed turned SDK log gathering off and dropped the content triggers recorded so far.
 * Mitigated an issue where an event that another thread recorded while the SDK was stopping could replace the events that were stored after the next initialization.
 * Mitigated an issue where debug logs showed the content of every stored event, and in backend mode the content of every recorded one.
 * Mitigated an issue where events of the previous user could be sent for the new one, when the timer ticked or another thread recorded an event during a device ID change without merge.

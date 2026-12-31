@@ -299,6 +299,32 @@ public class ModuleConfigurationContentTests {
     }
 
     /**
+     * A settings request made before an app key change that fails after it does not end the wait for
+     * the settings: what was recorded before the answer for the new key still starts a round.
+     */
+    @Test
+    public void contentTriggers_earlyTriggerOutlivesTheFailedRequestOfTheOldAppKey() throws IOException, InterruptedException {
+        startQueueServer();
+        server.settings.pending();
+        init(networkedContentConfig());
+        holdTheZoneTimer();
+        Countly.instance().content().setContentDisplay(display);
+        Countly.instance().content().enterContentZone();
+
+        AtomicReference<ImmediateRequestMaker.InternalImmediateRequestCallback> oldAnswer = new AtomicReference<>();
+        InternalConfig config = SDKCore.instance.config;
+        config.immediateRequestGenerator = () -> (requestData, customEndpoint, transport, requestShouldBeDelayed, networkingIsEnabled, callback, log) -> oldAnswer.set(callback);
+        SDKCore.instance.module(ModuleConfiguration.class).fetchConfigFromServer(config);
+        config.immediateRequestGenerator = server;
+
+        Countly.instance().changeAppKey("NEW_APP_KEY");
+        Countly.instance().events().recordEvent("purchase");
+        oldAnswer.get().callback(null);
+        push(new ServerConfigBuilder().topLevelKey("jt", triggers("e", "purchase")));
+        awaitContentRequests(3);
+    }
+
+    /**
      * A settings change turning {@code ecz} on that arrives while the SDK stops starts no zone timer.
      * <p>
      * Verifies, with the change handed over right after the content module left its zone during
