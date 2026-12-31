@@ -2,7 +2,6 @@ package ly.count.sdk.java.ai.anthropic;
 
 import com.anthropic.client.AnthropicClient;
 import com.anthropic.client.AnthropicClientAsync;
-import com.anthropic.services.blocking.MessageService;
 import java.io.InputStream;
 import java.util.Properties;
 import ly.count.sdk.java.internal.ai.AiAdapterCalls;

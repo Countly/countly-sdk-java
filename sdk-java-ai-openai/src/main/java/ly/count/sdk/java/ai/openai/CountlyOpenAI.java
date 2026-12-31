@@ -2,9 +2,6 @@ package ly.count.sdk.java.ai.openai;
 
 import com.openai.client.OpenAIClient;
 import com.openai.client.OpenAIClientAsync;
-import com.openai.services.blocking.ChatService;
-import com.openai.services.blocking.ResponseService;
-import com.openai.services.blocking.chat.ChatCompletionService;
 import java.io.InputStream;
 import java.util.Properties;
 import ly.count.sdk.java.internal.ai.AiAdapterCalls;
