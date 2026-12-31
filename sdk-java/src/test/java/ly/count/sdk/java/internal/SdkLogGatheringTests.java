@@ -735,6 +735,37 @@ public class SdkLogGatheringTests {
     }
 
     /**
+     * A settings request that fails after the app key or the server URL changed decides nothing.
+     * <p>
+     * Verifies, with networking off, that the failure of the request made before the change leaves
+     * the decision open and the lines held, so the answer of the request made after it starts the
+     * gather with every line since the init began.
+     */
+    @Test
+    public void failureOfARequestMadeBeforeAKeyOrUrlChange_leavesTheDecisionToTheNewRequest() throws Exception {
+        List<Runnable> changes = Arrays.asList(
+            () -> Countly.instance().changeAppKey("NEW_APP_KEY"),
+            () -> Countly.instance().changeServerUrl("https://other.test.server.com"));
+        for (Runnable change : changes) {
+            List<ImmediateRequestMaker.InternalImmediateRequestCallback> answers = new ArrayList<>();
+            InternalConfig config = new InternalConfig(TestUtils.getConfigSdkBehaviorSettings());
+            config.immediateRequestGenerator = () -> (requestData, customEndpoint, transport, requestShouldBeDelayed, networkingIsEnabled, callback, log) -> answers.add(callback);
+            Countly.instance().init(config);
+            change.run();
+            Assert.assertEquals(2, answers.size());
+
+            answers.get(0).callback(null);
+            Assert.assertEquals(LogGatheringState.UNDECIDED, logger().logGatheringState);
+
+            answers.get(1).callback(new JSONObject(new ServerConfigBuilder().networking(false).logGatheringOn("gather_new", "ewidv", 10).build()));
+            assertGathering("gather_new", "ewidv", 10);
+            awaitLogDelivery();
+            Assert.assertEquals("[SDKCore] Initializing Countly", receivedLines(batches()).get(0));
+            Countly.instance().halt();
+        }
+    }
+
+    /**
      * A gather the server stops queues the lines it held once, with its id, and a gather replaced
      * by a new id drops them.
      * <p>

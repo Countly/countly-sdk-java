@@ -976,15 +976,15 @@ public class ModuleConfiguration extends ModuleBase implements ConfigurationProv
             return;
         }
 
+        if (Utils.isNotEqual(requestedAppKey, config.getServerAppKey()) || !requestedServerUrl.equals(config.getServerURL().toString())) {
+            L.d("[ModuleConfiguration] onServerConfigResponse, the app key or the server URL changed after the request was made, ignoring its response");
+            return;
+        }
+
         if (response == null) {
             L.w("[ModuleConfiguration] onServerConfigResponse, not possible to retrieve configuration data, probably due to lack of connection to the server");
             decideLogGatheringOffIfUndecided("server config fetch failed");
             notifyBehaviorSettingsSettled(false);
-            return;
-        }
-
-        if (Utils.isNotEqual(requestedAppKey, config.getServerAppKey()) || !requestedServerUrl.equals(config.getServerURL().toString())) {
-            L.d("[ModuleConfiguration] onServerConfigResponse, the app key or the server URL changed after the request was made, ignoring its response");
             return;
         }
 
