@@ -13,6 +13,10 @@ import dev.langchain4j.model.openai.OpenAiChatModel;
 import dev.langchain4j.observability.api.event.ToolExecutedEvent;
 import java.io.IOException;
 import java.net.ConnectException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.channels.UnresolvedAddressException;
 import java.time.Duration;
 import java.util.Arrays;
@@ -123,7 +127,10 @@ public class LangChain4jErrorTests {
         Assert.assertTrue(interrupted, interrupted.contains("InterruptedException") && interrupted.endsWith("interrupted: true"));
         Assert.assertEquals(interrupted, outcome(model(silent, countly), true));
 
-        Assert.assertEquals(Arrays.asList("error java.net.ConnectException", "error request timed out", "incomplete null"),
+        // the exception has a message since Java 27
+        ConnectException reason = Assert.assertThrows(ConnectException.class,
+            () -> HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create(refused)).build(), HttpResponse.BodyHandlers.discarding()));
+        Assert.assertEquals(Arrays.asList("error " + reason, "error request timed out", "incomplete null"),
             FakeLangChain4j.rows(FakeLangChain4j.INTERACTION, "status", "error"));
     }
 
