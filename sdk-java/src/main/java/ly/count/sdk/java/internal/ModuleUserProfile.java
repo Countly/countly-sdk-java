@@ -5,9 +5,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -24,8 +22,8 @@ public class ModuleUserProfile extends ModuleBase {
     boolean isSynced = true;
     static final String PICTURE_BYTES = "[CLY]_picture_bytes";
     /**
-     * The keys of {@link PredefinedUserPropertyKeys}, which neither the user property filter nor the
-     * user property cache limit of the SDK behavior settings apply to.
+     * The keys of {@link PredefinedUserPropertyKeys}, which the user property filter of the SDK behavior
+     * settings does not apply to.
      */
     static final Set<String> PREDEFINED_KEYS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
         PredefinedUserPropertyKeys.NAME, PredefinedUserPropertyKeys.USERNAME, PredefinedUserPropertyKeys.EMAIL,
@@ -91,7 +89,7 @@ public class ModuleUserProfile extends ModuleBase {
 
     ModuleUserProfile() {
         super();
-        sets = new LinkedHashMap<>();  // keys should be nullable, insertion order decides what the cache limit drops
+        sets = new LinkedHashMap<>();  // keys should be nullable
         ops = new ArrayList<>();
     }
 
@@ -346,9 +344,9 @@ public class ModuleUserProfile extends ModuleBase {
                 savePendingChangesFirst();
             }
             ops.add(new OpParams(key, sendableValue(key, value), mod));
-            applyCacheLimitToModifications();
             isSynced = false;
         }
+        saveWhenCacheLimitIsReached();
     }
 
     /**
@@ -421,9 +419,9 @@ public class ModuleUserProfile extends ModuleBase {
                 savePendingChangesFirst();
             }
             sets.putAll(accepted);
-            applyCacheLimitToCustomProperties();
             isSynced = false;
         }
+        saveWhenCacheLimitIsReached();
     }
 
     /**
@@ -437,68 +435,20 @@ public class ModuleUserProfile extends ModuleBase {
     }
 
     /**
-     * Keeps the pending custom properties within the user property cache limit of the SDK behavior
-     * settings by dropping the oldest ones. Predefined properties are not counted.
+     * Saves the pending changes once as many properties have one as the user property cache limit of the
+     * SDK behavior settings allows. Predefined, custom and modified properties count together.
      */
-    private void applyCacheLimitToCustomProperties() {
+    private void saveWhenCacheLimitIsReached() {
         int cacheLimit = internalConfig.getConfigurationProvider().getUserPropertyCacheLimit();
-        if (sets.size() <= cacheLimit) {
+        long pendingProperties;
+        synchronized (lockChanges) {
+            pendingProperties = sets.size() + ops.stream().map(op -> op.key).distinct().count();
+        }
+        if (pendingProperties < cacheLimit) {
             return;
         }
-
-        int customCount = 0;
-        for (String key : sets.keySet()) {
-            if (!isPredefinedKey(key)) {
-                customCount++;
-            }
-        }
-
-        int overflow = customCount - cacheLimit;
-        if (overflow <= 0) {
-            return;
-        }
-
-        List<String> dropped = new ArrayList<>(overflow);
-        Iterator<String> keys = sets.keySet().iterator();
-        while (keys.hasNext() && dropped.size() < overflow) {
-            String key = keys.next();
-            if (!isPredefinedKey(key)) {
-                keys.remove();
-                dropped.add(key);
-            }
-        }
-
-        L.w("[ModuleUserProfile] applyCacheLimitToCustomProperties, [" + customCount + "] custom user properties are pending, over the cache limit of [" + cacheLimit + "] set by the SDK behavior settings, dropped the oldest ones: " + dropped);
-    }
-
-    /**
-     * Keeps the keys with pending modifications within the user property cache limit of the SDK
-     * behavior settings by dropping every modification of the oldest keys.
-     */
-    private void applyCacheLimitToModifications() {
-        int cacheLimit = internalConfig.getConfigurationProvider().getUserPropertyCacheLimit();
-        if (ops.size() <= cacheLimit) {
-            return;
-        }
-
-        Set<String> modifiedKeys = new LinkedHashSet<>();
-        for (OpParams op : ops) {
-            modifiedKeys.add(op.key);
-        }
-
-        int overflow = modifiedKeys.size() - cacheLimit;
-        if (overflow <= 0) {
-            return;
-        }
-
-        Set<String> dropped = new LinkedHashSet<>();
-        Iterator<String> keys = modifiedKeys.iterator();
-        while (dropped.size() < overflow) {
-            dropped.add(keys.next());
-        }
-        ops.removeIf(op -> dropped.contains(op.key));
-
-        L.w("[ModuleUserProfile] applyCacheLimitToModifications, [" + modifiedKeys.size() + "] custom user properties have pending modifications, over the cache limit of [" + cacheLimit + "] set by the SDK behavior settings, dropped the modifications of the oldest ones: " + dropped);
+        L.d("[ModuleUserProfile] saveWhenCacheLimitIsReached, [" + pendingProperties + "] properties have a pending change, the user property cache limit is [" + cacheLimit + "], saving them");
+        saveInternal();
     }
 
     /**
